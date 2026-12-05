@@ -15,14 +15,15 @@ function csvCell(s: string) {
 }
 
 export function peopleToCsv(db: Database, people: Person[]): string {
-  const head = ['First', 'Middle', 'Last', 'Nickname', 'Former name', 'Birthday', 'Place met', 'Phones', 'Emails', 'Addresses', 'Tags', 'Locations', 'Lists', 'Added', 'Edited'];
+  const head = ['Type', 'Title', 'First', 'Middle', 'Last', 'Suffix', 'Nickname', 'Former name', 'Met', 'Birthday', 'Place met', 'Phones', 'Emails', 'Addresses', 'Tags', 'Locations', 'Lists', 'Added', 'Edited'];
   const rows = people.map((p) => {
     const items = db.timeline.filter((t) => t.personId === p.id);
     const tags = [...new Set(items.filter((t) => t.tagId).map((t) => itemLabel(db, t)))];
     const places = [...new Set(items.filter((t) => t.placeId).map((t) => itemLabel(db, t)))];
     const lv = (xs: { label: string; value: string }[]) => xs.map((x) => `${x.label}: ${x.value}`).join('; ');
     return [
-      p.firstName, p.middleName, p.lastName, p.nickname, p.formerName, p.birthday, p.placeMet,
+      p.kind === 'pet' ? `Pet${p.species ? ` (${p.species})` : ''}` : 'Person', p.title, p.firstName, p.middleName, p.lastName, p.suffix,
+      p.nickname, p.formerName, p.met ? 'Yes' : 'No', p.birthday, p.placeMet,
       lv(p.phones), lv(p.emails), lv(p.addresses), tags.join('; '), places.join('; '),
       db.lists.filter((l) => p.listIds.includes(l.id)).map((l) => l.name).join('; '),
       p.createdAt, p.updatedAt,
@@ -129,6 +130,18 @@ export function SearchView({ onOpen, initialListId }: { onOpen: (id: string) => 
           <label className="field"><span>Photo</span>
             <select value={q.hasPhoto} onChange={(e) => set({ hasPhoto: e.target.value as Query['hasPhoto'] })}>
               <option value="any">Any</option><option value="yes">Has photo</option><option value="no">No photo</option>
+            </select>
+          </label>
+        </div>
+        <div className="row">
+          <label className="field"><span>Met</span>
+            <select value={q.met} onChange={(e) => set({ met: e.target.value as Query['met'] })}>
+              <option value="any">Any</option><option value="yes">Met</option><option value="no">Not met yet</option>
+            </select>
+          </label>
+          <label className="field"><span>Type</span>
+            <select value={q.kind} onChange={(e) => set({ kind: e.target.value as Query['kind'] })}>
+              <option value="any">People & pets</option><option value="person">People</option><option value="pet">Pets</option>
             </select>
           </label>
         </div>

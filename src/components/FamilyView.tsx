@@ -7,7 +7,15 @@ import { Avatar } from './ui';
 
 interface FamilyGraph {
   members: Map<string, number>; // personId → generation (0 = focus)
-  edges: { a: string; b: string; kind: 'parent' | 'partner' | 'other'; label: string }[];
+  edges: { a: string; b: string; kind: 'parent' | 'partner' | 'other' | 'pet'; label: string }[];
+}
+
+const PARTNER_TYPES = ['spouse', 'partner', 'husband', 'wife', 'fiancé(e)', 'fiance', 'fiancee'];
+const petCache = new WeakMap<Database, Set<string>>();
+function petIds(db: Database): Set<string> {
+  let s = petCache.get(db);
+  if (!s) { s = new Set(db.people.filter((p) => p.kind === 'pet').map((p) => p.id)); petCache.set(db, s); }
+  return s;
 }
 
 const isFamily = (db: Database, type: string) =>
@@ -37,8 +45,11 @@ export function buildFamily(db: Database, focusId: string): FamilyGraph {
       if (seen.has(key) || (r.pairId && seen.has(r.pairId))) continue;
       seen.add(key);
       if (r.pairId) seen.add(r.pairId);
-      if (t.generation === 0) {
-        edges.push({ a: r.fromId, b: r.toId, kind: ['Spouse', 'Partner'].includes(t.name) ? 'partner' : 'other', label: t.name });
+      const isPetLink = /^(pet|owner)$/i.test(t.name) || petIds(db).has(r.fromId) || petIds(db).has(r.toId);
+      if (isPetLink) {
+        edges.push({ a: r.fromId, b: r.toId, kind: 'pet', label: t.name });
+      } else if (t.generation === 0) {
+        edges.push({ a: r.fromId, b: r.toId, kind: PARTNER_TYPES.includes(t.name.toLowerCase()) ? 'partner' : 'other', label: t.name });
       } else {
         const [older, younger] = t.generation < 0 ? [r.toId, r.fromId] : [r.fromId, r.toId];
         edges.push({ a: older, b: younger, kind: Math.abs(t.generation) === 1 && !/aunt|niece|step/i.test(t.name) ? 'parent' : 'other', label: t.name });
@@ -49,9 +60,9 @@ export function buildFamily(db: Database, focusId: string): FamilyGraph {
 }
 
 /** All family groups (connected through family links), largest first. */
-export function familyGroups(db: Database): { focus: Person; size: number; name: string }[] {
+export function familyGroups(db: Database): { focus: Person; size: number; pets: number; name: string }[] {
   const done = new Set<string>();
-  const out: { focus: Person; size: number; name: string }[] = [];
+  const out: { focus: Person; size: number; pets: number; name: string }[] = [];
   for (const p of db.people) {
     if (done.has(p.id)) continue;
     const { members } = buildFamily(db, p.id);
@@ -59,15 +70,18 @@ export function familyGroups(db: Database): { focus: Person; size: number; name:
     if (members.size < 2) continue;
     const people = [...members.keys()].map((id) => db.people.find((x) => x.id === id)!).filter(Boolean);
     const counts = new Map<string, number>();
-    people.forEach((x) => x.lastName && counts.set(x.lastName, (counts.get(x.lastName) || 0) + 1));
+    people.forEach((x) => x.kind !== 'pet' && x.lastName && counts.set(x.lastName, (counts.get(x.lastName) || 0) + 1));
     const names = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
     // focus on the oldest generation member so the tree reads top-down
-    const minGen = Math.min(...members.values());
-    const focus = people.find((x) => members.get(x.id) === minGen) || p;
-    out.push({ focus, size: members.size, name: names.slice(0, 2).join(' / ') || displayName(focus) });
+    const humans = people.filter((x) => x.kind !== 'pet');
+    const minGen = Math.min(...humans.map((x) => members.get(x.id)!));
+    const focus = humans.find((x) => members.get(x.id) === minGen) || p;
+    out.push({ focus, size: humans.length, pets: people.length - humans.length, name: names.slice(0, 2).join(' / ') || displayName(focus) });
   }
   return out.sort((a, b) => b.size - a.size);
 }
+
+const PETS_ROW = 99;
 
 function FamilyTree({ focusId }: { focusId: string }) {
   const db = useDB();
@@ -81,7 +95,11 @@ function FamilyTree({ focusId }: { focusId: string }) {
   // Group by generation; keep partners next to each other.
   const rows = useMemo(() => {
     const byGen = new Map<number, string[]>();
-    for (const [id, g] of members) byGen.set(g, [...(byGen.get(g) || []), id]);
+    const pets: string[] = [];
+    for (const [id, g] of members) {
+      if (petIds(db).has(id)) pets.push(id);
+      else byGen.set(g, [...(byGen.get(g) || []), id]);
+    }
     const partnerOf = new Map<string, string>();
     edges.filter((e) => e.kind === 'partner').forEach((e) => { partnerOf.set(e.a, e.b); partnerOf.set(e.b, e.a); });
     return [...byGen.entries()].sort((a, b) => a[0] - b[0]).map(([g, ids]) => {
@@ -94,8 +112,8 @@ function FamilyTree({ focusId }: { focusId: string }) {
         if (partner && ids.includes(partner) && !ordered.includes(partner)) ordered.push(partner);
       }
       return { g, ids: ordered };
-    });
-  }, [members, edges, db.people, focusId]);
+    }).concat(pets.length ? [{ g: PETS_ROW, ids: pets.sort((a, b) => (a === focusId ? -1 : b === focusId ? 1 : 0)) }] : []);
+  }, [members, edges, db, focusId]);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -147,11 +165,14 @@ function FamilyTree({ focusId }: { focusId: string }) {
     return () => ro.disconnect();
   }, [rows, edges]);
 
-  const genName = (g: number) =>
+  const genName = (g: number) => g === PETS_ROW ? 'Pets' :
     ({ [-3]: 'Great-grandparents’ generation', [-2]: 'Grandparents’ generation', [-1]: 'Parents’ generation', 0: `${focusName}’s generation`, 1: 'Children’s generation', 2: 'Grandchildren’s generation', 3: 'Great-grandchildren’s generation' } as Record<number, string>)[g]
     ?? (g < 0 ? `${-g} generations up` : `${g} generations down`);
 
   const linkLabels = new Map(linksFor(db, focusId).map((l) => [l.other.id, l.label]));
+  const ownersOf = (petId: string) => edges.filter((e) => e.kind === 'pet' && (e.a === petId || e.b === petId))
+    .map((e) => (e.a === petId ? e.b : e.a)).filter((id) => !petIds(db).has(id))
+    .map((id) => db.people.find((p) => p.id === id)?.firstName).filter(Boolean);
 
   return (
     <div className="family-tree" ref={box}>
@@ -173,13 +194,16 @@ function FamilyTree({ focusId }: { focusId: string }) {
               if (!p) return null;
               const age = ageOn(p.birthday);
               return (
-                <button key={id} data-pid={id} className={`family-card ${id === focusId ? 'focus' : ''}`} onClick={() => (location.hash = `#/families/${id}`)}
+                <button key={id} data-pid={id} className={`family-card ${id === focusId ? 'focus' : ''} ${p.kind === 'pet' ? 'pet' : ''}`} onClick={() => (location.hash = `#/families/${id}`)}
                   onDoubleClick={() => (location.hash = `#/person/${id}`)} title="Click to centre · double-click to open">
                   <Avatar person={p} size={44} />
                   <span>
                     <strong>{displayName(p)}</strong>
                     <span className="muted small">
-                      {[id === focusId ? 'Selected' : linkLabels.get(id) && `${focusName}’s ${linkLabels.get(id)}`, age !== null && `age ${age}`]
+                      {[
+                        id === focusId ? 'Selected' : p.kind === 'pet' ? `${p.species || 'Pet'}${ownersOf(id).length ? ` of ${ownersOf(id).join(' & ')}` : ''}`
+                          : linkLabels.get(id) && `${focusName}’s ${linkLabels.get(id)}`,
+                        age !== null && `age ${age}`]
                         .filter(Boolean).join(' · ') || '\u00a0'}
                     </span>
                   </span>
@@ -190,7 +214,7 @@ function FamilyTree({ focusId }: { focusId: string }) {
         </div>
       ))}
       {members.size < 2 && (
-        <p className="muted">No family links yet. On the person’s page, use “Link to another person” and pick a family relationship (Spouse, Daughter, Parent…).</p>
+        <p className="muted">No family links yet. On the person’s page, use “Link to another person or pet” and pick a family relationship (Husband, Daughter, Parent, Pet…).</p>
       )}
       {edges.some((e) => e.kind === 'other') && (
         <div className="other-links small">
@@ -219,7 +243,7 @@ export function FamilyView({ focusId }: { focusId?: string }) {
           {groups.map((g) => (
             <li key={g.focus.id}>
               <a href={`#/families/${g.focus.id}`} className={focus && buildFamily(db, g.focus.id).members.has(focus.id) ? 'selected' : ''}>
-                {g.name} <span className="muted">· {g.size}</span>
+                {g.name} <span className="muted">· {g.size}{g.pets ? ` + ${g.pets} 🐾` : ''}</span>
               </a>
             </li>
           ))}
@@ -229,7 +253,7 @@ export function FamilyView({ focusId }: { focusId?: string }) {
         {focus ? (
           <>
             <div className="row">
-              <h2>Family of {displayName(focus)}</h2>
+              <h2>{focus.id === db.selfId ? 'Your family' : `Family of ${displayName(focus)}`}</h2>
               <span className="spacer" />
               <a className="button" href={`#/person/${focus.id}`}>Open {focus.firstName || 'person'}</a>
             </div>

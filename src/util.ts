@@ -1,4 +1,4 @@
-import type { ISODate, Person, TimelineItem } from './types';
+import type { DatePrecision, ISODate, Person, TimelineItem } from './types';
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -44,12 +44,85 @@ export function fmtStamp(s: string): string {
   return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export function fullName(p: Pick<Person, 'firstName' | 'middleName' | 'lastName'>): string {
-  return [p.firstName, p.middleName, p.lastName].filter(Boolean).join(' ') || '(no name)';
+export function fullName(p: Pick<Person, 'firstName' | 'middleName' | 'lastName'> & Partial<Pick<Person, 'title' | 'suffix'>>): string {
+  const core = [p.firstName, p.middleName, p.lastName].filter(Boolean).join(' ');
+  if (!core) return '(no name)';
+  return [p.title, core].filter(Boolean).join(' ') + (p.suffix ? `, ${p.suffix}` : '');
+}
+
+/** A date shown at the precision it is known, e.g. "2007", "Jun 2007", "~Jun 2007". */
+export function fmtFuzzy(d: ISODate | 'present' | '', precision: DatePrecision = 'day', approx = false): string {
+  if (!d || d === 'present' || d.startsWith('--')) return fmtDate(d);
+  const [y, m] = d.split('-').map(Number);
+  const s = precision === 'year' ? String(y) : precision === 'month' ? `${MONTHS[m - 1]} ${y}` : fmtDate(d);
+  return approx ? `~${s}` : s;
+}
+
+/** Snap a date to the first or last day of its year / month. */
+export function snapDate(d: ISODate, precision: DatePrecision, edge: 'start' | 'end'): ISODate {
+  if (!d || precision === 'day') return d;
+  const [y, m] = d.split('-').map(Number);
+  if (precision === 'year') return edge === 'start' ? `${y}-01-01` : `${y}-12-31`;
+  if (edge === 'start') return `${y}-${String(m).padStart(2, '0')}-01`;
+  return fromDayNum(Math.floor(Date.UTC(y, m, 0) / 86400000));
+}
+
+/** Lower-case, accents removed, for name comparison. */
+export function norm(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return dp[b.length];
+}
+
+export interface DuplicateHit {
+  person: Person;
+  reason: string;
+  strong: boolean;
+}
+
+/**
+ * People whose names look like the one being entered (same name, a typo away,
+ * nickname or maiden-name match). Used while adding someone to avoid repeats.
+ */
+export function findDuplicates(people: Person[], first: string, last: string, excludeId = ''): DuplicateHit[] {
+  const f = norm(first);
+  const l = norm(last);
+  if (!f && !l) return [];
+  const hits: DuplicateHit[] = [];
+  for (const p of people) {
+    if (p.id === excludeId) continue;
+    const pf = norm(p.firstName);
+    const pl = norm(p.lastName);
+    const pn = norm(p.nickname);
+    const pformer = norm(p.formerName.split(/\s+/).pop() || '');
+    const firstSame = !!f && (pf === f || pn === f);
+    const firstClose = !!f && f.length > 2 && pf.length > 2 && (pf.startsWith(f) || f.startsWith(pf) || editDistance(pf, f) <= 1);
+    const lastSame = !!l && (pl === l || pformer === l);
+    const lastClose = !!l && l.length > 2 && pl.length > 2 && editDistance(pl, l) <= 1;
+    if (firstSame && lastSame) hits.push({ person: p, reason: pl === l ? 'Same name' : 'Matches their former name', strong: true });
+    else if (firstSame && (!l || !pl)) hits.push({ person: p, reason: 'Same first name', strong: !!l || !!pl ? false : true });
+    else if ((firstSame && lastClose) || (firstClose && lastSame)) hits.push({ person: p, reason: 'Very similar name', strong: false });
+    else if (!f && lastSame) hits.push({ person: p, reason: 'Same last name', strong: false });
+  }
+  return hits.sort((a, b) => Number(b.strong) - Number(a.strong)).slice(0, 6);
 }
 
 export function displayName(p: Person): string {
-  const base = [p.firstName, p.lastName].filter(Boolean).join(' ') || '(no name)';
+  const base = [p.firstName, p.lastName].filter(Boolean).join(' ') || p.nickname || '(no name)';
+  if (!p.firstName && !p.lastName) return base;
   return p.nickname ? `${base} “${p.nickname}”` : base;
 }
 
@@ -57,8 +130,8 @@ export function initials(p: Person): string {
   return ((p.firstName[0] || '') + (p.lastName[0] || '')).toUpperCase() || '?';
 }
 
-export function sortKey(p: Person): string {
-  return `${p.lastName || p.firstName} ${p.firstName}`.toLowerCase();
+export function sortKey(p: Person, by: 'last' | 'first' = 'last'): string {
+  return (by === 'first' ? `${p.firstName || p.lastName} ${p.lastName}` : `${p.lastName || p.firstName} ${p.firstName}`).toLowerCase();
 }
 
 /** Age in whole years on a date, or null when the birth year is unknown. */
@@ -87,6 +160,7 @@ export function daysUntilAnniversary(date: ISODate, from: ISODate = todayISO()):
 
 /** Inclusive day range of a timeline item. */
 export function itemRange(it: TimelineItem, today: ISODate = todayISO()): [number, number] {
+  if (!it.start) return [NaN, NaN];
   const s = dayNum(it.start);
   if (!it.end) return [s, s];
   const e = it.end === 'present' ? dayNum(today) : dayNum(it.end);
@@ -94,6 +168,7 @@ export function itemRange(it: TimelineItem, today: ISODate = todayISO()): [numbe
 }
 
 export function overlaps(it: TimelineItem, from: number, to: number): boolean {
+  if (!it.start) return false;
   const [s, e] = itemRange(it);
   return s <= to && e >= from;
 }

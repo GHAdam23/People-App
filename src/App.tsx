@@ -5,13 +5,15 @@ import { PersonView } from './components/PersonView';
 import { QuickAdd } from './components/QuickAdd';
 import { SearchView } from './components/SearchView';
 import { SettingsView } from './components/SettingsView';
+import { addPerson, setSelf } from './actions';
+import { PersonPicker } from './components/Relationships';
 import { sampleDatabase } from './sample';
-import { canRedo, canUndo, reconnectFile, redo, replaceAll, undo, useDB, useSync } from './store';
+import { canRedo, canUndo, getDB, reconnectFile, redo, replaceAll, undo, useDB, useSync } from './store';
 import { daysUntilAnniversary, displayName } from './util';
 import { Avatar } from './components/ui';
 
 type Route =
-  | { view: 'people'; id?: string }
+  | { view: 'people'; id?: string; edit?: boolean }
   | { view: 'search'; listId?: string }
   | { view: 'families'; id?: string }
   | { view: 'settings' };
@@ -20,7 +22,7 @@ function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, '');
   const [path, query = ''] = h.split('?');
   const [a, b] = path.split('/');
-  if (a === 'person') return { view: 'people', id: b };
+  if (a === 'person') return { view: 'people', id: b, edit: new URLSearchParams(query).has('edit') };
   if (a === 'search') return { view: 'search', listId: new URLSearchParams(query).get('list') || undefined };
   if (a === 'families') return { view: 'families', id: b };
   if (a === 'settings') return { view: 'settings' };
@@ -38,17 +40,62 @@ function SyncBadge() {
   return <a className="sync" href="#/settings" title="Saved in this browser only. Link a file in Settings to back up and sync.">● This device only</a>;
 }
 
-function Welcome({ onQuickAdd }: { onQuickAdd: () => void }) {
+/** First run: the user's own entry comes first, since many links point to them. */
+function Onboarding() {
+  const db = useDB();
+  const [f, setF] = useState({ firstName: '', lastName: '', birthday: '' });
+  const [mode, setMode] = useState<'new' | 'pick'>(db.people.length ? 'pick' : 'new');
+  const create = () => {
+    if (!f.firstName.trim()) return;
+    const p = addPerson({ firstName: f.firstName.trim(), lastName: f.lastName.trim(), birthday: f.birthday });
+    setSelf(p.id);
+  };
   return (
     <div className="welcome card">
-      <h1>Remember everyone you meet.</h1>
-      <p>Add a person with as little as a first name, then build up their timeline — where you met, tags like “Pickleball Team”, where they lived, and life events like weddings and births.</p>
+      {db.people.length === 0 ? (
+        <>
+          <h1>Remember everyone you meet.</h1>
+          <p>Add people with as little as a first name, then build up their timeline — where you met, tags like “Pickleball Team”, where they lived, and life events like weddings and births.</p>
+          <h2>First, you</h2>
+          <p className="muted">Your own entry is the centre of your relationships (“Linda is my wife’s sister”).</p>
+        </>
+      ) : (
+        <>
+          <h2>Which entry is you?</h2>
+          <p className="muted">The app now keeps an entry for you, so relationships can point to you. Pick your existing entry or create one.</p>
+          <div className="seg" style={{ marginBottom: 12 }}>
+            <button className={mode === 'pick' ? 'on' : ''} onClick={() => setMode('pick')}>I’m already in the list</button>
+            <button className={mode === 'new' ? 'on' : ''} onClick={() => setMode('new')}>Create my entry</button>
+          </div>
+        </>
+      )}
+      {mode === 'pick' ? (
+        <PersonPicker onPick={(p) => setSelf(p.id)} placeholder="Type your name…" />
+      ) : (
+        <div className="form-grid" onKeyDown={(e) => e.key === 'Enter' && create()}>
+          <label className="field"><span>Your first name *</span><input autoFocus value={f.firstName} onChange={(e) => setF({ ...f, firstName: e.target.value })} /></label>
+          <label className="field"><span>Last name</span><input value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></label>
+          <label className="field"><span>Birthday</span><input type="date" value={f.birthday} onChange={(e) => setF({ ...f, birthday: e.target.value })} /></label>
+          <div className="field"><span>&nbsp;</span><button className="primary" disabled={!f.firstName.trim()} onClick={create}>Continue</button></div>
+        </div>
+      )}
+      <p className="muted small">Your data stays on your devices. No account, no server.</p>
+    </div>
+  );
+}
+
+function Welcome({ onQuickAdd }: { onQuickAdd: () => void }) {
+  const db = useDB();
+  const self = db.people.find((p) => p.id === db.selfId);
+  return (
+    <div className="welcome card">
+      <h2>You’re all set{self?.firstName ? `, ${self.firstName}` : ''}.</h2>
+      <p>Now add the people you know — as little as a first name is fine.</p>
       <div className="row wrap">
-        <button className="primary" onClick={onQuickAdd}>+ Add your first person</button>
-        <button onClick={() => replaceAll(sampleDatabase())}>Load sample people</button>
+        <button className="primary" onClick={onQuickAdd}>+ Add someone</button>
+        <button onClick={() => replaceAll(sampleDatabase(getDB()))}>Load sample people</button>
         <a className="button" href="#/settings">Set up a sync file</a>
       </div>
-      <p className="muted small">Your data stays on your devices. No account, no server.</p>
     </div>
   );
 }
@@ -129,6 +176,8 @@ export function App() {
   }, []);
 
   const person = route.view === 'people' && route.id ? db.people.find((p) => p.id === route.id) : undefined;
+  const needsSelf = !db.selfId && route.view !== 'settings';
+  const othersCount = db.people.filter((p) => p.id !== db.selfId).length;
 
   return (
     <div className={`app view-${route.view} ${person ? 'has-person' : ''}`}>
@@ -144,19 +193,19 @@ export function App() {
         <SyncBadge />
         <button className="icon hide-narrow" onClick={undo} disabled={!canUndo()} title="Undo (Ctrl+Z)">↶</button>
         <button className="icon hide-narrow" onClick={redo} disabled={!canRedo()} title="Redo (Ctrl+Shift+Z)">↷</button>
-        <button className="primary" onClick={() => setQuickAdd(true)} title="Quick add (N)">+ Quick add</button>
+        {!needsSelf && <button className="primary" onClick={() => setQuickAdd(true)} title="Quick add (N)">+ Quick add</button>}
       </header>
 
       <main>
-        {route.view === 'people' && (
-          db.people.length === 0 ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : (
+        {needsSelf ? <Onboarding /> : route.view === 'people' && (
+          othersCount === 0 && !person ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : (
             <div className="people-layout">
-              <PeopleList selectedId={person?.id} onSelect={(id) => go(`#/person/${id}`)} />
+              <PeopleList selectedId={person?.id} onSelect={(id) => go(`#/person/${id}`)} onEdit={(id) => go(`#/person/${id}?edit`)} />
               <div className="people-main">
                 {person ? (
                   <>
                     <a className="back-link" href="#/">← All people</a>
-                    <PersonView key={person.id} person={person} onOpen={(id) => go(`#/person/${id}`)} onClosed={() => go('#/')} />
+                    <PersonView key={person.id} person={person} startEditing={!!route.edit} onOpen={(id) => go(`#/person/${id}`)} onClosed={() => go('#/')} />
                   </>
                 ) : route.id ? (
                   <p className="muted">That person no longer exists.</p>
@@ -167,12 +216,12 @@ export function App() {
             </div>
           )
         )}
-        {route.view === 'search' && <SearchView key={route.listId || ''} initialListId={route.listId} onOpen={(id) => go(`#/person/${id}`)} />}
-        {route.view === 'families' && <FamilyView focusId={route.id} />}
+        {!needsSelf && route.view === 'search' && <SearchView key={route.listId || ''} initialListId={route.listId} onOpen={(id) => go(`#/person/${id}`)} />}
+        {!needsSelf && route.view === 'families' && <FamilyView focusId={route.id} />}
         {route.view === 'settings' && <SettingsView />}
       </main>
 
-      {quickAdd && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}`)} />}
+      {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}`)} />}
     </div>
   );
 }

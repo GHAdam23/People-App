@@ -1,13 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDB } from '../store';
 import type { Database, Lane, Person, TimelineItem } from '../types';
-import { dayNum, fmtDate, fromDayNum, itemRange, todayISO } from '../util';
+import { dayNum, fmtDate, fmtFuzzy, fromDayNum, itemRange, todayISO } from '../util';
 import { TimelineItemEditor } from './TimelineItemEditor';
 
-const LANE_LABEL_W = 120;
+const LANE_LABEL_W = 150;
 const ROW_H = 26;
 const LANE_PAD = 6;
-const AXIS_H = 34;
+const TOP_H = 20; // coarse header row (decade / year / month + year)
+const FINE_H = 24; // fine ticks row
+const AXIS_H = TOP_H + FINE_H;
+const AGE_H = 24;
+const SUBHEAD_H = 16; // "Tags" caption above per-tag rows
 
 const ZOOMS: { name: string; ppd: number }[] = [
   { name: 'Decades', ppd: 0.04 },
@@ -16,6 +20,24 @@ const ZOOMS: { name: string; ppd: number }[] = [
   { name: 'Weeks', ppd: 12 },
   { name: 'Days', ppd: 40 },
 ];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** Birthday cake with candles. */
+export function CakeIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="cake-icon">
+      <path d="M7 3.5c.6.8.6 1.6 0 2.2-.6-.6-.6-1.4 0-2.2zM12 2.5c.7.9.7 1.8 0 2.5-.7-.7-.7-1.6 0-2.5zM17 3.5c.6.8.6 1.6 0 2.2-.6-.6-.6-1.4 0-2.2z" fill="#f2a20c" />
+      <rect x="6.3" y="6.5" width="1.4" height="4" rx=".5" fill="#5aa1e3" />
+      <rect x="11.3" y="5.5" width="1.4" height="5" rx=".5" fill="#e25a7a" />
+      <rect x="16.3" y="6.5" width="1.4" height="4" rx=".5" fill="#5ac08a" />
+      <rect x="4" y="10.5" width="16" height="5" rx="1.5" fill="#f7c6d4" stroke="#c2577a" strokeWidth=".8" />
+      <path d="M4 13.2c1.3 1 2.7 1 4 0s2.7-1 4 0 2.7 1 4 0 2.7-1 4 0" fill="none" stroke="#fff" strokeWidth="1" />
+      <rect x="3" y="15.5" width="18" height="5" rx="1.5" fill="#c98b5a" stroke="#8a5a34" strokeWidth=".8" />
+      <rect x="2" y="20.3" width="20" height="1.4" rx=".7" fill="#8a5a34" />
+    </svg>
+  );
+}
 
 export function itemLabel(db: Database, it: TimelineItem): string {
   if (it.tagId) return db.tags.find((t) => t.id === it.tagId)?.name || '(deleted tag)';
@@ -32,9 +54,23 @@ export function itemColor(db: Database, it: TimelineItem, lane?: Lane): string {
 }
 
 export function fmtRange(it: TimelineItem): string {
-  if (!it.end) return fmtDate(it.start);
-  return `${fmtDate(it.start)} – ${it.end === 'present' ? 'present' : fmtDate(it.end)}`;
+  if (!it.start) return 'no dates';
+  const a = fmtFuzzy(it.start, it.startPrecision, it.approx);
+  if (!it.end) return a;
+  const b = it.end === 'present' ? 'present' : fmtFuzzy(it.end, it.endPrecision, it.approx);
+  return `${a} – ${b}`;
 }
+
+/** Compact range for bars: years only when zoomed far out. */
+function rangeLabel(it: TimelineItem, ppd: number): string {
+  if (ppd >= 1) return fmtRange(it);
+  const y = (d: string) => `${it.approx ? '~' : ''}${d.slice(0, 4)}`;
+  if (!it.end) return y(it.start);
+  return `${y(it.start)}–${it.end === 'present' ? 'now' : y(it.end)}`;
+}
+
+/** Is the item drawn on the timeline? (Tags can be on a person without dates.) */
+export const onTimeline = (it: TimelineItem) => !!it.start && !it.hidden;
 
 interface Placed {
   item: TimelineItem;
@@ -43,21 +79,22 @@ interface Placed {
   row: number;
 }
 
+const labelWidth = (text: string) => text.length * 6.6 + 22;
+
 /** Greedy row packing so overlapping items in a lane never cover each other. */
-function pack(items: TimelineItem[], ppd: number, db: Database, minDay: number, width: number): { placed: Placed[]; rows: number } {
+function pack(items: TimelineItem[], ppd: number, minDay: number, width: number, label: (it: TimelineItem) => string, rowOffset = 0) {
   const sorted = [...items].sort((a, b) => a.start.localeCompare(b.start));
-  const rowEnds: number[] = []; // in px
+  const rowEnds: number[] = [];
   const placed: Placed[] = [];
   for (const item of sorted) {
     const [s, e] = itemRange(item);
     const barW = (e - s + 1) * ppd;
-    const labelW = itemLabel(db, item).length * 6.6 + 22;
+    const lw = labelWidth(label(item));
     let x0 = (s - minDay) * ppd;
-    let x1 = x0 + Math.max(barW, labelW);
-    if (!item.end && x0 + labelW + 6 > width) {
-      // label will be drawn to the left of the dot (see `flip` below)
+    let x1 = x0 + Math.max(barW, lw);
+    if (!item.end && x0 + lw + 6 > width) {
       x1 = x0 + 8;
-      x0 -= labelW;
+      x0 -= lw;
     }
     let row = rowEnds.findIndex((end) => end <= x0 - 4);
     if (row < 0) {
@@ -65,50 +102,71 @@ function pack(items: TimelineItem[], ppd: number, db: Database, minDay: number, 
       rowEnds.push(0);
     }
     rowEnds[row] = x1;
-    placed.push({ item, s, e, row });
+    placed.push({ item, s, e, row: row + rowOffset });
   }
   return { placed, rows: Math.max(1, rowEnds.length) };
 }
 
-interface Tick {
-  day: number;
-  label: string;
-  major: boolean;
-}
+interface Tick { day: number; label: string; major: boolean }
+interface Span { start: number; end: number; label: string }
 
-function ticksFor(from: number, to: number, ppd: number): Tick[] {
+const utcDay = (y: number, m: number, d = 1) => Math.floor(Date.UTC(y, m, d) / 86400000);
+
+/** Fine ticks for the lower header row. */
+function fineTicks(from: number, to: number, ppd: number): Tick[] {
   const ticks: Tick[] = [];
-  const startDate = new Date(from * 86400000);
+  const startYear = new Date(from * 86400000).getUTCFullYear();
   const yearPx = 365 * ppd;
   if (yearPx < 400) {
-    // year ticks, labelled every N years so labels don't collide
     const step = yearPx > 60 ? 1 : yearPx > 25 ? 5 : 10;
-    for (let y = startDate.getUTCFullYear(); ; y++) {
-      const d = Math.floor(Date.UTC(y, 0, 1) / 86400000);
+    for (let y = startYear; ; y++) {
+      const d = utcDay(y, 0);
       if (d > to) break;
       if (d >= from) ticks.push({ day: d, label: y % step === 0 ? String(y) : '', major: y % step === 0 });
     }
   } else if (ppd < 20) {
-    const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    for (let y = startDate.getUTCFullYear(), m = startDate.getUTCMonth(); ; m++) {
-      const d = Math.floor(Date.UTC(y, m, 1) / 86400000);
+    const sm = new Date(from * 86400000).getUTCMonth();
+    for (let i = 0; ; i++) {
+      const d = utcDay(startYear, sm + i);
       if (d > to) break;
-      const mm = ((m % 12) + 12) % 12;
-      const yy = y + Math.floor(m / 12);
-      if (d >= from) ticks.push({ day: d, label: mm === 0 ? `${names[mm]} ${yy}` : names[mm], major: mm === 0 });
+      const mm = (sm + i) % 12;
+      const show = ppd * 30 > 34 || mm % 3 === 0;
+      if (d >= from) ticks.push({ day: d, label: show ? MONTHS[mm] : '', major: mm === 0 });
     }
   } else {
     for (let d = from; d <= to; d++) {
-      const dt = new Date(d * 86400000);
-      const dom = dt.getUTCDate();
-      ticks.push({
-        day: d,
-        label: dom === 1 || d === from ? fmtDate(fromDayNum(d)).replace(/,.*/, '') : String(dom),
-        major: dom === 1,
-      });
+      const dom = new Date(d * 86400000).getUTCDate();
+      ticks.push({ day: d, label: String(dom), major: dom === 1 });
     }
   }
   return ticks;
+}
+
+/** Coarse spans for the upper header row: decades, years, or "Month Year". */
+function coarseSpans(from: number, to: number, ppd: number): Span[] {
+  const spans: Span[] = [];
+  const startDate = new Date(from * 86400000);
+  const y0 = startDate.getUTCFullYear();
+  if (365 * ppd < 400) {
+    for (let y = Math.floor(y0 / 10) * 10; utcDay(y, 0) <= to; y += 10) spans.push({ start: utcDay(y, 0), end: utcDay(y + 10, 0) - 1, label: `${y}s` });
+  } else if (ppd < 20) {
+    for (let y = y0; utcDay(y, 0) <= to; y++) spans.push({ start: utcDay(y, 0), end: utcDay(y + 1, 0) - 1, label: String(y) });
+  } else {
+    const m0 = startDate.getUTCMonth();
+    for (let i = 0; utcDay(y0, m0 + i) <= to; i++) {
+      const d = new Date(utcDay(y0, m0 + i) * 86400000);
+      spans.push({ start: utcDay(y0, m0 + i), end: utcDay(y0, m0 + i + 1) - 1, label: `${MONTHS_LONG[d.getUTCMonth()]} ${d.getUTCFullYear()}` });
+    }
+  }
+  return spans;
+}
+
+interface LaneLayout {
+  lane: Lane;
+  placed: Placed[];
+  rows: number;
+  head: number; // px reserved above the rows
+  rowLabels: { label: string; color: string; tagId?: string }[];
 }
 
 export function Timeline({ person }: { person: Person }) {
@@ -116,100 +174,148 @@ export function Timeline({ person }: { person: Person }) {
   const [ppd, setPpd] = useState(0.35);
   const [editing, setEditing] = useState<TimelineItem | null>(null);
   const [view, setView] = useState<'lanes' | 'list'>('lanes');
-  const scroller = useRef<HTMLDivElement>(null);
+  // The scroll element is state (not a ref) so listeners re-attach when it is re-created
+  // after switching List → Lanes.
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ left: 0, width: 800 });
   const pendingAnchor = useRef<{ day: number; px: number } | null>(null);
+  const savedScroll = useRef<number | null>(null);
 
-  const items = useMemo(() => db.timeline.filter((t) => t.personId === person.id), [db.timeline, person.id]);
+  const allItems = useMemo(() => db.timeline.filter((t) => t.personId === person.id), [db.timeline, person.id]);
+  const items = useMemo(() => allItems.filter(onTimeline), [allItems]);
   const today = dayNum(todayISO());
+  const birthdayDay = person.birthday && !person.birthday.startsWith('--') ? dayNum(person.birthday) : null;
 
-  // Visible span: earliest of items / birthday / entry creation, through today (+ margin).
+  // The timeline starts at the birthday when it is known (nothing to show before
+  // someone is born); otherwise at the earliest entry / when they were added.
   const [minDay, maxDay] = useMemo(() => {
-    let lo = dayNum(person.createdAt.slice(0, 10));
+    let earliest = Infinity;
     let hi = today;
-    if (person.birthday && !person.birthday.startsWith('--')) lo = Math.min(lo, dayNum(person.birthday));
     for (const it of items) {
       const [s, e] = itemRange(it);
-      lo = Math.min(lo, s);
+      earliest = Math.min(earliest, s);
       hi = Math.max(hi, e);
     }
-    return [lo - 60, hi + 90];
-  }, [items, person.birthday, person.createdAt, today]);
+    // (an entry dated before the birthday is still shown, so a typo can be found and fixed)
+    const lo = birthdayDay !== null
+      ? Math.min(birthdayDay, earliest)
+      : Math.min(dayNum(person.createdAt.slice(0, 10)), earliest) - 60;
+    return [lo, hi + 90];
+  }, [items, birthdayDay, person.createdAt, today]);
 
   const width = (maxDay - minDay + 1) * ppd;
+  const x = (day: number) => (day - minDay) * ppd;
 
-  const lanes = db.lanes.map((lane) => {
+  const lanes: LaneLayout[] = db.lanes.map((lane) => {
     const laneItems = items.filter((i) => i.laneId === lane.id);
-    const { placed, rows } = pack(laneItems, ppd, db, minDay, width);
-    return { lane, placed, rows };
+    if (lane.kind === 'tags') {
+      // One row (or more, if periods overlap) per tag, labelled with the tag.
+      const byTag = new Map<string, TimelineItem[]>();
+      for (const it of laneItems) byTag.set(it.tagId || '', [...(byTag.get(it.tagId || '') || []), it]);
+      const tagIds = [...byTag.keys()].sort((a, b) =>
+        (db.tags.find((t) => t.id === a)?.name || '').localeCompare(db.tags.find((t) => t.id === b)?.name || ''));
+      const placed: Placed[] = [];
+      const rowLabels: LaneLayout['rowLabels'] = [];
+      for (const tagId of tagIds) {
+        const tag = db.tags.find((t) => t.id === tagId);
+        const r = pack(byTag.get(tagId)!, ppd, minDay, width, (it) => it.text || rangeLabel(it, ppd), rowLabels.length);
+        placed.push(...r.placed);
+        for (let i = 0; i < r.rows; i++) rowLabels.push({ label: i === 0 ? tag?.name || '(tag)' : '', color: tag?.color || '#888', tagId });
+      }
+      return { lane, placed, rows: Math.max(1, rowLabels.length), head: rowLabels.length ? SUBHEAD_H : 0, rowLabels };
+    }
+    const { placed, rows } = pack(laneItems, ppd, minDay, width, (it) => itemLabel(db, it));
+    return { lane, placed, rows, head: 0, rowLabels: [] };
   });
+  const laneHeight = (l: LaneLayout) => l.head + l.rows * ROW_H + LANE_PAD * 2;
 
-  // Track the visible window so we only render ticks that are on screen.
+  // Track the visible window so only on-screen ticks are rendered and labels stay in view.
   useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const onScroll = () => setViewport({ left: el.scrollLeft, width: el.clientWidth });
+    if (!scrollEl) return;
+    const onScroll = () => {
+      savedScroll.current = scrollEl.scrollLeft;
+      setViewport({ left: scrollEl.scrollLeft, width: scrollEl.clientWidth });
+    };
     onScroll();
-    el.addEventListener('scroll', onScroll, { passive: true });
+    scrollEl.addEventListener('scroll', onScroll, { passive: true });
     const ro = new ResizeObserver(onScroll);
-    ro.observe(el);
+    ro.observe(scrollEl);
     return () => {
-      el.removeEventListener('scroll', onScroll);
+      scrollEl.removeEventListener('scroll', onScroll);
       ro.disconnect();
     };
-  }, []);
-
-  // Open each person zoomed to fit their whole timeline.
-  useLayoutEffect(() => {
-    fit();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [person.id]);
-
-  // Keep the day under the cursor / centre fixed while zooming.
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    const a = pendingAnchor.current;
-    if (el && a) {
-      el.scrollLeft = (a.day - minDay) * ppd - a.px;
-      pendingAnchor.current = null;
-    }
-  }, [ppd, minDay]);
-
-  const zoomTo = (next: number, anchorPx?: number) => {
-    const el = scroller.current;
-    if (!el) return setPpd(next);
-    const px = anchorPx ?? el.clientWidth / 2;
-    pendingAnchor.current = { day: minDay + (el.scrollLeft + px) / ppd, px };
-    setPpd(Math.min(80, Math.max(0.01, next)));
-  };
-
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      zoomTo(ppd * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX - rect.left);
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  });
+  }, [scrollEl]);
 
   function fit() {
-    const el = scroller.current;
-    if (!el) return;
-    const next = (el.clientWidth - 10) / (maxDay - minDay + 1);
+    if (!scrollEl) return;
+    const next = (scrollEl.clientWidth - 10) / (maxDay - minDay + 1);
     pendingAnchor.current = { day: minDay, px: 0 };
     setPpd(Math.min(40, next));
   }
 
-  const visFrom = minDay + Math.floor(viewport.left / ppd) - 2;
-  const visTo = minDay + Math.ceil((viewport.left + viewport.width) / ppd) + 2;
-  const ticks = ticksFor(Math.max(minDay, visFrom), Math.min(maxDay, visTo), ppd);
-  const x = (day: number) => (day - minDay) * ppd;
+  // First time the lanes appear: fit. Coming back from the list: restore the scroll position.
+  useLayoutEffect(() => {
+    if (!scrollEl) return;
+    if (savedScroll.current === null) fit();
+    else scrollEl.scrollLeft = savedScroll.current;
+    setViewport({ left: scrollEl.scrollLeft, width: scrollEl.clientWidth });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollEl]);
 
-  const newItem = (lane: Lane, day: number): TimelineItem => ({
+  // Keep the day under the cursor / centre fixed while zooming.
+  useLayoutEffect(() => {
+    const a = pendingAnchor.current;
+    if (scrollEl && a) {
+      scrollEl.scrollLeft = (a.day - minDay) * ppd - a.px;
+      pendingAnchor.current = null;
+      setViewport({ left: scrollEl.scrollLeft, width: scrollEl.clientWidth });
+    }
+  }, [ppd, minDay, scrollEl]);
+
+  const zoomTo = (next: number, anchorPx?: number) => {
+    if (!scrollEl) return setPpd(next);
+    const px = anchorPx ?? scrollEl.clientWidth / 2;
+    pendingAnchor.current = { day: minDay + (scrollEl.scrollLeft + px) / ppd, px };
+    setPpd(Math.min(80, Math.max(0.01, next)));
+  };
+
+  useEffect(() => {
+    if (!scrollEl) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const rect = scrollEl.getBoundingClientRect();
+      zoomTo(ppd * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX - rect.left);
+    };
+    scrollEl.addEventListener('wheel', onWheel, { passive: false });
+    return () => scrollEl.removeEventListener('wheel', onWheel);
+  });
+
+  const visFrom = Math.max(minDay, minDay + Math.floor(viewport.left / ppd) - 2);
+  const visTo = Math.min(maxDay, minDay + Math.ceil((viewport.left + viewport.width) / ppd) + 2);
+  const ticks = fineTicks(visFrom, visTo, ppd);
+  const spans = coarseSpans(visFrom, visTo, ppd);
+
+  // Age bands: one per year of life, from the birthday.
+  const ages = useMemo(() => {
+    if (birthdayDay === null) return [];
+    const [by, bm, bd] = person.birthday.split('-').map(Number);
+    const out: { age: number; start: number; end: number }[] = [];
+    for (let a = 0; ; a++) {
+      const start = utcDay(by + a, bm - 1, bd);
+      if (start > maxDay) break;
+      out.push({ age: a, start, end: utcDay(by + a + 1, bm - 1, bd) - 1 });
+    }
+    return out;
+  }, [birthdayDay, person.birthday, maxDay]);
+  const centreDay = minDay + (viewport.left + viewport.width / 2) / ppd;
+  const ageHere = ages.find((a) => a.start <= centreDay && a.end >= centreDay)?.age;
+  const ageStep = (() => {
+    const yearPx = 365 * ppd;
+    return yearPx >= 22 ? 1 : yearPx >= 9 ? 5 : 10;
+  })();
+
+  const newItem = (lane: Lane, day: number, tagId?: string): TimelineItem => ({
     id: '',
     personId: person.id,
     laneId: lane.id,
@@ -217,10 +323,11 @@ export function Timeline({ person }: { person: Person }) {
     end: lane.kind === 'events' ? '' : 'present',
     note: '',
     ...(lane.kind === 'events' ? { eventType: '' } : {}),
+    ...(tagId ? { tagId } : {}),
   });
 
   const sortedItems = [...items].sort((a, b) => b.start.localeCompare(a.start));
-  const birthdayDay = person.birthday && !person.birthday.startsWith('--') ? dayNum(person.birthday) : null;
+  const hiddenTagCount = allItems.filter((t) => t.tagId && !onTimeline(t)).length;
 
   return (
     <div className="timeline">
@@ -251,57 +358,114 @@ export function Timeline({ person }: { person: Person }) {
       {view === 'lanes' ? (
         <div className="tl-frame">
           <div className="tl-labels" style={{ width: LANE_LABEL_W }}>
-            <div style={{ height: AXIS_H }} />
-            {lanes.map(({ lane, rows }) => (
-              <div key={lane.id} className="tl-lane-label" style={{ height: rows * ROW_H + LANE_PAD * 2 }}>
-                {lane.name}
+            <div className="tl-corner" style={{ height: AXIS_H }} />
+            {ages.length > 0 && (
+              <div className="tl-lane-label age" style={{ height: AGE_H }}>
+                Age{ageHere !== undefined && <strong className="age-here" title="Age at the middle of the view">{ageHere}</strong>}
+              </div>
+            )}
+            {lanes.map((l) => (
+              <div key={l.lane.id} className={`tl-lane-label ${l.head ? 'has-rows' : ''}`} style={{ height: laneHeight(l) }}>
+                {l.head ? (
+                  <>
+                    <span className="tl-subhead">{l.lane.name}</span>
+                    {l.rowLabels.map((r, i) => r.label && (
+                      <span key={i} className="tl-row-label" style={{ top: l.head + LANE_PAD + i * ROW_H }} title={r.label}>
+                        <span className="dot" style={{ background: r.color }} />{r.label}
+                      </span>
+                    ))}
+                  </>
+                ) : (
+                  <span>
+                    {l.lane.name}
+                    {l.lane.kind === 'tags' && hiddenTagCount > 0 && (
+                      <span className="tl-hint">Tick “show on timeline” on a tag to draw it here</span>
+                    )}
+                  </span>
+                )}
               </div>
             ))}
           </div>
-          <div className="tl-scroll" ref={scroller}>
+          <div className="tl-scroll" ref={setScrollEl}>
             <div className="tl-canvas" style={{ width }}>
               <div className="tl-axis" style={{ height: AXIS_H }}>
+                <div className="tl-coarse" style={{ height: TOP_H }}>
+                  {spans.map((sp) => {
+                    const left = x(sp.start);
+                    const right = x(sp.end + 1);
+                    const w = sp.label.length * 7.2 + 10;
+                    // Sticky: the label of the span at the left edge stays visible.
+                    const lx = Math.max(left, Math.min(viewport.left, right - w)) + 4;
+                    return (
+                      <div key={sp.start}>
+                        <div className="tl-coarse-line" style={{ left }} />
+                        <span className="tl-coarse-label" style={{ left: lx }}>{sp.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
                 {ticks.map((t) => (
                   <div key={t.day} className={`tl-tick ${t.major ? 'major' : ''}`} style={{ left: x(t.day) }}>
                     {t.label && <span>{t.label}</span>}
                   </div>
                 ))}
-                {birthdayDay !== null && birthdayDay >= minDay && (
-                  <div className="tl-marker birth" style={{ left: x(birthdayDay) }} title={`Born ${fmtDate(person.birthday)}`}>★</div>
+                {birthdayDay !== null && (
+                  <div className="tl-marker birth" style={{ left: x(birthdayDay), transform: x(birthdayDay) < 10 ? 'none' : undefined }} title={`Born ${fmtDate(person.birthday)}`}>
+                    <CakeIcon size={18} />
+                  </div>
                 )}
               </div>
               {ticks.filter((t) => t.major).map((t) => (
                 <div key={`g${t.day}`} className="tl-grid" style={{ left: x(t.day), top: AXIS_H }} />
               ))}
               <div className="tl-today" style={{ left: x(today) + ppd / 2, top: AXIS_H }} title="Today" />
-              {lanes.map(({ lane, placed, rows }) => (
+              {ages.length > 0 && (
+                <div className="tl-age" style={{ height: AGE_H }}>
+                  {ages.filter((a) => a.end >= visFrom && a.start <= visTo).map((a) => {
+                    const left = x(a.start);
+                    const w = (a.end - a.start + 1) * ppd;
+                    const show = a.age % ageStep === 0;
+                    // Keep the number in view while the start of this year of life is scrolled off.
+                    const pad = Math.max(0, Math.min(viewport.left - left, w - 22));
+                    return (
+                      <div key={a.age} className={`tl-age-band ${a.age % 2 ? 'odd' : ''}`} style={{ left, width: w, paddingLeft: 3 + pad }}
+                        title={`Age ${a.age}: ${fmtDate(fromDayNum(a.start))} – ${fmtDate(fromDayNum(a.end))}`}>
+                        {show && (a.age === 0 ? <CakeIcon size={14} /> : <span>{a.age}</span>)}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {lanes.map((l) => (
                 <div
-                  key={lane.id}
+                  key={l.lane.id}
                   className="tl-lane"
-                  style={{ height: rows * ROW_H + LANE_PAD * 2 }}
+                  style={{ height: laneHeight(l) }}
                   onClick={(e) => {
                     if (e.target !== e.currentTarget) return;
                     const rect = e.currentTarget.getBoundingClientRect();
-                    setEditing(newItem(lane, minDay + Math.floor((e.clientX - rect.left) / ppd)));
+                    const row = Math.floor((e.clientY - rect.top - l.head - LANE_PAD) / ROW_H);
+                    const tagId = l.rowLabels[row]?.tagId;
+                    setEditing(newItem(l.lane, minDay + Math.floor((e.clientX - rect.left) / ppd), tagId));
                   }}
                 >
-                  {placed.map(({ item, s, e, row }) => {
+                  {l.head > 0 && l.rowLabels.map((_, i) => (
+                    <div key={i} className="tl-row-stripe" style={{ top: l.head + LANE_PAD + i * ROW_H, height: ROW_H }} />
+                  ))}
+                  {l.placed.map(({ item, s, e, row }) => {
                     const point = !item.end;
-                    const label = itemLabel(db, item);
-                    const color = itemColor(db, item, lane);
+                    const label = l.head ? item.text || rangeLabel(item, ppd) : itemLabel(db, item);
+                    const color = itemColor(db, item, l.lane);
                     const w = Math.max((e - s + 1) * ppd, point ? 0 : 3);
-                    const labelW = label.length * 6.6 + 12;
-                    const packW = label.length * 6.6 + 22;
-                    // Keep a long bar's label in view while its start is scrolled off to the left.
-                    const shift = point ? 0 : Math.max(0, Math.min(viewport.left - x(s), w - labelW));
-                    // Point labels near the right edge go on the left of the dot.
-                    const flip = point && x(s) + packW + 6 > width;
+                    const lw = label.length * 6.6 + 12;
+                    const shift = point ? 0 : Math.max(0, Math.min(viewport.left - x(s), w - lw));
+                    const flip = point && x(s) + labelWidth(label) + 6 > width;
                     return (
                       <button
                         key={item.id}
-                        className={`tl-item ${point ? 'point' : 'bar'} ${item.end === 'present' ? 'ongoing' : ''} ${flip ? 'flip' : ''}`}
-                        style={{ left: x(s), top: LANE_PAD + row * ROW_H, ['--c' as string]: color, ['--w' as string]: `${w}px`, ['--shift' as string]: `${shift}px` }}
-                        title={`${label}\n${fmtRange(item)}${item.note ? `\n${item.note}` : ''}`}
+                        className={`tl-item ${point ? 'point' : 'bar'} ${item.end === 'present' ? 'ongoing' : ''} ${flip ? 'flip' : ''} ${item.approx ? 'approx' : ''}`}
+                        style={{ left: x(s), top: l.head + LANE_PAD + row * ROW_H, ['--c' as string]: color, ['--w' as string]: `${w}px`, ['--shift' as string]: `${shift}px` }}
+                        title={`${itemLabel(db, item)}\n${fmtRange(item)}${item.note ? `\n${item.note}` : ''}`}
                         onClick={() => setEditing(item)}
                       >
                         {point ? <span className="tl-dot" /> : <span className="tl-bar" />}

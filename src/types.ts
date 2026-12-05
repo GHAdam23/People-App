@@ -16,8 +16,19 @@ export interface Attachment {
   addedAt: string;
 }
 
+export type PersonKind = 'person' | 'pet';
+
+/** How precisely a date is known. 'year' = 2007, 'month' = June 2007, 'day' = exact. */
+export type DatePrecision = 'day' | 'month' | 'year';
+
 export interface Person {
   id: string;
+  kind: PersonKind;
+  species: string; // pets: Dog, Cat…
+  title: string; // Mr., Mrs., Dr., Professor…
+  suffix: string; // Jr., III…
+  /** false = known of but not met in person yet (e.g. a friend's spouse) */
+  met: boolean;
   firstName: string;
   middleName: string;
   lastName: string;
@@ -93,10 +104,18 @@ export interface TimelineItem {
   eventType?: string; // events lane
   text?: string; // custom lanes / extra label
   note: string;
+  /** tags lane: the tag is on the person but not drawn on the timeline (dates optional) */
+  hidden?: boolean;
+  startPrecision?: DatePrecision;
+  endPrecision?: DatePrecision;
+  /** dates are a guess ("about 2007") */
+  approx?: boolean;
 }
 
 export interface Database {
-  version: 1;
+  version: 2;
+  /** the entry that represents the app's user */
+  selfId: string;
   people: Person[];
   relationships: Relationship[];
   tags: Tag[];

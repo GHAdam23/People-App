@@ -15,6 +15,8 @@ export interface Query {
   dateField: 'timeline' | 'created' | 'edited' | 'birthday';
   birthdayMonth: number; // 0 = any, 1-12
   hasPhoto: 'any' | 'yes' | 'no';
+  met: 'any' | 'yes' | 'no';
+  kind: 'any' | 'person' | 'pet';
 }
 
 export const emptyQuery = (): Query => ({
@@ -29,12 +31,15 @@ export const emptyQuery = (): Query => ({
   dateField: 'timeline',
   birthdayMonth: 0,
   hasPhoto: 'any',
+  met: 'any',
+  kind: 'any',
 });
 
 export function isEmptyQuery(q: Query) {
   return (
     !q.text.trim() && !q.tagIds.length && !q.placeIds.length && !q.eventTypes.length &&
-    !q.listIds.length && !q.relTypes.length && !q.from && !q.to && !q.birthdayMonth && q.hasPhoto === 'any'
+    !q.listIds.length && !q.relTypes.length && !q.from && !q.to && !q.birthdayMonth && q.hasPhoto === 'any' &&
+    q.met === 'any' && q.kind === 'any'
   );
 }
 
@@ -56,7 +61,7 @@ export function personText(p: Person, db: Database): string {
   const lv = (xs: { label: string; value: string }[]) => xs.map((x) => `${x.label} ${x.value}`).join(' ');
   const items = db.timeline.filter((t) => t.personId === p.id);
   return [
-    p.firstName, p.middleName, p.lastName, p.formerName, p.nickname, p.placeMet, p.notes,
+    p.title, p.firstName, p.middleName, p.lastName, p.suffix, p.formerName, p.nickname, p.species, p.placeMet, p.notes,
     lv(p.phones), lv(p.emails), lv(p.addresses), lv(p.favorites), lv(p.customFields),
     p.attachments.map((a) => a.name).join(' '),
     items.map((t) => `${t.text || ''} ${t.note} ${t.eventType || ''}`).join(' '),
@@ -92,6 +97,9 @@ export function runQuery(db: Database, q: Query): Hit[] {
     if (q.listIds.length && !q.listIds.some((l) => p.listIds.includes(l))) continue;
     if (q.hasPhoto === 'yes' && !p.photo) continue;
     if (q.hasPhoto === 'no' && p.photo) continue;
+    if (q.met === 'yes' && !p.met) continue;
+    if (q.met === 'no' && p.met) continue;
+    if (q.kind !== 'any' && p.kind !== q.kind) continue;
     if (q.birthdayMonth) {
       const parts = p.birthday.split('-');
       if (!p.birthday || Number(parts[parts.length - 2]) !== q.birthdayMonth) continue;

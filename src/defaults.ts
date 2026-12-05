@@ -19,6 +19,9 @@ export const DEFAULT_EVENT_TYPES = [
 // name / inverse / family / generation (of the linked person relative to this one)
 export const DEFAULT_RELATIONSHIP_TYPES: RelationshipType[] = [
   { name: 'Spouse', inverse: 'Spouse', family: true, generation: 0 },
+  { name: 'Husband', inverse: 'Wife', family: true, generation: 0 },
+  { name: 'Wife', inverse: 'Husband', family: true, generation: 0 },
+  { name: 'Fiancé(e)', inverse: 'Fiancé(e)', family: true, generation: 0 },
   { name: 'Partner', inverse: 'Partner', family: true, generation: 0 },
   { name: 'Ex-spouse', inverse: 'Ex-spouse', family: true, generation: 0 },
   { name: 'Parent', inverse: 'Child', family: true, generation: -1 },
@@ -31,6 +34,8 @@ export const DEFAULT_RELATIONSHIP_TYPES: RelationshipType[] = [
   { name: 'Sister', inverse: 'Sibling', family: true, generation: 0 },
   { name: 'Brother', inverse: 'Sibling', family: true, generation: 0 },
   { name: 'Grandparent', inverse: 'Grandchild', family: true, generation: -2 },
+  { name: 'Grandmother', inverse: 'Grandchild', family: true, generation: -2 },
+  { name: 'Grandfather', inverse: 'Grandchild', family: true, generation: -2 },
   { name: 'Grandchild', inverse: 'Grandparent', family: true, generation: 2 },
   { name: 'Aunt/Uncle', inverse: 'Niece/Nephew', family: true, generation: -1 },
   { name: 'Niece/Nephew', inverse: 'Aunt/Uncle', family: true, generation: 1 },
@@ -38,6 +43,8 @@ export const DEFAULT_RELATIONSHIP_TYPES: RelationshipType[] = [
   { name: 'In-law', inverse: 'In-law', family: true, generation: 0 },
   { name: 'Step-parent', inverse: 'Step-child', family: true, generation: -1 },
   { name: 'Step-child', inverse: 'Step-parent', family: true, generation: 1 },
+  { name: 'Pet', inverse: 'Owner', family: true, generation: 0 },
+  { name: 'Owner', inverse: 'Pet', family: true, generation: 0 },
   { name: 'Friend', inverse: 'Friend', family: false, generation: 0 },
   { name: 'Neighbor', inverse: 'Neighbor', family: false, generation: 0 },
   { name: 'Coworker', inverse: 'Coworker', family: false, generation: 0 },
@@ -64,7 +71,8 @@ export const FLAGGED_LIST_ID = 'list-flagged';
 
 export function emptyDatabase(): Database {
   return {
-    version: 1,
+    version: 2,
+    selfId: '',
     people: [],
     relationships: [],
     tags: [],
@@ -83,6 +91,11 @@ export function newPerson(patch: Partial<Person> = {}): Person {
   const t = nowStamp();
   return {
     id: uid(),
+    kind: 'person',
+    species: '',
+    title: '',
+    suffix: '',
+    met: true,
     firstName: '',
     middleName: '',
     lastName: '',
@@ -119,5 +132,20 @@ export function normalize(db: Partial<Database>): Database {
   if (!db.eventTypes) out.eventTypes = base.eventTypes;
   if (!db.relationshipTypes) out.relationshipTypes = base.relationshipTypes;
   out.deleted = db.deleted || {};
+  out.selfId = db.selfId && out.people.some((p) => p.id === db.selfId) ? db.selfId : '';
+  out.relationships = out.relationships.map((r) => (r.pairId ? r : { ...r, pairId: r.id }));
+  // Life events are always single days.
+  out.timeline = out.timeline.map((t) => (t.laneId === 'lane-events' && t.end ? { ...t, end: '' } : t));
+  if ((db.version || 1) < 2) {
+    // v2: new default relationship types; known family words become family links.
+    const names = new Set(out.relationshipTypes.map((t) => t.name.toLowerCase()));
+    const defaults = new Map(DEFAULT_RELATIONSHIP_TYPES.map((t) => [t.name.toLowerCase(), t]));
+    out.relationshipTypes = out.relationshipTypes.map((t) => {
+      const d = defaults.get(t.name.toLowerCase());
+      return d && !t.family ? { ...t, family: true, generation: d.generation, inverse: t.inverse || d.inverse } : t;
+    });
+    for (const d of DEFAULT_RELATIONSHIP_TYPES) if (!names.has(d.name.toLowerCase())) out.relationshipTypes.push({ ...d });
+  }
+  out.version = 2;
   return out;
 }

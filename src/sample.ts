@@ -2,9 +2,13 @@ import { emptyDatabase, newPerson } from './defaults';
 import type { Database, TimelineItem } from './types';
 import { nowStamp, uid } from './util';
 
-/** A small demo database built from the examples in the brief. */
-export function sampleDatabase(): Database {
-  const db = emptyDatabase();
+/** Demo people built from the examples in the brief, added to (a copy of) `base`. */
+export function sampleDatabase(base: Database = emptyDatabase()): Database {
+  const db: Database = {
+    ...base,
+    people: [...base.people], tags: [...base.tags], places: [...base.places], lists: [...base.lists],
+    timeline: [...base.timeline], relationships: [...base.relationships],
+  };
   const tag = (name: string, color: string) => { const t = { id: uid(), name, color }; db.tags.push(t); return t.id; };
   const place = (name: string) => { const p = { id: uid(), name }; db.places.push(p); return p.id; };
   const tHMS = tag('Hermantown Middle School', '#3b82c4');
@@ -16,7 +20,8 @@ export function sampleDatabase(): Database {
   const pH = place('Hermantown, MN');
   const pD = place('Duluth, MN');
   const pTC = place('Twin Cities, MN');
-  db.lists.push({ id: uid(), name: 'Christmas cards' });
+  const xmas = { id: uid(), name: 'Christmas cards' };
+  db.lists.push(xmas);
 
   const person = (first: string, last: string, extra: Partial<ReturnType<typeof newPerson>> = {}) => {
     const p = newPerson({ firstName: first, lastName: last, ...extra });
@@ -42,7 +47,7 @@ export function sampleDatabase(): Database {
   const gail = person('Gail', 'Olson', { birthday: '--02-14' });
   const priya = person('Priya', 'Nair', { placeMet: 'Van Cleve pickleball open play', notes: 'Left-handed. Coaches juniors on Saturdays.' });
   const dave = person('Dave', '', { placeMet: 'Israel trip — tour bus', notes: 'Only know his first name. Retired teacher from Edina?' });
-  const lena = person('Lena', 'Berg', { placeMet: 'UNW dorm', birthday: '1979-01-30', listIds: [db.lists[1].id] });
+  const lena = person('Lena', 'Berg', { placeMet: 'UNW dorm', birthday: '1979-01-30', listIds: [xmas.id] });
 
   link(john, mary, 'Spouse', 'Spouse');
   link(john, jane, 'Daughter', 'Parent');
@@ -53,9 +58,24 @@ export function sampleDatabase(): Database {
   link(jane, sam, 'Brother', 'Sibling');
   link(john, lena, 'Friend', 'Friend');
 
+  const linda = person('Linda', 'Duba', { title: 'Dr.', placeMet: 'Van Cleve pickleball', notes: 'Dentist in Duluth.' });
+  const mark = person('Mark', 'Duba', { met: false, notes: 'Linda’s husband — haven’t met him yet.' });
+  const biscuit = person('Biscuit', '', { kind: 'pet', species: 'Golden retriever', birthday: '2019-05-01' });
+  link(linda, mark, 'Husband', 'Wife');
+  link(john, biscuit, 'Pet', 'Owner');
+  link(mary, biscuit, 'Pet', 'Owner');
+  item(linda, 'lane-tags', '2024-03-01', 'present', { tagId: tPB, startPrecision: 'month' });
+  item(linda, 'lane-events', '2024-03-12', '', { eventType: 'First met' });
+  if (db.selfId) {
+    link(db.selfId, john, 'Friend', 'Friend');
+    link(db.selfId, lena, 'Friend', 'Friend');
+    link(db.selfId, priya, 'Teammate', 'Teammate');
+  }
+
   item(john, 'lane-events', '1990-09-04', '', { eventType: 'First met', text: 'homeroom' });
   item(john, 'lane-tags', '1990-09-04', '1993-06-04', { tagId: tHMS });
   item(john, 'lane-tags', '2005-06-01', '2011-08-15', { tagId: tNb, note: 'Lived next door on Arrowhead Rd' });
+  item(john, 'lane-tags', '', '', { tagId: tPB, hidden: true });
   item(john, 'lane-locations', '1990-09-04', '1996-08-20', { placeId: pH });
   item(john, 'lane-locations', '1996-08-20', '2004-05-01', { placeId: pTC });
   item(john, 'lane-locations', '2004-05-01', 'present', { placeId: pD });
@@ -72,8 +92,8 @@ export function sampleDatabase(): Database {
   item(priya, 'lane-tags', '2024-03-01', 'present', { tagId: tPB });
   item(priya, 'lane-events', '2025-08-23', '', { eventType: 'Engagement' });
   item(dave, 'lane-events', '2019-03-11', '', { eventType: 'First met' });
-  item(dave, 'lane-tags', '2019-03-10', '2019-03-21', { tagId: tIL });
-  item(lena, 'lane-tags', '1996-09-01', '2000-05-15', { tagId: tUNW });
+  item(dave, 'lane-tags', '2019-03-10', '2019-03-21', { tagId: tIL, hidden: true });
+  item(lena, 'lane-tags', '1996-01-01', '2000-12-31', { tagId: tUNW, startPrecision: 'year', endPrecision: 'year', approx: true });
   item(lena, 'lane-locations', '1996-09-01', '2000-05-15', { placeId: pTC });
   item(lena, 'lane-events', '1996-09-02', '', { eventType: 'First met', text: 'move-in day' });
   item(lena, 'lane-events', '2000-05-13', '', { eventType: 'Graduation' });

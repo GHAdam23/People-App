@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { LabeledValue, Person } from '../types';
-import { initials, uid } from '../util';
+import type { DatePrecision, LabeledValue, Person } from '../types';
+import { initials, snapDate, uid } from '../util';
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -163,5 +163,37 @@ export function Section(props: { title: string; children: ReactNode; actions?: R
       </div>
       {props.children}
     </section>
+  );
+}
+
+/**
+ * Date input that can be exact, month-only or year-only. Values are stored as
+ * full dates snapped to the start (or end) of the month / year.
+ */
+export function FuzzyDateInput(props: {
+  value: string;
+  precision: DatePrecision;
+  edge: 'start' | 'end';
+  onChange: (value: string, precision: DatePrecision) => void;
+  min?: string;
+}) {
+  const { value, precision, edge } = props;
+  const y = value ? value.slice(0, 4) : '';
+  const ym = value ? value.slice(0, 7) : '';
+  const emit = (v: string, p: DatePrecision) => props.onChange(v ? snapDate(v, p, edge) : '', p);
+  return (
+    <div className="fuzzy-date">
+      {precision === 'day' && <input type="date" value={value} min={props.min} onChange={(e) => emit(e.target.value, 'day')} />}
+      {precision === 'month' && <input type="month" value={ym} onChange={(e) => emit(e.target.value ? `${e.target.value}-01` : '', 'month')} />}
+      {precision === 'year' && (
+        <input type="number" min={1800} max={2200} placeholder="Year" value={y}
+          onChange={(e) => emit(/^\d{4}$/.test(e.target.value) ? `${e.target.value}-01-01` : '', 'year')} />
+      )}
+      <select value={precision} aria-label="Precision" onChange={(e) => emit(value, e.target.value as DatePrecision)}>
+        <option value="day">Exact day</option>
+        <option value="month">Month only</option>
+        <option value="year">Year only</option>
+      </select>
+    </div>
   );
 }

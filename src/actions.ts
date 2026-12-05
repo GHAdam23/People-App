@@ -12,6 +12,11 @@ const markDeleted = (db: Database, ids: string[]) => {
 
 // ---- people --------------------------------------------------------------
 
+/** Mark which entry is the app's user. */
+export function setSelf(id: string) {
+  update((db) => ({ ...db, selfId: id }));
+}
+
 export function addPerson(patch: Partial<Person> = {}): Person {
   const p = newPerson(patch);
   update((db) => ({ ...db, people: [...db.people, p] }));
@@ -34,6 +39,7 @@ const touch = (db: Database, ...ids: string[]): Person[] =>
 
 export function deletePerson(id: string) {
   update((db) => {
+    if (id === db.selfId) return db; // you can't delete yourself
     const rels = db.relationships.filter((r) => r.fromId === id || r.toId === id).map((r) => r.id);
     const items = db.timeline.filter((t) => t.personId === id).map((t) => t.id);
     return {
@@ -63,6 +69,9 @@ export function toggleList(personId: string, listId: string = FLAGGED_LIST_ID) {
 
 /** Quick add: a person plus an optional "First met" event, tag and place. */
 export function quickAdd(opts: {
+  kind: Person['kind'];
+  species: string;
+  met: boolean;
   firstName: string;
   lastName: string;
   placeMet: string;
@@ -72,6 +81,9 @@ export function quickAdd(opts: {
   note: string;
 }): Person {
   const p = newPerson({
+    kind: opts.kind,
+    species: opts.species.trim(),
+    met: opts.met,
     firstName: opts.firstName.trim(),
     lastName: opts.lastName.trim(),
     placeMet: opts.placeMet.trim(),
@@ -82,10 +94,12 @@ export function quickAdd(opts: {
     let places = db.places;
     const timeline: TimelineItem[] = [...db.timeline];
     const date = opts.date || todayISO();
-    timeline.push({
-      id: uid(), personId: p.id, laneId: 'lane-events', start: date, end: '',
-      eventType: 'First met', text: opts.placeMet.trim(), note: '',
-    });
+    if (opts.met) {
+      timeline.push({
+        id: uid(), personId: p.id, laneId: 'lane-events', start: date, end: '',
+        eventType: 'First met', text: opts.placeMet.trim(), note: '',
+      });
+    }
     const tagName = opts.tagName.trim();
     if (tagName) {
       let tag = tags.find((t) => t.name.toLowerCase() === tagName.toLowerCase());
@@ -93,7 +107,8 @@ export function quickAdd(opts: {
         tag = { id: uid(), name: tagName, color: TAG_COLORS[tags.length % TAG_COLORS.length] };
         tags = [...tags, tag];
       }
-      timeline.push({ id: uid(), personId: p.id, laneId: 'lane-tags', start: date, end: 'present', tagId: tag.id, note: '' });
+      // Tagged, but only drawn on the timeline once the user ticks "show on timeline".
+      timeline.push({ id: uid(), personId: p.id, laneId: 'lane-tags', start: '', end: '', tagId: tag.id, note: '', hidden: true });
     }
     const placeName = opts.placeName.trim();
     if (placeName) {
@@ -107,6 +122,43 @@ export function quickAdd(opts: {
     return { ...db, people: [...db.people, p], tags, places, timeline };
   });
   return p;
+}
+
+// ---- tags on a person ----------------------------------------------------
+
+/** Tag a person (not shown on the timeline until dates are given). */
+export function addPersonTag(personId: string, tagName: string) {
+  const name = tagName.trim();
+  if (!name) return;
+  update((db) => {
+    let tags = db.tags;
+    let tag = tags.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    if (!tag) {
+      tag = { id: uid(), name, color: TAG_COLORS[tags.length % TAG_COLORS.length] };
+      tags = [...tags, tag];
+    }
+    const tagId = tag.id;
+    if (db.timeline.some((t) => t.personId === personId && t.tagId === tagId)) return { ...db, tags };
+    return {
+      ...db,
+      tags,
+      timeline: [...db.timeline, { id: uid(), personId, laneId: 'lane-tags', start: '', end: '', tagId, note: '', hidden: true }],
+      people: touch(db, personId),
+    };
+  });
+}
+
+/** Remove every period of a tag from one person. */
+export function removePersonTag(personId: string, tagId: string) {
+  update((db) => {
+    const ids = db.timeline.filter((t) => t.personId === personId && t.tagId === tagId).map((t) => t.id);
+    return {
+      ...db,
+      timeline: db.timeline.filter((t) => !ids.includes(t.id)),
+      people: touch(db, personId),
+      deleted: markDeleted(db, ids),
+    };
+  });
 }
 
 // ---- relationships -------------------------------------------------------
@@ -143,20 +195,43 @@ export function deleteRelationship(id: string) {
 export function saveTimelineItem(item: TimelineItem) {
   update((db) => {
     const exists = db.timeline.some((t) => t.id === item.id);
+    let timeline = exists ? db.timeline.map((t) => (t.id === item.id ? item : t)) : [...db.timeline, item];
+    const removed: string[] = [];
+    if (item.tagId && item.start) {
+      // A dated period replaces the undated "has this tag" placeholder.
+      timeline = timeline.filter((t) => {
+        const placeholder = t.id !== item.id && t.personId === item.personId && t.tagId === item.tagId && !t.start;
+        if (placeholder) removed.push(t.id);
+        return !placeholder;
+      });
+    }
+    return { ...db, timeline, people: touch(db, item.personId), deleted: removed.length ? markDeleted(db, removed) : db.deleted };
+  });
+}
+
+/** Set fields on many timeline items at once (e.g. show a tag on the timeline). */
+export function patchTimelineItems(ids: string[], patch: Partial<TimelineItem>) {
+  update((db) => {
+    const personIds = db.timeline.filter((t) => ids.includes(t.id)).map((t) => t.personId);
     return {
       ...db,
-      timeline: exists ? db.timeline.map((t) => (t.id === item.id ? item : t)) : [...db.timeline, item],
-      people: touch(db, item.personId),
+      timeline: db.timeline.map((t) => (ids.includes(t.id) ? { ...t, ...patch } : t)),
+      people: touch(db, ...personIds),
     };
   });
 }
 
 export function deleteTimelineItem(id: string) {
-  update((db) => ({
-    ...db,
-    timeline: db.timeline.filter((t) => t.id !== id),
-    deleted: markDeleted(db, [id]),
-  }));
+  update((db) => {
+    const it = db.timeline.find((t) => t.id === id);
+    if (!it) return db;
+    let timeline = db.timeline.filter((t) => t.id !== id);
+    // Deleting the last period of a tag keeps the tag on the person (undated).
+    if (it.tagId && !timeline.some((t) => t.personId === it.personId && t.tagId === it.tagId)) {
+      timeline = [...timeline, { id: uid(), personId: it.personId, laneId: it.laneId, start: '', end: '', tagId: it.tagId, note: '', hidden: true }];
+    }
+    return { ...db, timeline, people: touch(db, it.personId), deleted: markDeleted(db, [id]) };
+  });
 }
 
 // ---- settings: tags, places, lists, lanes, types -------------------------

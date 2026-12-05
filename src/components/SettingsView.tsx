@@ -114,9 +114,9 @@ function DataSection() {
           }
         }} />
       </div>
-      {db.people.length === 0 && (
+      {db.people.filter((p) => p.id !== db.selfId).length === 0 && (
         <div className="row wrap">
-          <button onClick={() => replaceAll(sampleDatabase())}>Load sample people to try things out</button>
+          <button onClick={() => replaceAll(sampleDatabase(getDB()))}>Load sample people to try things out</button>
         </div>
       )}
       {msg && <p className="small">{msg}</p>}
