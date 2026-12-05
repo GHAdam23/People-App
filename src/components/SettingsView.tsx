@@ -195,12 +195,12 @@ export function SettingsView() {
         </Section>
 
         <Section title="Timeline lanes">
-          <p className="muted small">Lanes appear on every person’s timeline.</p>
+          <p className="muted small">Lanes on every contact’s timeline, plus lanes added to just one contact (use “+ Lane” on a timeline).</p>
           <ul className="edit-list">
             {db.lanes.map((l, i) => (
               <li key={l.id}>
                 <input value={l.name} onChange={(e) => renameLane(l.id, e.target.value)} />
-                <span className="muted small">{l.builtIn ? l.kind : 'custom'}</span>
+                <span className="muted small">{l.builtIn ? l.kind : l.personId ? `only ${db.people.find((p) => p.id === l.personId)?.firstName || '?'}` : 'everyone'}</span>
                 <button className="icon" disabled={i === 0} onClick={() => moveLane(l.id, -1)} title="Move up">↑</button>
                 <button className="icon" disabled={i === db.lanes.length - 1} onClick={() => moveLane(l.id, 1)} title="Move down">↓</button>
                 {!l.builtIn && <button className="icon" title="Delete lane" onClick={() => confirm(`Delete lane “${l.name}” and everything on it?`) && deleteLane(l.id)}>×</button>}

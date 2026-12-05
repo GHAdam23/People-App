@@ -75,7 +75,7 @@ export function sampleDatabase(base: Database = emptyDatabase()): Database {
   item(john, 'lane-events', '1990-09-04', '', { eventType: 'First met', text: 'homeroom' });
   item(john, 'lane-tags', '1990-09-04', '1993-06-04', { tagId: tHMS });
   item(john, 'lane-tags', '2005-06-01', '2011-08-15', { tagId: tNb, note: 'Lived next door on Arrowhead Rd' });
-  item(john, 'lane-tags', '', '', { tagId: tPB, hidden: true });
+  item(john, 'lane-tags', '', '', { tagId: tPB });
   item(john, 'lane-locations', '1990-09-04', '1996-08-20', { placeId: pH });
   item(john, 'lane-locations', '1996-08-20', '2004-05-01', { placeId: pTC });
   item(john, 'lane-locations', '2004-05-01', 'present', { placeId: pD });
@@ -92,7 +92,7 @@ export function sampleDatabase(base: Database = emptyDatabase()): Database {
   item(priya, 'lane-tags', '2024-03-01', 'present', { tagId: tPB });
   item(priya, 'lane-events', '2025-08-23', '', { eventType: 'Engagement' });
   item(dave, 'lane-events', '2019-03-11', '', { eventType: 'First met' });
-  item(dave, 'lane-tags', '2019-03-10', '2019-03-21', { tagId: tIL, hidden: true });
+  item(dave, 'lane-tags', '2019-03-10', '2019-03-21', { tagId: tIL });
   item(lena, 'lane-tags', '1996-01-01', '2000-12-31', { tagId: tUNW, startPrecision: 'year', endPrecision: 'year', approx: true });
   item(lena, 'lane-locations', '1996-09-01', '2000-05-15', { placeId: pTC });
   item(lena, 'lane-events', '1996-09-02', '', { eventType: 'First met', text: 'move-in day' });

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CalendarView } from './components/CalendarView';
 import { FamilyView } from './components/FamilyView';
 import { PeopleList } from './components/PeopleList';
 import { PersonView } from './components/PersonView';
@@ -16,6 +17,7 @@ type Route =
   | { view: 'people'; id?: string; edit?: boolean }
   | { view: 'search'; listId?: string }
   | { view: 'families'; id?: string }
+  | { view: 'calendar' }
   | { view: 'settings' };
 
 function parseHash(): Route {
@@ -26,6 +28,7 @@ function parseHash(): Route {
   if (a === 'search') return { view: 'search', listId: new URLSearchParams(query).get('list') || undefined };
   if (a === 'families') return { view: 'families', id: b };
   if (a === 'settings') return { view: 'settings' };
+  if (a === 'calendar') return { view: 'calendar' };
   return { view: 'people' };
 }
 
@@ -43,12 +46,13 @@ function SyncBadge() {
 /** First run: the user's own entry comes first, since many links point to them. */
 function Onboarding() {
   const db = useDB();
-  const [f, setF] = useState({ firstName: '', lastName: '', birthday: '' });
+  const [f, setF] = useState({ firstName: '', lastName: '' });
   const [mode, setMode] = useState<'new' | 'pick'>(db.people.length ? 'pick' : 'new');
   const create = () => {
     if (!f.firstName.trim()) return;
-    const p = addPerson({ firstName: f.firstName.trim(), lastName: f.lastName.trim(), birthday: f.birthday });
+    const p = addPerson({ firstName: f.firstName.trim(), lastName: f.lastName.trim() });
     setSelf(p.id);
+    go(`#/person/${p.id}?edit`); // straight to your own contact for birthday etc.
   };
   return (
     <div className="welcome card">
@@ -74,8 +78,7 @@ function Onboarding() {
       ) : (
         <div className="form-grid" onKeyDown={(e) => e.key === 'Enter' && create()}>
           <label className="field"><span>Your first name *</span><input autoFocus value={f.firstName} onChange={(e) => setF({ ...f, firstName: e.target.value })} /></label>
-          <label className="field"><span>Last name</span><input value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></label>
-          <label className="field"><span>Birthday</span><input type="date" value={f.birthday} onChange={(e) => setF({ ...f, birthday: e.target.value })} /></label>
+          <label className="field"><span>Last name <span className="muted">(optional)</span></span><input value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></label>
           <div className="field"><span>&nbsp;</span><button className="primary" disabled={!f.firstName.trim()} onClick={create}>Continue</button></div>
         </div>
       )}
@@ -187,6 +190,7 @@ export function App() {
           <a className={route.view === 'people' ? 'on' : ''} href={person ? `#/person/${person.id}` : '#/'}>People</a>
           <a className={route.view === 'search' ? 'on' : ''} href="#/search">Search</a>
           <a className={route.view === 'families' ? 'on' : ''} href="#/families">Families</a>
+          <a className={route.view === 'calendar' ? 'on' : ''} href="#/calendar">Calendar</a>
           <a className={route.view === 'settings' ? 'on' : ''} href="#/settings">Settings</a>
         </nav>
         <span className="spacer" />
@@ -219,9 +223,10 @@ export function App() {
         {!needsSelf && route.view === 'search' && <SearchView key={route.listId || ''} initialListId={route.listId} onOpen={(id) => go(`#/person/${id}`)} />}
         {!needsSelf && route.view === 'families' && <FamilyView focusId={route.id} />}
         {route.view === 'settings' && <SettingsView />}
+        {!needsSelf && route.view === 'calendar' && <CalendarView />}
       </main>
 
-      {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}`)} />}
+      {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}?edit`)} />}
     </div>
   );
 }

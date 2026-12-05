@@ -1,7 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { update } from './store';
 import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem } from './types';
-import { nowStamp, todayISO, uid } from './util';
+import { nowStamp, uid } from './util';
 
 const markDeleted = (db: Database, ids: string[]) => {
   const t = nowStamp();
@@ -42,12 +42,14 @@ export function deletePerson(id: string) {
     if (id === db.selfId) return db; // you can't delete yourself
     const rels = db.relationships.filter((r) => r.fromId === id || r.toId === id).map((r) => r.id);
     const items = db.timeline.filter((t) => t.personId === id).map((t) => t.id);
+    const lanes = db.lanes.filter((l) => l.personId === id).map((l) => l.id);
     return {
       ...db,
+      lanes: db.lanes.filter((l) => l.personId !== id),
       people: db.people.filter((p) => p.id !== id),
       relationships: db.relationships.filter((r) => !rels.includes(r.id)),
       timeline: db.timeline.filter((t) => t.personId !== id),
-      deleted: markDeleted(db, [id, ...rels, ...items]),
+      deleted: markDeleted(db, [id, ...rels, ...items, ...lanes]),
     };
   });
 }
@@ -67,66 +69,9 @@ export function toggleList(personId: string, listId: string = FLAGGED_LIST_ID) {
   }));
 }
 
-/** Quick add: a person plus an optional "First met" event, tag and place. */
-export function quickAdd(opts: {
-  kind: Person['kind'];
-  species: string;
-  met: boolean;
-  firstName: string;
-  lastName: string;
-  placeMet: string;
-  date: string;
-  tagName: string;
-  placeName: string;
-  note: string;
-}): Person {
-  const p = newPerson({
-    kind: opts.kind,
-    species: opts.species.trim(),
-    met: opts.met,
-    firstName: opts.firstName.trim(),
-    lastName: opts.lastName.trim(),
-    placeMet: opts.placeMet.trim(),
-    notes: opts.note.trim(),
-  });
-  update((db) => {
-    let tags = db.tags;
-    let places = db.places;
-    const timeline: TimelineItem[] = [...db.timeline];
-    const date = opts.date || todayISO();
-    if (opts.met) {
-      timeline.push({
-        id: uid(), personId: p.id, laneId: 'lane-events', start: date, end: '',
-        eventType: 'First met', text: opts.placeMet.trim(), note: '',
-      });
-    }
-    const tagName = opts.tagName.trim();
-    if (tagName) {
-      let tag = tags.find((t) => t.name.toLowerCase() === tagName.toLowerCase());
-      if (!tag) {
-        tag = { id: uid(), name: tagName, color: TAG_COLORS[tags.length % TAG_COLORS.length] };
-        tags = [...tags, tag];
-      }
-      // Tagged, but only drawn on the timeline once the user ticks "show on timeline".
-      timeline.push({ id: uid(), personId: p.id, laneId: 'lane-tags', start: '', end: '', tagId: tag.id, note: '', hidden: true });
-    }
-    const placeName = opts.placeName.trim();
-    if (placeName) {
-      let place = places.find((t) => t.name.toLowerCase() === placeName.toLowerCase());
-      if (!place) {
-        place = { id: uid(), name: placeName };
-        places = [...places, place];
-      }
-      timeline.push({ id: uid(), personId: p.id, laneId: 'lane-locations', start: date, end: 'present', placeId: place.id, note: '' });
-    }
-    return { ...db, people: [...db.people, p], tags, places, timeline };
-  });
-  return p;
-}
-
 // ---- tags on a person ----------------------------------------------------
 
-/** Tag a person (not shown on the timeline until dates are given). */
+/** Tag a person (shown on the timeline once the tag has dates). */
 export function addPersonTag(personId: string, tagName: string) {
   const name = tagName.trim();
   if (!name) return;
@@ -142,7 +87,7 @@ export function addPersonTag(personId: string, tagName: string) {
     return {
       ...db,
       tags,
-      timeline: [...db.timeline, { id: uid(), personId, laneId: 'lane-tags', start: '', end: '', tagId, note: '', hidden: true }],
+      timeline: [...db.timeline, { id: uid(), personId, laneId: 'lane-tags', start: '', end: '', tagId, note: '' }],
       people: touch(db, personId),
     };
   });
@@ -228,7 +173,7 @@ export function deleteTimelineItem(id: string) {
     let timeline = db.timeline.filter((t) => t.id !== id);
     // Deleting the last period of a tag keeps the tag on the person (undated).
     if (it.tagId && !timeline.some((t) => t.personId === it.personId && t.tagId === it.tagId)) {
-      timeline = [...timeline, { id: uid(), personId: it.personId, laneId: it.laneId, start: '', end: '', tagId: it.tagId, note: '', hidden: true }];
+      timeline = [...timeline, { id: uid(), personId: it.personId, laneId: it.laneId, start: '', end: '', tagId: it.tagId, note: '' }];
     }
     return { ...db, timeline, people: touch(db, it.personId), deleted: markDeleted(db, [id]) };
   });
@@ -294,9 +239,21 @@ export function deleteList(id: string) {
   }));
 }
 
-export function addLane(name: string) {
-  const lane: Lane = { id: uid(), name: name.trim(), kind: 'custom', builtIn: false };
+/** A custom lane on everyone's timeline, or (with personId) on one contact's only. */
+export function addLane(name: string, personId?: string): Lane {
+  const lane: Lane = { id: uid(), name: name.trim(), kind: 'custom', builtIn: false, ...(personId ? { personId } : {}) };
   update((db) => ({ ...db, lanes: [...db.lanes, lane] }));
+  return lane;
+}
+export function setLaneScope(id: string, personId: string | undefined) {
+  update((db) => ({
+    ...db,
+    lanes: db.lanes.map((l) => {
+      if (l.id !== id) return l;
+      const { personId: _old, ...rest } = l;
+      return personId ? { ...rest, personId } : rest;
+    }),
+  }));
 }
 export function renameLane(id: string, name: string) {
   update((db) => ({ ...db, lanes: db.lanes.map((l) => (l.id === id ? { ...l, name } : l)) }), `lane:${id}`);

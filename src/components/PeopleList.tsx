@@ -16,6 +16,10 @@ function loadSort(): Sort {
   } catch { /* storage unavailable */ }
   return 'last';
 }
+function loadDesc(): boolean {
+  try { return localStorage.getItem('people.sortDesc') === '1'; } catch { return false; }
+}
+const isName = (s: Sort) => s === 'last' || s === 'first';
 
 /** Name as shown in the list, with the sort name first in bold-able order. */
 function listName(p: Person, sort: Sort) {
@@ -33,6 +37,11 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   const db = useDB();
   const [filter, setFilter] = useState('');
   const [sort, setSortState] = useState<Sort>(loadSort);
+  const [desc, setDescState] = useState(loadDesc);
+  const setDesc = (d: boolean) => {
+    setDescState(d);
+    try { localStorage.setItem('people.sortDesc', d ? '1' : '0'); } catch { /* ignore */ }
+  };
   const [listId, setListId] = useState('');
   const [show, setShow] = useState<'all' | 'people' | 'pets' | 'unmet'>('all');
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -65,11 +74,13 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
     if (show === 'pets') ps = ps.filter((p) => p.kind === 'pet');
     if (show === 'unmet') ps = ps.filter((p) => !p.met);
     if (words.length) ps = ps.filter((p) => { const t = personText(p, db); return words.every((w) => t.includes(w)); });
-    return [...ps].sort((a, b) =>
-      sort === 'last' || sort === 'first' ? sortKey(a, sort).localeCompare(sortKey(b, sort))
-      : sort === 'added' ? b.createdAt.localeCompare(a.createdAt)
-      : b.updatedAt.localeCompare(a.updatedAt));
-  }, [db, filter, sort, listId, show]);
+    // "Ascending" = A→Z for names, oldest→newest for dates; the toggle flips it.
+    const sorted = [...ps].sort((a, b) =>
+      isName(sort) ? sortKey(a, sort as 'last' | 'first').localeCompare(sortKey(b, sort as 'last' | 'first'))
+      : sort === 'added' ? a.createdAt.localeCompare(b.createdAt)
+      : a.updatedAt.localeCompare(b.updatedAt));
+    return desc ? sorted.reverse() : sorted;
+  }, [db, filter, sort, desc, listId, show]);
   const total = db.people.length - (self ? 1 : 0);
 
   const openMenu = (e: React.MouseEvent, person: Person) => {
@@ -100,32 +111,41 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
     <aside className="people-list">
       <div className="pl-controls">
         <input type="search" placeholder="Filter people…" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <div className="row">
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
+        <div className="pl-sort">
+          <label className="muted small" htmlFor="pl-sort">Sort by</label>
+          <select id="pl-sort" value={sort} onChange={(e) => {
+            const s = e.target.value as Sort;
+            setSort(s);
+            setDesc(!isName(s)); // dates default to newest first
+          }}>
             <option value="last">Last name</option>
             <option value="first">First name</option>
-            <option value="added">Recently added</option>
-            <option value="edited">Recently edited</option>
+            <option value="added">Date added</option>
+            <option value="edited">Last edited</option>
+          </select>
+          <button className="sort-dir" onClick={() => setDesc(!desc)} title="Reverse the order">
+            {isName(sort) ? (desc ? 'Z→A' : 'A→Z') : (desc ? 'Newest first' : 'Oldest first')}
+          </button>
+        </div>
+        <div className="pl-sort">
+          <label className="muted small" htmlFor="pl-show">Show</label>
+          <select id="pl-show" value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
+            <option value="all">Everyone</option>
+            <option value="people">People only</option>
+            <option value="pets">Pets only</option>
+            <option value="unmet">Not met yet</option>
           </select>
           <select value={listId} onChange={(e) => setListId(e.target.value)} aria-label="List">
             <option value="">All lists</option>
             {db.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         </div>
-        <div className="row">
-          <select value={show} onChange={(e) => setShow(e.target.value as typeof show)} aria-label="Show">
-            <option value="all">People & pets</option>
-            <option value="people">People only</option>
-            <option value="pets">Pets only</option>
-            <option value="unmet">Not met yet</option>
-          </select>
-          <span className="muted small nowrap">{people.length} of {total}</span>
-        </div>
+        <div className="muted small">{people.length} of {total} shown</div>
       </div>
       <ul>
         {self && !filter && !listId && show === 'all' && row(self)}
         {people.map((p) => {
-          const letter = sort === 'last' || sort === 'first'
+          const letter = isName(sort)
             ? ((sort === 'last' ? p.lastName || p.firstName : p.firstName || p.lastName) || '#')[0].toUpperCase()
             : '';
           const header = letter !== lastLetter ? letter : '';

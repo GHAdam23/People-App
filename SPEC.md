@@ -31,7 +31,9 @@ Why not a hosted cloud database? It would put the data on a server the developer
 
 **Entries are people or pets** (`kind`). A pet has a name, a kind of animal (`species`) and the same timeline, photo, birthday, links and files as a person.
 
-**View mode / edit mode.** A contact opens read-only: the name is the page heading, details are plain text, and empty sections are hidden (with a "No phone, email… yet — Edit to add them" hint). **✎ Edit** (or the E key, or right-click → Edit in the list) turns the heading and sections into fields; **✓ Done** returns to view mode. Tags, linked people, files, lists and the met checkbox stay usable in both modes.
+**Header holds the contact info.** The page heading shows the name, then phones, emails, addresses (map links), birthday with age, place met and the **Met** checkbox. **✎ Edit** (or the E key, or right-click → Edit in the list) turns only the header into fields: names, title, birthday, place met, phones, emails and addresses, the things that rarely change. **✓ Done** returns to view mode. Everything below the header (tags and their dates, linked people, favorites, details, notes, files, lists) is always editable, with no Edit needed.
+
+**New entries take only a name.** Quick add and the first-run "who are you?" step ask for a first name (last name optional), then open the new contact in edit mode to fill in the rest.
 
 Can be saved with only a first name. Fields:
 - Title (Mr., Mrs., Dr., Professor… with suggestions), first / middle / last name, suffix (Jr., III…), nickname, maiden / former name
@@ -46,7 +48,7 @@ Can be saved with only a first name. Fields:
 - Notes
 - Lists membership (flag)
 - `createdAt` and `updatedAt` are tracked automatically and shown at the bottom. `updatedAt` also changes when the person's timeline or links change.
-- Quick actions: Flag, "Contacted today" (moves or creates the *Last contacted* event), Family view, Delete (with confirmation).
+- Quick actions: Flag, "Contacted today" (moves or creates the *Last contacted* event), Delete (with confirmation). Family view is reached from the Linked people section.
 
 ## 4. Relationships
 
@@ -59,9 +61,10 @@ Can be saved with only a first name. Fields:
 
 - A user-managed list of **tags** (with colours), **locations** and **life event types**. You can create them in Settings, or on the fly by typing a new name in the timeline editor or Quick add.
 - Defaults: event types *First met, Last contacted, Engagement, Wedding, Child's birth, Adoption, Graduation, Divorce, Moved, New job, Retirement, Passed away*.
-- **Tags on a person**: the contact's Tags section lists every tag on that person. Each has a **Show on timeline** checkbox; ticking it asks for a date range — exact day, month only or year only, optionally marked *approximate* — through present or to an end date. Several periods per tag are allowed. Unticking hides the tag from the timeline but keeps its dates. Quick add tags a person without putting the tag on the timeline. (Stored as tags-lane timeline items; `hidden` = not drawn, an empty `start` = no dates yet.)
+- **Tags on a person**: the contact's Tags section lists every tag on that person, each with **From / to** date fields. A tag with a date is on the timeline; a tag without one isn't (there is no separate "show on timeline" switch any more). **+ another period** adds a second date range for the same tag (roommate in 2005, again in 2012). A blank "to" means still true.
+- **Typed dates**: date fields take what you know, nothing more specific than a year is required: `2007`, `06/2007`, `06/15/2007`, two-digit years (`6/15/07`), `Jun 2007` or `2007-06-15`. A leading `~` marks it approximate. Month or year dates fill to the start or end of that period. A 📅 button opens the browser's date picker. (Stored as tags-lane timeline items with start/end precision; an empty `start` = no dates yet.)
 - **Lists**: named lists for flagging people to refine later. "Flagged" is the built-in quick-flag list. Search results can be added to a list in bulk.
-- **Lanes**: defaults are *Life events*, *Tags* and *Location*. You can add custom lanes; they appear on every person's timeline. Lanes can be renamed and reordered, and custom lanes deleted.
+- **Lanes**: defaults are *Life events*, *Tags* and *Location*. **+ Lane** on a timeline adds a custom lane (ideas: Jobs, Schools, Homes…) either to **that contact only** or to **every contact** (`Lane.personId`). Click a custom lane's name to rename it, change its scope or delete it; a • marks lanes that belong to one contact. Settings lists all lanes with their scope; lanes can be reordered there.
 
 ## 6. Timeline (per person)
 
@@ -70,9 +73,9 @@ Can be saved with only a first name. Fields:
 - **Approximate dates**: any date can be exact, month-only or year-only, and an entry can be marked approximate (shown with "~", dashed and faded).
 - Zoom: Decades / Years / Months / Weeks / Days presets, +/−, **Fit** (the default when a person opens), and Ctrl + scroll around the cursor. Only visible ticks are rendered.
 - **Two-row header**: the top row always shows the larger unit (decade / year / "Month Year"), and the label of the span at the left edge stays pinned in view, so the year and month are always visible when zoomed in.
-- **Age row** (when the birthday is known): a band for each year of life numbered with the age; the number stays in view while scrolling, and the lane label shows the age at the middle of the view.
+- **Age row** (when the birthday is known): a ruler along the bar with a tick at each birthday and the age written at the tick (every 5 or 10 years when zoomed out). When zoomed in past a year, "age N" stays pinned at the left edge.
 - **The timeline starts at the birthday** (marked with a cake with candles) — you can't scroll earlier. Exception: an entry dated before the birthday is still shown, so a typo can be found and fixed.
-- **Tags lane**: one row per tag that's shown on the timeline, labelled with the tag; bars show the dates (years only when zoomed out). Clicking an empty spot in a tag row adds another period of that tag.
+- **Tags lane**: one row per dated tag, labelled with the tag; each bar repeats the tag name and its dates ("Neighbor · 2005–2011"; years only when zoomed out). Clicking an empty spot in a tag row adds another period of that tag.
 - Overlapping entries in a lane stack into extra rows. A long bar keeps its label in view while scrolling. Ongoing bars have a dashed end. Today is a red line.
 - Switching Lanes → List → Lanes keeps the zoom and scroll position.
 - Click an empty spot in a lane to add an entry on that date; click an entry to edit or delete it. A **List** toggle shows the same entries chronologically.
@@ -83,7 +86,7 @@ Can be saved with only a first name. Fields:
 - Filters: tags, locations, life events, relationship types, lists, birthday month, photo yes/no, met / not met, people / pets.
 - Date range applied to **timeline entries overlapping the range** (e.g. Tag = Neighbor, From 2007, To 2007 → "who did I tag as a neighbor in 2007?"), or to date added, date last edited, or date of birth. Accepts `2007`, `2007-06` or `2007-06-15`.
 - Shows a **total count**, "count by" tag / location / list / last name, the timeline entries that made each person match, export of the results as CSV, and adding all results to a list.
-- The people sidebar has its own filter: sort by **last name** or **first name** (remembered), recently added or recently edited; filter by list; show people & pets, people only, pets only or not met yet. **Right-click** an entry for Open / Edit / Flag / Family view / Delete.
+- The people sidebar has its own filter: **Sort by** last name, first name, date added or last edited, with a direction toggle (A→Z / Z→A, Newest / Oldest first); both are remembered. Filter by list; show everyone, people only, pets only or not met yet. **Right-click** an entry for Open / Edit / Flag / Family view / Delete.
 
 ### Duplicate check
 While adding (Quick add, and creating someone from Linked people), the app checks names in the background. It flags the same name, a one-letter typo, a nickname match or a maiden-name match, and links to the existing entry. Edit mode also warns when a name is changed to match someone else's.
@@ -101,7 +104,13 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - Upcoming wedding/engagement anniversaries (30 days) are shown as a badge on the person's page.
 - Shortcuts: **N** quick add, **/** search, Ctrl+Z / Ctrl+Shift+Z undo / redo.
 - Shortcut **E** toggles edit mode on a contact.
-- Quick add: person or pet, met / not met, first name (required), last name (or kind of animal), where met and date met (when met), tag, location, note. It creates a *First met* event (when met), tags the entry, and adds the location through present. Possible duplicates are shown as you type. Shift+Enter saves and starts another.
+- Quick add: person or pet, first name (required), last name optional. Possible duplicates are shown as you type. **Add & open** creates the entry and opens it in edit mode.
+
+## 10. Calendar
+
+- A **Calendar** page shows recurring dates by month: birthdays ("John turns 49"), wedding and engagement anniversaries ("John & Mary — 20th wedding anniversary", one entry for both spouses) and memorials (*Passed away*). Other life events with an exact day can be switched on.
+- Filters per kind, month navigation, a **Coming up** list for the next 60 days, and **Export to calendar (.ics)**: yearly repeating all-day events for a phone or desktop calendar (a one-time copy; export again after changes).
+- Only exact-day dates appear (a year-only wedding has no day to repeat on).
 
 ---
 
@@ -134,9 +143,21 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - [x] Life events are single-day only
 - [x] Age row on the timeline; header keeps year and month in view; timeline starts at the birthday; cake marker; header no longer disappears after List → Lanes
 
+### Round 3 — done (Dec 2026)
+- [x] Quick add and the first "you" entry ask only for a name, then open the contact for editing
+- [x] Tags: no "show on timeline" checkbox; a dated tag is on the timeline. Typed dates (a year is enough), "+ another period"
+- [x] Contact info, birthday, place met and Met in the header; Edit only covers the header; tags, links, files etc. always editable; Family button removed from the header
+- [x] Sidebar: "Sort by" label, date-added / last-edited sorts, direction toggle
+- [x] Age shown as a ruler along the age row (no corner readout)
+- [x] Tag name repeated on timeline bars
+- [x] Calendar page for birthdays / anniversaries / memorials with .ics export
+- [x] Lanes for one contact or for everyone
+- [x] Fix: link-dialog placeholder no longer cut off ("Find or add someone…")
+- [x] Fix: grammar "They are … / …and Linda is their …"
+
 ### Ideas for next phases
 - [ ] Import from phone contacts (vCard `.vcf`) and export vCard
-- [ ] Reminders / notifications for birthdays and anniversaries
+- [ ] Reminders / notifications for birthdays and anniversaries (the .ics export covers most of this for now)
 - [ ] Global timeline: "everyone tagged X over time" across people
 - [ ] Optional end-to-end-encrypted sync file (password)
 - [ ] Native wrappers (Capacitor for iOS/Android, Tauri for desktop) for file sync on phones

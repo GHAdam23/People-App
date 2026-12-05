@@ -3,13 +3,14 @@ import { addPlace, addTag, deleteTimelineItem, saveTimelineItem, setEventTypes }
 import { getDB, useDB } from '../store';
 import type { DatePrecision, TimelineItem } from '../types';
 import { todayISO, uid } from '../util';
-import { FuzzyDateInput, Modal } from './ui';
+import { LooseDateInput, Modal } from './ui';
 
 export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onClose: () => void }) {
   const db = useDB();
   const listId = useId();
   const [laneId, setLaneId] = useState(item.laneId);
-  const lane = db.lanes.find((l) => l.id === laneId) || db.lanes[0];
+  const lanes = db.lanes.filter((l) => !l.personId || l.personId === item.personId);
+  const lane = lanes.find((l) => l.id === laneId) || lanes[0];
   const isEvent = lane.kind === 'events';
   const initialName =
     (item.tagId && db.tags.find((t) => t.id === item.tagId)?.name) ||
@@ -39,7 +40,7 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
   const mode = isEvent ? 'single' : endMode; // life events are always a single day
 
   const save = () => {
-    if (!start) return setError('A start date is required (pick “Year only” if you just know roughly when).');
+    if (!start) return setError('A date is required — a year is enough (2007, 06/2007 or 06/15/2007).');
     if (mode === 'date' && (!end || end < start)) return setError('The end date must be on or after the start date.');
     const n = name.trim();
     if (lane.kind !== 'custom' && !n) return setError(`Choose or type a ${nameLabel.toLowerCase()}.`);
@@ -90,7 +91,7 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
         <label className="field">
           <span>Lane</span>
           <select value={laneId} onChange={(e) => { setLaneId(e.target.value); setName(''); }}>
-            {db.lanes.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            {lanes.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         </label>
         {lane.kind !== 'custom' && (
@@ -108,8 +109,8 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
         </label>
         <div className="field full">
           <span>{mode === 'single' ? 'Date' : 'Start'}</span>
-          <FuzzyDateInput value={start} precision={startPrecision} edge="start"
-            onChange={(v, p) => { setStart(v); setStartPrecision(p); }} />
+          <LooseDateInput value={start} precision={startPrecision} approx={approx} edge="start" ariaLabel="Start date"
+            onCommit={(v) => { setStart(v?.date || ''); setStartPrecision(v?.precision || 'day'); if (v?.approx) setApprox(true); }} />
         </div>
         {!isEvent && (
           <fieldset className="field full">
@@ -120,8 +121,8 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
               <label><input type="radio" checked={endMode === 'single'} onChange={() => setEndMode('single')} /> Single day</label>
             </div>
             {endMode === 'date' && (
-              <FuzzyDateInput value={end} precision={endPrecision} edge="end" min={start}
-                onChange={(v, p) => { setEnd(v); setEndPrecision(p); }} />
+              <LooseDateInput value={end} precision={endPrecision} approx={approx} edge="end" ariaLabel="End date"
+                onCommit={(v) => { setEnd(v?.date || ''); setEndPrecision(v?.precision || 'day'); if (v?.approx) setApprox(true); }} />
             )}
           </fieldset>
         )}

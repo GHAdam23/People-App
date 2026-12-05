@@ -134,8 +134,13 @@ export function normalize(db: Partial<Database>): Database {
   out.deleted = db.deleted || {};
   out.selfId = db.selfId && out.people.some((p) => p.id === db.selfId) ? db.selfId : '';
   out.relationships = out.relationships.map((r) => (r.pairId ? r : { ...r, pairId: r.id }));
-  // Life events are always single days.
-  out.timeline = out.timeline.map((t) => (t.laneId === 'lane-events' && t.end ? { ...t, end: '' } : t));
+  // Life events are always single days; a tag with dates is always drawn (no "hidden").
+  out.timeline = out.timeline.map((t) => {
+    let x = t.laneId === 'lane-events' && t.end ? { ...t, end: '' } : t;
+    if (x.hidden !== undefined) { x = { ...x }; delete x.hidden; }
+    return x;
+  });
+  out.lanes = out.lanes.filter((l) => !l.personId || out.people.some((p) => p.id === l.personId));
   if ((db.version || 1) < 2) {
     // v2: new default relationship types; known family words become family links.
     const names = new Set(out.relationshipTypes.map((t) => t.name.toLowerCase()));

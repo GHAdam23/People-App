@@ -124,6 +124,11 @@ export function PersonPicker(props: {
   );
 }
 
+// Grammar helpers: "you are", "they are", "Linda is"; "your", "their", "Linda’s".
+const isAre = (n: string) => (n === 'you' || n === 'they' ? `${n} are` : `${n} is`);
+const possessive = (n: string) => (n === 'you' ? 'your' : n === 'they' ? 'their' : `${n}’s`);
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 export function Relationships({ person, onOpen }: { person: Person; onOpen: (id: string) => void }) {
   const db = useDB();
   const typeList = useId();
@@ -203,17 +208,17 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
           ) : (
             <div className="row">
               <PersonPicker excludeId={person.id} onPick={pick} allowCreate familyName={person.kind === 'person' ? person.lastName : ''}
-                placeholder="Type a name — new people can be created here" />
+                placeholder="Find or add someone…" />
               {self && self.id !== person.id && <button onClick={() => pick(self)}>Me</button>}
             </div>
           )}
           <datalist id={typeList}>{db.relationshipTypes.map((r) => <option key={r.name} value={r.name} />)}</datalist>
           <label className="field">
-            <span>{`${targetName === 'you' ? 'You are' : `${targetName} is`} ${name === 'you' ? 'your' : `${name}’s`}…`}</span>
+            <span>{`${cap(isAre(targetName))} ${possessive(name)}…`}</span>
             <input value={type} list={typeList} placeholder="e.g. Husband" onChange={(e) => chooseType(e.target.value)} />
           </label>
           <label className="field">
-            <span>{`…and ${name === 'you' ? 'you are' : `${name} is`} ${targetName === 'you' ? 'your' : targetName === 'they' ? 'their' : `${targetName}’s`}`}</span>
+            <span>{`…and ${isAre(name)} ${possessive(targetName)}`}</span>
             <input value={inverse} list={typeList} placeholder="e.g. Wife (leave blank for one-way)"
               onChange={(e) => { setInverse(e.target.value); setInverseTouched(true); }} />
           </label>

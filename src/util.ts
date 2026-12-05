@@ -216,3 +216,58 @@ export function download(name: string, data: string, type = 'application/json') 
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+const MONTH_WORDS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+export interface LooseDate {
+  date: ISODate;
+  precision: DatePrecision;
+  approx: boolean;
+}
+
+const fullYear = (y: string) => {
+  if (y.length === 4) return Number(y);
+  const yy = Number(y);
+  const nowYY = new Date().getFullYear() % 100;
+  return yy <= nowYY + 1 ? 2000 + yy : 1900 + yy;
+};
+
+/**
+ * Read what someone typed as a date: "2007", "6/2007", "06/07", "6/15/07",
+ * "06/15/2007", "2007-06-15", "Jun 2007", "June 15, 2007". A leading "~",
+ * "c." or "about" marks it approximate. Returns null when it can't be read.
+ * Month- and year-only dates snap to the start or end of that period (`edge`).
+ */
+export function parseLooseDate(text: string, edge: 'start' | 'end' = 'start'): LooseDate | null {
+  let s = text.trim().toLowerCase();
+  let approx = false;
+  const a = s.match(/^(~|c\.|ca\.|about|approx\.?|around)\s*/);
+  if (a) { approx = true; s = s.slice(a[0].length); }
+  let y = 0, m = 0, d = 0;
+  let mt: RegExpMatchArray | null;
+  if ((mt = s.match(/^(\d{4})$/))) y = Number(mt[1]);
+  else if ((mt = s.match(/^(\d{1,2})[/.-](\d{4}|\d{2})$/))) { m = Number(mt[1]); y = fullYear(mt[2]); }
+  else if ((mt = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/))) { m = Number(mt[1]); d = Number(mt[2]); y = fullYear(mt[3]); }
+  else if ((mt = s.match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/))) { y = Number(mt[1]); m = Number(mt[2]); d = Number(mt[3] || 0); }
+  else if ((mt = s.match(/^([a-z]{3})[a-z]*\.?\s+(?:(\d{1,2}),?\s+)?(\d{4})$/))) {
+    m = MONTH_WORDS.indexOf(mt[1]) + 1;
+    if (!m) return null;
+    d = Number(mt[2] || 0);
+    y = Number(mt[3]);
+  } else return null;
+  if (y < 1800 || y > 2200 || m < 0 || m > 12) return null;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (!m) return { date: snapDate(`${y}-01-01`, 'year', edge), precision: 'year', approx };
+  if (!d) return { date: snapDate(`${y}-${pad(m)}-01`, 'month', edge), precision: 'month', approx };
+  const iso = `${y}-${pad(m)}-${pad(d)}`;
+  if (fromDayNum(dayNum(iso)) !== iso) return null; // e.g. 02/30
+  return { date: iso, precision: 'day', approx };
+}
+
+/** The editable text for a stored date (inverse of parseLooseDate). */
+export function formatLooseDate(d: ISODate, precision: DatePrecision = 'day', approx = false): string {
+  if (!d) return '';
+  const [y, m, day] = d.split('-');
+  const s = precision === 'year' ? y : precision === 'month' ? `${m}/${y}` : `${m}/${day}/${y}`;
+  return approx ? `~${s}` : s;
+}

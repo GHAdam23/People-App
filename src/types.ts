@@ -90,6 +90,8 @@ export interface Lane {
   name: string;
   kind: LaneKind;
   builtIn: boolean;
+  /** set = a lane on this one contact's timeline only; unset = on everyone's */
+  personId?: string;
 }
 
 export interface TimelineItem {
@@ -104,7 +106,7 @@ export interface TimelineItem {
   eventType?: string; // events lane
   text?: string; // custom lanes / extra label
   note: string;
-  /** tags lane: the tag is on the person but not drawn on the timeline (dates optional) */
+  /** no longer used (round 3: a tag with dates is always on the timeline); cleared on load */
   hidden?: boolean;
   startPrecision?: DatePrecision;
   endPrecision?: DatePrecision;

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { DatePrecision, LabeledValue, Person } from '../types';
-import { initials, snapDate, uid } from '../util';
+import { formatLooseDate, initials, parseLooseDate, uid, type LooseDate } from '../util';
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -167,33 +167,58 @@ export function Section(props: { title: string; children: ReactNode; actions?: R
 }
 
 /**
- * Date input that can be exact, month-only or year-only. Values are stored as
- * full dates snapped to the start (or end) of the month / year.
+ * Free-typed date: "2007", "06/2007" or "06/15/2007" (a leading "~" = approximate).
+ * Commits on Enter / leaving the field; the 📅 button picks an exact day.
  */
-export function FuzzyDateInput(props: {
+export function LooseDateInput(props: {
   value: string;
-  precision: DatePrecision;
+  precision?: DatePrecision;
+  approx?: boolean;
   edge: 'start' | 'end';
-  onChange: (value: string, precision: DatePrecision) => void;
-  min?: string;
+  /** called with null when the field is cleared */
+  onCommit: (v: LooseDate | null) => void;
+  placeholder?: string;
+  /** extra words accepted as "still ongoing" (returned as null) */
+  presentWords?: boolean;
+  autoFocus?: boolean;
+  ariaLabel?: string;
 }) {
-  const { value, precision, edge } = props;
-  const y = value ? value.slice(0, 4) : '';
-  const ym = value ? value.slice(0, 7) : '';
-  const emit = (v: string, p: DatePrecision) => props.onChange(v ? snapDate(v, p, edge) : '', p);
+  const shown = formatLooseDate(props.value, props.precision, props.approx);
+  const [text, setText] = useState(shown);
+  const [bad, setBad] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  useEffect(() => { setText(shown); setBad(false); }, [shown]);
+
+  const commit = (t = text) => {
+    const v = t.trim();
+    if (!v || (props.presentWords && /^(now|present|today|current)$/i.test(v))) {
+      setBad(false);
+      if (props.value) props.onCommit(null);
+      return;
+    }
+    const parsed = parseLooseDate(v, props.edge);
+    if (!parsed) return setBad(true);
+    setBad(false);
+    if (parsed.date !== props.value || parsed.precision !== (props.precision || 'day') || parsed.approx !== !!props.approx) props.onCommit(parsed);
+    setText(formatLooseDate(parsed.date, parsed.precision, parsed.approx));
+  };
+
   return (
-    <div className="fuzzy-date">
-      {precision === 'day' && <input type="date" value={value} min={props.min} onChange={(e) => emit(e.target.value, 'day')} />}
-      {precision === 'month' && <input type="month" value={ym} onChange={(e) => emit(e.target.value ? `${e.target.value}-01` : '', 'month')} />}
-      {precision === 'year' && (
-        <input type="number" min={1800} max={2200} placeholder="Year" value={y}
-          onChange={(e) => emit(/^\d{4}$/.test(e.target.value) ? `${e.target.value}-01-01` : '', 'year')} />
-      )}
-      <select value={precision} aria-label="Precision" onChange={(e) => emit(value, e.target.value as DatePrecision)}>
-        <option value="day">Exact day</option>
-        <option value="month">Month only</option>
-        <option value="year">Year only</option>
-      </select>
-    </div>
+    <span className={`loose-date ${bad ? 'bad' : ''}`}>
+      <input value={text} placeholder={props.placeholder ?? 'mm/dd/yyyy'} autoFocus={props.autoFocus} aria-label={props.ariaLabel}
+        aria-invalid={bad} title={bad ? 'Try 2007, 06/2007 or 06/15/2007' : 'A year is enough: 2007, 06/2007 or 06/15/2007 (~2007 = about)'}
+        onChange={(e) => { setText(e.target.value); setBad(false); }}
+        onBlur={() => commit()}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} />
+      <button type="button" className="icon cal-btn" tabIndex={-1} title="Pick a day" onClick={() => {
+        const el = picker.current;
+        if (!el) return;
+        el.value = props.precision === 'day' || !props.precision ? props.value : '';
+        try { el.showPicker(); } catch { el.click(); }
+      }}>📅</button>
+      <input ref={picker} type="date" className="picker-proxy" tabIndex={-1} aria-hidden="true"
+        onChange={(e) => { if (e.target.value) { const t = formatLooseDate(e.target.value); setText(t); commit(t); } }} />
+      {bad && <span className="loose-hint">Try 2007, 06/2007 or 06/15/2007</span>}
+    </span>
   );
 }

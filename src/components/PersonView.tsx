@@ -1,18 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  addPersonTag, deletePerson, patchTimelineItems, removePersonTag, saveTimelineItem, toggleList, updatePerson,
+  addPersonTag, deletePerson, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
 } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
 import { useDB } from '../store';
-import type { Attachment, DatePrecision, LabeledValue, Person, TimelineItem } from '../types';
+import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
   ageOn, daysUntilAnniversary, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
-  imageToThumb, nowStamp, todayISO, uid,
+  imageToThumb, nowStamp, todayISO, uid, type LooseDate,
 } from '../util';
 import { linksFor, Relationships } from './Relationships';
-import { CakeIcon, fmtRange, onTimeline, Timeline } from './Timeline';
-import { TimelineItemEditor } from './TimelineItemEditor';
-import { Avatar, FuzzyDateInput, LabeledList, Section, TextField } from './ui';
+import { CakeIcon, Timeline } from './Timeline';
+import { Avatar, LabeledList, LooseDateInput, Section, TextField } from './ui';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TITLES = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Mx.', 'Dr.', 'Prof.', 'Professor', 'Rev.', 'Pastor', 'Fr.', 'Sr.', 'Hon.', 'Judge', 'Coach', 'Capt.', 'Sgt.'];
@@ -50,63 +49,54 @@ function BirthdayField({ value, onChange }: { value: string; onChange: (v: strin
   );
 }
 
-/** Read-only list of label / value pairs. */
-function Pairs({ items, href }: { items: LabeledValue[]; href?: (v: string) => string }) {
-  return (
-    <dl className="pairs">
-      {items.filter((x) => x.value.trim()).map((x) => (
-        <div key={x.id}>
-          <dt>{x.label}</dt>
-          <dd>{href ? <a href={href(x.value)}>{x.value}</a> : x.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
+const filled = (xs: LabeledValue[]) => xs.filter((x) => x.value.trim());
 
-const hasValues = (xs: LabeledValue[]) => xs.some((x) => x.value.trim());
+/** One period of a tag: "from ___ to ___" (blank "to" = still true today). */
+function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
+  personId: string;
+  tagId: string;
+  item?: TimelineItem; // undefined = a new, not yet saved period
+  onDone?: () => void;
+  autoFocus?: boolean;
+}) {
+  const [draftStart, setDraftStart] = useState<LooseDate | null>(null);
+  const [draftEnd, setDraftEnd] = useState<LooseDate | null>(null);
+  const start = item?.start || draftStart?.date || '';
 
-/** Inline form: give a tag dates so it appears on the timeline. */
-function TagPeriodForm({ personId, tagId, onDone }: { personId: string; tagId: string; onDone: () => void }) {
-  const [start, setStart] = useState('');
-  const [sp, setSp] = useState<DatePrecision>('year');
-  const [endMode, setEndMode] = useState<'present' | 'date'>('present');
-  const [end, setEnd] = useState('');
-  const [ep, setEp] = useState<DatePrecision>('year');
-  const [approx, setApprox] = useState(false);
-  const [error, setError] = useState('');
-  const save = () => {
-    if (!start) return setError('When did it start? A year is enough.');
-    if (endMode === 'date' && (!end || end < start)) return setError('The end must be after the start.');
+  const save = (s: LooseDate | null, e: LooseDate | null | 'keep') => {
+    const startD = s ?? (item?.start ? { date: item.start, precision: item.startPrecision || 'day', approx: !!item.approx } : null);
+    if (!startD) return;
+    const endVal = e === 'keep'
+      ? { end: item?.end ?? 'present', endPrecision: item?.endPrecision }
+      : e ? { end: e.date, endPrecision: e.precision === 'day' ? undefined : e.precision } : { end: 'present' as const, endPrecision: undefined };
     saveTimelineItem({
-      id: uid(), personId, laneId: 'lane-tags', tagId, note: '', start,
-      end: endMode === 'present' ? 'present' : end,
-      startPrecision: sp === 'day' ? undefined : sp,
-      endPrecision: endMode === 'date' && ep !== 'day' ? ep : undefined,
-      approx: approx || undefined,
+      id: item?.id || uid(), personId, laneId: 'lane-tags', tagId, note: item?.note || '', text: item?.text,
+      start: startD.date, startPrecision: startD.precision === 'day' ? undefined : startD.precision,
+      ...endVal,
+      approx: startD.approx || (e && e !== 'keep' && e.approx) || undefined,
     });
-    onDone();
+    if (!item) { setDraftStart(null); setDraftEnd(null); onDone?.(); }
   };
+
   return (
-    <div className="tag-period">
-      <div className="row wrap">
-        <span className="small">From</span>
-        <FuzzyDateInput value={start} precision={sp} edge="start" onChange={(v, p) => { setStart(v); setSp(p); }} />
-      </div>
-      <div className="row wrap">
-        <span className="small">Until</span>
-        <select value={endMode} onChange={(e) => setEndMode(e.target.value as 'present' | 'date')}>
-          <option value="present">Present</option>
-          <option value="date">A date…</option>
-        </select>
-        {endMode === 'date' && <FuzzyDateInput value={end} precision={ep} edge="end" onChange={(v, p) => { setEnd(v); setEp(p); }} />}
-      </div>
-      <label className="check small"><input type="checkbox" checked={approx} onChange={(e) => setApprox(e.target.checked)} /> Approximate</label>
-      {error && <p className="error small">{error}</p>}
-      <div className="row">
-        <button onClick={onDone}>Cancel</button>
-        <button className="primary" onClick={save}>Show on timeline</button>
-      </div>
+    <div className="tag-period-row">
+      <span className="muted small">From</span>
+      <LooseDateInput value={start} precision={item?.startPrecision || draftStart?.precision} approx={item?.approx}
+        edge="start" placeholder="mm/dd/yyyy" autoFocus={autoFocus} ariaLabel="From"
+        onCommit={(v) => {
+          if (!v) { if (item) deleteTimelineItem(item.id); return; }
+          if (item) save(v, 'keep');
+          else { setDraftStart(v); save(v, draftEnd); }
+        }} />
+      <span className="muted small">to</span>
+      <LooseDateInput value={item ? (item.end !== 'present' ? item.end : '') : draftEnd?.date || ''} precision={item ? item.endPrecision : draftEnd?.precision} edge="end"
+        placeholder="now" presentWords ariaLabel="To"
+        onCommit={(v) => { if (item) save(null, v); else setDraftEnd(v); }} />
+      {item ? (
+        <button className="icon" title="Remove these dates" onClick={() => deleteTimelineItem(item.id)}>×</button>
+      ) : onDone ? (
+        <button className="icon" title="Cancel" onClick={onDone}>×</button>
+      ) : <span className="icon-space" />}
     </div>
   );
 }
@@ -115,8 +105,7 @@ function TagsSection({ person }: { person: Person }) {
   const db = useDB();
   const listId = useId();
   const [text, setText] = useState('');
-  const [formFor, setFormFor] = useState('');
-  const [editing, setEditing] = useState<TimelineItem | null>(null);
+  const [adding, setAdding] = useState(''); // tagId getting an extra period
   const items = db.timeline.filter((t) => t.personId === person.id && t.tagId);
   const tagIds = [...new Set(items.map((t) => t.tagId!))];
   const tags = tagIds
@@ -128,50 +117,40 @@ function TagsSection({ person }: { person: Person }) {
 
   return (
     <div className="tags-section">
-      {tags.length === 0 && <p className="muted">No tags yet.</p>}
+      {tags.length === 0 && <p className="muted">No tags yet. Tags with a date appear on the timeline.</p>}
       <ul className="person-tags">
-        {tags.map(({ tag, periods }) => {
-          const shown = periods.some(onTimeline);
-          return (
-            <li key={tag!.id}>
-              <div className="row">
-                <span className="chip" style={{ background: tag!.color }}>{tag!.name}</span>
-                <span className="spacer" />
-                <label className="check small" title="Draw this tag as a row in the timeline’s Tags lane">
-                  <input type="checkbox" checked={shown || formFor === tag!.id} onChange={(e) => {
-                    if (e.target.checked) {
-                      if (periods.length) patchTimelineItems(periods.map((p) => p.id), { hidden: false });
-                      else setFormFor(tag!.id);
-                    } else {
-                      setFormFor('');
-                      patchTimelineItems(periods.map((p) => p.id), { hidden: true });
-                    }
-                  }} /> Show on timeline
-                </label>
-                <button className="icon" title={`Remove ${tag!.name} from ${person.firstName || 'this person'}`}
-                  onClick={() => confirm(`Remove the tag “${tag!.name}” (and its dates) from ${displayName(person)}?`) && removePersonTag(person.id, tag!.id)}>×</button>
-              </div>
-              {shown && (
-                <div className="periods small">
-                  {periods.map((p) => (
-                    <button key={p.id} className="link" onClick={() => setEditing(p)}>{fmtRange(p)}</button>
-                  ))}
-                  <button className="link" onClick={() => setFormFor(tag!.id)}>+ another period</button>
-                </div>
+        {tags.map(({ tag, periods }) => (
+          <li key={tag!.id}>
+            <div className="row">
+              <span className="chip" style={{ background: tag!.color }}>{tag!.name}</span>
+              <span className="spacer" />
+              {periods.length > 0 && adding !== tag!.id && (
+                <button className="link small" onClick={() => setAdding(tag!.id)}>+ another period</button>
               )}
-              {formFor === tag!.id && <TagPeriodForm personId={person.id} tagId={tag!.id} onDone={() => setFormFor('')} />}
-            </li>
-          );
-        })}
+              <button className="icon" title={`Remove ${tag!.name} from ${person.firstName || 'this contact'}`}
+                onClick={() => confirm(`Remove the tag “${tag!.name}” (and its dates) from ${displayName(person)}?`) && removePersonTag(person.id, tag!.id)}>×</button>
+            </div>
+            {/* One keyed list, so a draft that gets saved stays the same component (keeps focus). */}
+            {[...(periods.length ? periods : [undefined]), ...(adding === tag!.id ? [null] : [])].map((p, i) =>
+              p === null
+                ? <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} autoFocus onDone={() => setAdding('')} />
+                : <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} item={p} />)}
+          </li>
+        ))}
       </ul>
       <div className="row">
         <input value={text} list={listId} placeholder="Add a tag…" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <datalist id={listId}>{db.tags.filter((t) => !tagIds.includes(t.id)).map((t) => <option key={t.id} value={t.name} />)}</datalist>
         <button onClick={add} disabled={!text.trim()}>Add</button>
       </div>
-      {editing && <TimelineItemEditor item={editing} onClose={() => setEditing(null)} />}
+      <p className="muted small">Dates: 2007, 06/2007 or 06/15/2007 · ~2007 = about · blank “to” = still true.</p>
     </div>
   );
+}
+
+/** One line of contact info in the header (read-only view). */
+function InfoItem({ icon, children, title }: { icon: string; children: React.ReactNode; title?: string }) {
+  return <span className="info-item" title={title}><span className="info-icon" aria-hidden="true">{icon}</span>{children}</span>;
 }
 
 export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
@@ -188,7 +167,6 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const set = (patch: Partial<Person>, key = Object.keys(patch).join(',')) => updatePerson(person.id, patch, key);
 
   useEffect(() => setEditing(startEditing), [startEditing]);
-  // E toggles edit mode.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
@@ -234,13 +212,9 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
     .map((t) => ({ t, days: daysUntilAnniversary(t.start)!, years: Number(todayISO().slice(0, 4)) - Number(t.start.slice(0, 4)) }))
     .filter((a) => a.days <= 30);
 
-  const contactEmpty = !hasValues(person.phones) && !hasValues(person.emails) && !hasValues(person.addresses);
-  const empties = [
-    contactEmpty && 'phone, email, address',
-    !hasValues(person.favorites) && 'favorites',
-    !hasValues(person.customFields) && 'custom fields',
-    !person.notes.trim() && 'notes',
-  ].filter(Boolean);
+  const phones = filled(person.phones);
+  const emails = filled(person.emails);
+  const addresses = filled(person.addresses);
 
   return (
     <div className={`person-view ${editing ? 'editing' : ''}`}>
@@ -256,7 +230,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
         }} />
         <div className="person-title">
           {editing ? (
-            <div className="name-edit">
+            <div className="header-edit">
               <datalist id="titles">{TITLES.map((t) => <option key={t} value={t} />)}</datalist>
               <datalist id="suffixes">{SUFFIXES.map((t) => <option key={t} value={t} />)}</datalist>
               {isPet ? (
@@ -267,11 +241,11 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                 </div>
               ) : (
                 <div className="form-grid names">
-                  <TextField label="Title" value={person.title} onChange={(v) => set({ title: v })} list="titles" placeholder="Mr., Dr.…" className="narrow" />
+                  <TextField label="Title" value={person.title} onChange={(v) => set({ title: v })} list="titles" placeholder="Mr., Dr.…" />
                   <TextField label="First" value={person.firstName} onChange={(v) => set({ firstName: v })} autoFocus />
                   <TextField label="Middle" value={person.middleName} onChange={(v) => set({ middleName: v })} />
                   <TextField label="Last" value={person.lastName} onChange={(v) => set({ lastName: v })} />
-                  <TextField label="Suffix" value={person.suffix} onChange={(v) => set({ suffix: v })} list="suffixes" placeholder="Jr.…" className="narrow" />
+                  <TextField label="Suffix" value={person.suffix} onChange={(v) => set({ suffix: v })} list="suffixes" placeholder="Jr.…" />
                   <TextField label="Nickname" value={person.nickname} onChange={(v) => set({ nickname: v })} />
                   <TextField label="Maiden / former name" value={person.formerName} onChange={(v) => set({ formerName: v })} />
                 </div>
@@ -282,23 +256,78 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   {dupes.map((d) => <a key={d.person.id} href={`#/person/${d.person.id}`}>{displayName(d.person)} ({d.reason.toLowerCase()})</a>)}
                 </p>
               )}
+              <div className="form-grid details">
+                <BirthdayField value={person.birthday} onChange={(v) => set({ birthday: v })} />
+                {!isSelf && <TextField label="Place met" value={person.placeMet} onChange={(v) => set({ placeMet: v })} placeholder="e.g. Hermantown pickleball courts" />}
+                {!isSelf && (
+                  <label className="check met-check">
+                    <input type="checkbox" checked={person.met} onChange={(e) => set({ met: e.target.checked }, '')} />
+                    I’ve met {isPet ? 'them' : 'this person'}
+                  </label>
+                )}
+              </div>
+              {!isPet && (
+                <div className="contact-edit">
+                  <div>
+                    <h4>Phone</h4>
+                    <LabeledList items={person.phones} onChange={(phones) => set({ phones }, 'phones')} valueType="tel"
+                      labelSuggestions={['Mobile', 'Home', 'Work', 'Other']} valuePlaceholder="Phone number" addText="Add phone" />
+                  </div>
+                  <div>
+                    <h4>Email</h4>
+                    <LabeledList items={person.emails} onChange={(emails) => set({ emails }, 'emails')} valueType="email"
+                      labelSuggestions={['Personal', 'Work', 'Other']} valuePlaceholder="name@example.com" addText="Add email" />
+                  </div>
+                  <div>
+                    <h4>Address</h4>
+                    <LabeledList items={person.addresses} onChange={(addresses) => set({ addresses }, 'addresses')} multiline
+                      labelSuggestions={['Home', 'Work', 'Cabin', 'Other']} valuePlaceholder="Street, city, state" addText="Add address" />
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <>
               <h1>{fullName(person)}</h1>
-              <div className="muted subtitle">
-                {[
-                  isPet && `🐾 ${person.species || 'Pet'}`,
-                  person.nickname && `“${person.nickname}”`,
-                  person.formerName && `formerly ${person.formerName}`,
-                ].filter(Boolean).join(' · ')}
+              {(isPet || person.nickname || person.formerName) && (
+                <div className="muted subtitle">
+                  {[
+                    isPet && `🐾 ${person.species || 'Pet'}`,
+                    person.nickname && `“${person.nickname}”`,
+                    person.formerName && `formerly ${person.formerName}`,
+                  ].filter(Boolean).join(' · ')}
+                </div>
+              )}
+              <div className="info-line">
+                {phones.map((x) => (
+                  <InfoItem key={x.id} icon="📞" title={x.label}><a href={`tel:${x.value.replace(/[^\d+]/g, '')}`}>{x.value}</a>{phones.length > 1 && <span className="muted small"> {x.label}</span>}</InfoItem>
+                ))}
+                {emails.map((x) => (
+                  <InfoItem key={x.id} icon="✉️" title={x.label}><a href={`mailto:${x.value}`}>{x.value}</a></InfoItem>
+                ))}
+                {addresses.map((x) => (
+                  <InfoItem key={x.id} icon="📍" title={x.label}>
+                    <a href={`https://maps.google.com/?q=${encodeURIComponent(x.value)}`} target="_blank" rel="noreferrer">{x.value.replace(/\s*\n\s*/g, ', ')}</a>
+                  </InfoItem>
+                ))}
+              </div>
+              <div className="info-line">
+                <InfoItem icon="🎂" title="Birthday">
+                  {person.birthday ? <>{fmtDate(person.birthday)}{age !== null && <span className="age-chip">age {age}</span>}</> : <span className="muted">Birthday unknown</span>}
+                </InfoItem>
+                {!isSelf && person.placeMet && <InfoItem icon="🤝" title="Place met">Met at {person.placeMet}</InfoItem>}
+                {!isSelf && (
+                  <label className="check info-item" title="Have you met in person?">
+                    <input type="checkbox" checked={person.met} onChange={(e) => set({ met: e.target.checked }, '')} />
+                    {person.met ? 'Met' : 'Not met yet'}
+                  </label>
+                )}
               </div>
             </>
           )}
           <div className="badges">
             {isSelf && <span className="badge you">This is you</span>}
             {toSelf.map((l) => <span key={l} className="badge">Your {l}</span>)}
-            {!person.met && <span className="badge warn">Not met yet</span>}
             {bdayIn !== null && bdayIn <= 30 && (
               <span className="badge"><CakeIcon size={14} /> {bdayIn === 0 ? 'Birthday today!' : `Birthday in ${bdayIn} day${bdayIn === 1 ? '' : 's'}`}</span>
             )}
@@ -308,14 +337,13 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             {!isSelf && <span className="muted small">{lastContacted ? `Last contacted ${fmtDate(lastContacted.start)}` : 'No contact logged'}</span>}
           </div>
           <div className="row wrap">
-            <button className={editing ? 'primary' : ''} onClick={() => setEditing(!editing)} title="Edit (E)">
+            <button className={editing ? 'primary' : ''} onClick={() => setEditing(!editing)} title="Edit name, contact info and details (E)">
               {editing ? '✓ Done' : '✎ Edit'}
             </button>
             <button className={flagged ? 'flag on' : 'flag'} onClick={() => toggleList(person.id)}>
               {flagged ? '⚑ Flagged' : '⚐ Flag'}
             </button>
             {!isSelf && <button onClick={markContacted}>✓ Contacted today</button>}
-            <a className="button" href={`#/families/${person.id}`}>Family</a>
             {editing && person.photo && <button onClick={() => set({ photo: '' }, '')}>Remove photo</button>}
             <span className="spacer" />
             {isSelf ? null : confirmDelete ? (
@@ -336,64 +364,6 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
       </Section>
 
       <div className="person-grid">
-        <Section title="Details">
-          {editing ? (
-            <div className="form-grid">
-              <BirthdayField value={person.birthday} onChange={(v) => set({ birthday: v })} />
-              <TextField label="Place met" value={person.placeMet} onChange={(v) => set({ placeMet: v })} placeholder="e.g. Hermantown pickleball courts" />
-              {!isSelf && (
-                <label className="check full">
-                  <input type="checkbox" checked={person.met} onChange={(e) => set({ met: e.target.checked }, '')} />
-                  I’ve met {isPet ? 'them' : 'this person'} in person
-                </label>
-              )}
-            </div>
-          ) : (
-            <dl className="pairs">
-              <div>
-                <dt>Birthday</dt>
-                <dd>{person.birthday ? <>{fmtDate(person.birthday)}{age !== null && <span className="age-chip">age {age}</span>}</> : <span className="muted">—</span>}</dd>
-              </div>
-              {!isSelf && <div><dt>Place met</dt><dd>{person.placeMet || <span className="muted">—</span>}</dd></div>}
-              {!isSelf && (
-                <div>
-                  <dt>Met</dt>
-                  <dd>
-                    <label className="check">
-                      <input type="checkbox" checked={person.met} onChange={(e) => set({ met: e.target.checked }, '')} />
-                      {person.met ? 'Yes' : 'Not yet'}
-                    </label>
-                  </dd>
-                </div>
-              )}
-            </dl>
-          )}
-        </Section>
-
-        {(editing || !contactEmpty) && (
-          <Section title="Contact">
-            {editing ? (
-              <>
-                <h4>Phone</h4>
-                <LabeledList items={person.phones} onChange={(phones) => set({ phones }, 'phones')} valueType="tel"
-                  labelSuggestions={['Mobile', 'Home', 'Work', 'Other']} valuePlaceholder="Phone number" addText="Add phone" />
-                <h4>Email</h4>
-                <LabeledList items={person.emails} onChange={(emails) => set({ emails }, 'emails')} valueType="email"
-                  labelSuggestions={['Personal', 'Work', 'Other']} valuePlaceholder="name@example.com" addText="Add email" />
-                <h4>Address</h4>
-                <LabeledList items={person.addresses} onChange={(addresses) => set({ addresses }, 'addresses')} multiline
-                  labelSuggestions={['Home', 'Work', 'Cabin', 'Other']} valuePlaceholder="Street, city, state" addText="Add address" />
-              </>
-            ) : (
-              <>
-                <Pairs items={person.phones} href={(v) => `tel:${v.replace(/[^\d+]/g, '')}`} />
-                <Pairs items={person.emails} href={(v) => `mailto:${v}`} />
-                <Pairs items={person.addresses} href={(v) => `https://maps.google.com/?q=${encodeURIComponent(v)}`} />
-              </>
-            )}
-          </Section>
-        )}
-
         <Section title="Tags">
           <TagsSection person={person} />
         </Section>
@@ -402,25 +372,21 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
           <Relationships person={person} onOpen={onOpen} />
         </Section>
 
-        {(editing || hasValues(person.favorites)) && (
-          <Section title="Favorites">
-            {editing ? (
-              <LabeledList items={person.favorites} onChange={(favorites) => set({ favorites }, 'favorites')}
-                labelSuggestions={isPet ? ['Treat', 'Toy', 'Food'] : ['Food', 'Color', 'Drink', 'Restaurant', 'Music', 'Movie', 'Book', 'Sports team', 'Hobby', 'Flower', 'Candy']}
-                valuePlaceholder="e.g. Walleye" addText="Add favorite" />
-            ) : <Pairs items={person.favorites} />}
-          </Section>
-        )}
+        <Section title="Favorites">
+          <LabeledList items={person.favorites} onChange={(favorites) => set({ favorites }, 'favorites')}
+            labelSuggestions={isPet ? ['Treat', 'Toy', 'Food'] : ['Food', 'Color', 'Drink', 'Restaurant', 'Music', 'Movie', 'Book', 'Sports team', 'Hobby', 'Flower', 'Candy']}
+            valuePlaceholder="e.g. Walleye" addText="Add favorite" />
+        </Section>
 
-        {(editing || hasValues(person.customFields)) && (
-          <Section title="More details">
-            {editing ? (
-              <LabeledList items={person.customFields} onChange={(customFields) => set({ customFields }, 'customFields')}
-                labelSuggestions={isPet ? ['Breed', 'Color', 'Vet', 'Microchip'] : ['Employer', 'Job title', 'Kids’ names', 'Allergies', 'Church', 'Website', 'Instagram']}
-                valuePlaceholder="Value" addText="Add field" />
-            ) : <Pairs items={person.customFields} />}
-          </Section>
-        )}
+        <Section title="More details">
+          <LabeledList items={person.customFields} onChange={(customFields) => set({ customFields }, 'customFields')}
+            labelSuggestions={isPet ? ['Breed', 'Color', 'Vet', 'Microchip'] : ['Employer', 'Job title', 'Kids’ names', 'Allergies', 'Church', 'Website', 'Instagram']}
+            valuePlaceholder="Value" addText="Add field" />
+        </Section>
+
+        <Section title="Notes">
+          <TextField multiline value={person.notes} onChange={(v) => set({ notes: v })} placeholder="Anything else worth remembering…" />
+        </Section>
 
         <Section title="Files" actions={<button className="link" onClick={() => fileInput.current?.click()}>+ Attach</button>}>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
@@ -446,21 +412,8 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             ))}
           </div>
         </Section>
-
-        {(editing || person.notes.trim()) && (
-          <Section title="Notes">
-            {editing
-              ? <TextField multiline value={person.notes} onChange={(v) => set({ notes: v })} placeholder="Anything else worth remembering…" />
-              : <p className="notes">{person.notes}</p>}
-          </Section>
-        )}
       </div>
 
-      {!editing && empties.length > 0 && (
-        <p className="muted small">
-          No {empties.join(', ')} yet — <button className="link" onClick={() => setEditing(true)}>✎ Edit</button> to add them.
-        </p>
-      )}
       <p className="meta muted small">
         Added {fmtStamp(person.createdAt)} · Last edited {fmtStamp(person.updatedAt)}
       </p>
