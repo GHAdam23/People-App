@@ -6,10 +6,11 @@ import { FLAGGED_LIST_ID } from '../defaults';
 import { useDB } from '../store';
 import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
-  ageOn, daysUntilAnniversary, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
+  ageText, daysUntilAnniversary, fmtFuzzy, lifeAge, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
   dayNum, fromDayNum,
   imageToThumb, nowStamp, parseLooseDate, todayISO, uid, type LooseDate,
 } from '../util';
+import { yourFamily } from './FamilyView';
 import { linksFor, Relationships } from './Relationships';
 import { CakeIcon, Timeline } from './Timeline';
 import { Avatar, LabeledList, LooseDateInput, Section, TextField } from './ui';
@@ -18,10 +19,9 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const TITLES = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Mx.', 'Dr.', 'Prof.', 'Professor', 'Rev.', 'Pastor', 'Fr.', 'Sr.', 'Hon.', 'Judge', 'Coach', 'Capt.', 'Sgt.'];
 const SUFFIXES = ['Jr.', 'Sr.', 'II', 'III', 'IV', 'PhD', 'MD', 'DDS', 'Esq.', 'RN'];
 
-function BirthdayField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function BirthdayField({ value, onChange, ageLabel }: { value: string; onChange: (v: string) => void; ageLabel: string }) {
   const noYear = value.startsWith('--');
   const [m, d] = noYear ? value.slice(2).split('-').map(Number) : [0, 0];
-  const age = ageOn(value);
   return (
     <div className="field">
       <span>Birthday</span>
@@ -38,7 +38,7 @@ function BirthdayField({ value, onChange }: { value: string; onChange: (v: strin
         ) : (
           <input type="date" value={value} onChange={(e) => onChange(e.target.value)} />
         )}
-        {age !== null && <span className="age-chip">age {age}</span>}
+        {ageLabel && <span className="age-chip">{ageLabel}</span>}
       </div>
       <label className="check small">
         <input type="checkbox" checked={noYear} onChange={(e) => {
@@ -46,6 +46,16 @@ function BirthdayField({ value, onChange }: { value: string; onChange: (v: strin
           else onChange('');
         }} /> Year unknown
       </label>
+    </div>
+  );
+}
+
+/** Met / Not met yet as two clear options, so it's obvious it can be changed and what it means. */
+function MetToggle({ met, onChange }: { met: boolean; onChange: (met: boolean) => void }) {
+  return (
+    <div className="seg met-toggle" role="radiogroup" aria-label="Have you met in person?" title="Have you met in person? Click to change.">
+      <button role="radio" aria-checked={met} className={met ? 'on' : ''} onClick={() => onChange(true)}>✓ Met</button>
+      <button role="radio" aria-checked={!met} className={!met ? 'on' : ''} onClick={() => onChange(false)}>Not met yet</button>
     </div>
   );
 }
@@ -86,7 +96,7 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
     <div className="tag-period-row">
       <span className="muted small">From</span>
       <LooseDateInput value={start} precision={item?.startPrecision || draftStart?.precision} approx={item?.approx}
-        edge="start" placeholder="mm/dd/yyyy" autoFocus={autoFocus} ariaLabel="From"
+        edge="start" placeholder="year or date" autoFocus={autoFocus} ariaLabel="From"
         onCommit={(v) => {
           if (!v) { if (item) deleteTimelineItem(item.id); return; }
           if (item) save(v, 'keep');
@@ -102,7 +112,12 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
         <button className="icon" title="Cancel" onClick={onDone}>×</button>
       ) : <span className="icon-space" />}
     </div>
-    {focused && <p className="date-hint muted small">2007 · 06/2007 · 06/15/2007 · ~2007 or ~06/2007 = about · blank “through” = still true</p>}
+    {focused && (
+      <p className="date-hint muted small">
+        When did this tag apply? Type as much as you know: a year (<b>2007</b>), a month (<b>6/2007</b>) or a day (<b>6/15/2007</b>).
+        Not sure? Put <b>~</b> in front (<b>~2007</b>). Leave “through” empty if it’s still true.
+      </p>
+    )}
     </div>
   );
 }
@@ -223,8 +238,10 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const isSelf = person.id === db.selfId;
   const isPet = person.kind === 'pet';
   const flagged = person.listIds.includes(FLAGGED_LIST_ID);
-  const age = ageOn(person.birthday);
-  const bdayIn = daysUntilAnniversary(person.birthday);
+  const { died } = lifeAge(db, person);
+  const ageLabel = ageText(db, person);
+  const bdayIn = died ? null : daysUntilAnniversary(person.birthday);
+  const inYourFamily = !isPet && yourFamily(db).has(person.id);
   const toSelf = !isSelf && db.selfId ? linksFor(db, db.selfId).filter((l) => l.other.id === person.id).map((l) => l.label) : [];
   const dupes = editing && !isPet ? findDuplicates(db.people, person.firstName, person.lastName, person.id).filter((d) => d.strong) : [];
 
@@ -305,14 +322,9 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                 </p>
               )}
               <div className="form-grid details">
-                <BirthdayField value={person.birthday} onChange={(v) => set({ birthday: v })} />
-                {!isSelf && <TextField label="Place met" value={person.placeMet} onChange={(v) => set({ placeMet: v })} placeholder="e.g. Hermantown pickleball courts" />}
-                {!isSelf && (
-                  <label className="check met-check">
-                    <input type="checkbox" checked={person.met} onChange={(e) => set({ met: e.target.checked }, '')} />
-                    I’ve met {isPet ? 'them' : 'this person'}
-                  </label>
-                )}
+                <BirthdayField value={person.birthday} onChange={(v) => set({ birthday: v })} ageLabel={ageLabel} />
+                {!isSelf && (!inYourFamily || person.placeMet) && <TextField label="Place met" value={person.placeMet} onChange={(v) => set({ placeMet: v })} placeholder="e.g. Hermantown pickleball courts" />}
+                {!isSelf && <div className="field"><span>Met in person?</span><MetToggle met={person.met} onChange={(met) => set({ met }, '')} /></div>}
               </div>
               {!isPet && (
                 <div className="contact-edit">
@@ -361,15 +373,12 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               </div>
               <div className="info-line">
                 <InfoItem icon="🎂" title="Birthday">
-                  {person.birthday ? <>{fmtDate(person.birthday)}{age !== null && <span className="age-chip">age {age}</span>}</> : <span className="muted">Birthday unknown</span>}
+                  {person.birthday ? <>{fmtDate(person.birthday)}{ageLabel && <span className="age-chip">{ageLabel}</span>}</> : <span className="muted">Birthday unknown</span>}
                 </InfoItem>
+                {died && <InfoItem icon="🕯️" title="Passed away">Passed away {fmtFuzzy(died.start, died.startPrecision, died.approx)}</InfoItem>}
+                {!isSelf && inYourFamily && !person.placeMet && <InfoItem icon="👪" title="Family">Family</InfoItem>}
                 {!isSelf && person.placeMet && <InfoItem icon="🤝" title="Place met">Met at {person.placeMet}</InfoItem>}
-                {!isSelf && (
-                  <label className="check info-item" title="Have you met in person?">
-                    <input type="checkbox" checked={person.met} onChange={(e) => set({ met: e.target.checked }, '')} />
-                    {person.met ? 'Met' : 'Not met yet'}
-                  </label>
-                )}
+                {!isSelf && <MetToggle met={person.met} onChange={(met) => set({ met }, '')} />}
               </div>
             </>
           )}
@@ -382,7 +391,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             {anniversaries.map((a) => (
               <span key={a.t.id} className="badge">💍 {a.t.eventType === 'Marriage' ? 'Wedding' : a.t.eventType} anniversary ({a.years}) {a.days === 0 ? 'today' : `in ${a.days} days`}</span>
             ))}
-            {!isSelf && <span className="muted small">{lastContacted ? `Last contacted ${fmtDate(lastContacted.start)}` : 'No contact logged'}</span>}
+            {!isSelf && lastContacted && <span className="muted small">Last contacted {fmtDate(lastContacted.start)}</span>}
           </div>
           <div className="row wrap">
             <button className={editing ? 'primary' : ''} onClick={() => setEditing(!editing)} title="Edit name, contact info and details (E)">
@@ -391,7 +400,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             <button className={flagged ? 'flag on' : 'flag'} onClick={() => toggleList(person.id)}>
               {flagged ? '⚑ Flagged' : '⚐ Flag'}
             </button>
-            {!isSelf && <button onClick={markContacted}>✓ Contacted today</button>}
+            {!isSelf && !died && <button onClick={markContacted}>✓ Contacted today</button>}
             {editing && person.photo && <button onClick={() => set({ photo: '' }, '')}>Remove photo</button>}
           </div>
           {/* Delete lives in edit mode only (and the sidebar's right-click menu). */}

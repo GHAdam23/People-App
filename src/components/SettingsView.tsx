@@ -238,8 +238,9 @@ export function SettingsView() {
 
       <Section title="Keyboard shortcuts">
         <ul className="shortcuts small">
-          <li><kbd>N</kbd> Quick add a person</li>
-          <li><kbd>/</kbd> Search</li>
+          <li><kbd>Q</kbd> Quick add a person (or <kbd>N</kbd>)</li>
+          <li><kbd>F</kbd> Search (or <kbd>/</kbd>)</li>
+          <li><kbd>E</kbd> Edit the open contact</li>
           <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> Undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> Redo</li>
           <li><kbd>Ctrl</kbd> + scroll on a timeline to zoom</li>
         </ul>

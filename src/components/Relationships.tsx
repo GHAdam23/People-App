@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { acceptSuggestions, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
-import { guessType, suggestLinks, type SuggestedLink } from '../kinship';
+import { birthStart, guessType, suggestLinks, type SuggestedLink } from '../kinship';
 import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, type LooseDate, sortKey } from '../util';
 import { Avatar, LooseDateInput, Modal } from './ui';
 
@@ -155,6 +155,8 @@ export interface RelBar {
   link: LinkView;
   /** the start date comes from a birthday, not from the link itself */
   auto: boolean;
+  /** where an automatic start comes from: "Kim’s birth", "the wedding date" */
+  autoFrom?: string;
 }
 
 const deathDate = (db: Database, personId: string) =>
@@ -172,27 +174,31 @@ export function relationshipBars(db: Database, person: Person): RelBar[] {
     let start = rel.start || '';
     let startPrecision = rel.startPrecision;
     let auto = false;
+    let autoFrom = '';
     if (!start) {
-      const younger = (db.relationshipTypes.find((t) => t.name.toLowerCase() === label.toLowerCase())?.generation || 0) > 0;
-      if ((other.kind === 'pet' || younger) && other.birthday && !other.birthday.startsWith('--')) {
-        start = other.birthday; startPrecision = undefined; auto = true;
+      const born = other.kind === 'pet' && other.birthday && !other.birthday.startsWith('--')
+        ? { date: other.birthday, person: other } : birthStart(db, person.id, other.id, label);
+      if (born) {
+        start = born.date; startPrecision = undefined; auto = true;
+        autoFrom = `${born.person.id === db.selfId ? 'your' : `${born.person.firstName || displayName(born.person)}’s`} birth`;
       } else {
         // Spouses: a Wedding on both timelines with the same date.
         const isWed = (e?: string) => e === 'Wedding' || e === 'Marriage';
         const wed = db.timeline.find((t) => t.personId === person.id && isWed(t.eventType) && t.start &&
           db.timeline.some((o) => o.personId === other.id && isWed(o.eventType) && o.start === t.start));
-        if (wed) { start = wed.start; startPrecision = wed.startPrecision; auto = true; }
+        if (wed) { start = wed.start; startPrecision = wed.startPrecision; auto = true; autoFrom = 'the wedding date'; }
       }
     }
     if (!start) continue;
     let end = rel.end || 'present';
     let endPrecision = rel.endPrecision;
     if (end === 'present') {
-      const died = deathDate(db, other.id);
+      // Ends when either of them passed away (whichever came first).
+      const died = [deathDate(db, other.id), deathDate(db, person.id)].filter(Boolean).sort((a, b) => a!.start.localeCompare(b!.start))[0];
       if (died) { end = died.start; endPrecision = died.startPrecision; }
     }
     out.push({
-      link, auto,
+      link, auto, autoFrom,
       item: {
         id: `rel-${rel.id}`, personId: person.id, laneId: 'lane-people', start, end, startPrecision, endPrecision,
         approx: rel.approx, note: '', text: `${other.kind === 'pet' ? '🐾 ' : ''}${other.id === db.selfId ? 'You' : displayName(other)} · ${label}`,
@@ -244,7 +250,7 @@ export function LinkDialog({ person, link, onClose, onOpen }: { person: Person; 
           </div>
           <p className="muted small">
             A year is enough (2005), ~ for approximate. Blank “through” = still true.
-            {bar?.auto && ` Without a date, it starts on ${bar.item.start === link.other.birthday ? `${link.other.firstName || 'their'}’s birthday` : 'the wedding date'}.`}
+            {bar?.auto && ` Without a date, it starts at ${bar.autoFrom}.`}
             {' '}It ends when {link.other.kind === 'pet' ? 'the pet' : 'they'} passed away, if that’s on their timeline.
           </p>
         </div>
@@ -268,7 +274,9 @@ export function LinkForm({ person, onDone, initialStart }: {
   const [familyChoice, setFamily] = useState<boolean | null>(null);
   // Only kinship words (Mother, Cousin, Grandson…) count as family unless you say otherwise.
   const family = familyChoice ?? guessType(type).family;
-  const [since, setSince] = useState<LooseDate | null>(initialStart || null);
+  const [since, setSinceRaw] = useState<LooseDate | null>(initialStart || null);
+  const [sinceTouched, setSinceTouched] = useState(!!initialStart);
+  const setSince = (v: LooseDate | null) => { setSinceRaw(v); setSinceTouched(true); };
   const [until, setUntil] = useState<LooseDate | null>(null);
   const self = db.people.find((p) => p.id === db.selfId);
   const known = db.relationshipTypes.find((r) => r.name.toLowerCase() === type.trim().toLowerCase());
@@ -286,6 +294,12 @@ export function LinkForm({ person, onDone, initialStart }: {
     if (!inverseTouched) setInverse(inverseOf(db, t) || guessType(t).inverse);
   };
 
+  // Family you're born into (sibling, parent, aunt, cousin…): "since" fills in with the younger
+  // person's birth until you type something else (e.g. an adoption date) or clear it.
+  const born = target && type.trim() && !sinceTouched ? birthStart(db, person.id, target.id, type.trim()) : null;
+  const sinceShown: LooseDate | null = sinceTouched ? since : born ? { date: born.date, precision: 'day', approx: false } : null;
+  const bornName = born ? (born.person.id === db.selfId ? 'your' : `${born.person.firstName || displayName(born.person)}’s`) : '';
+
   const save = () => {
     if (!target || !type.trim()) return;
     const t = type.trim();
@@ -298,7 +312,7 @@ export function LinkForm({ person, onDone, initialStart }: {
       add.push({ name: inv, inverse: t, family, generation: family ? guessType(inv).generation || -guessType(t).generation : 0 });
     }
     if (add.length) setRelationshipTypes([...cur.relationshipTypes, ...add]);
-    addRelationship(person.id, target.id, t, inv, toDates(since, until));
+    addRelationship(person.id, target.id, t, inv, toDates(sinceShown, until));
     onDone();
   };
 
@@ -339,11 +353,12 @@ export function LinkForm({ person, onDone, initialStart }: {
         <span>When (optional — puts it on the timeline)</span>
         <div className="tag-period-row">
           <span className="muted small">Since</span>
-          <LooseDateInput value={since?.date || ''} precision={since?.precision} approx={since?.approx} edge="start" ariaLabel="Since"
-            placeholder="mm/dd/yyyy" onCommit={setSince} />
+          <LooseDateInput value={sinceShown?.date || ''} precision={sinceShown?.precision} approx={sinceShown?.approx} edge="start" ariaLabel="Since"
+            placeholder="year or date" onCommit={setSince} />
           <span className="muted small">through</span>
           <LooseDateInput value={until?.date || ''} precision={until?.precision} edge="end" ariaLabel="Until" placeholder="now" presentWords onCommit={setUntil} />
         </div>
+        {born && <p className="muted small auto-since">Filled in from {bornName} birth ({fmtFuzzy(born.date)}). Change it if the relationship started later — an adoption, for example — or clear it for no date.</p>}
       </div>
       <div className="row">
         <button onClick={onDone}>Cancel</button>

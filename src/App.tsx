@@ -10,7 +10,7 @@ import { addPerson, setSelf } from './actions';
 import { PersonPicker } from './components/Relationships';
 import { sampleDatabase } from './sample';
 import { canRedo, canUndo, getDB, reconnectFile, redo, replaceAll, undo, useDB, useSync } from './store';
-import { daysUntilAnniversary, displayName } from './util';
+import { daysUntilAnniversary, displayName, passedAway } from './util';
 import { Avatar } from './components/ui';
 
 type Route =
@@ -106,6 +106,7 @@ function Welcome({ onQuickAdd }: { onQuickAdd: () => void }) {
 function Upcoming() {
   const db = useDB();
   const soon = db.people
+    .filter((p) => !passedAway(db, p.id))
     .map((p) => ({ p, days: daysUntilAnniversary(p.birthday) }))
     .filter((x): x is { p: (typeof db.people)[number]; days: number } => x.days !== null && x.days <= 21)
     .sort((a, b) => a.days - b.days);
@@ -170,8 +171,10 @@ export function App() {
         e.preventDefault();
         redo();
       } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (e.key === 'n') { e.preventDefault(); setQuickAdd(true); }
-        if (e.key === '/') { e.preventDefault(); go('#/search'); }
+        // Q (or N) quick add · F (or /) search
+        const k = e.key.toLowerCase();
+        if (k === 'q' || k === 'n') { e.preventDefault(); setQuickAdd(true); }
+        if (k === 'f' || k === '/') { e.preventDefault(); go('#/search'); }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -197,7 +200,7 @@ export function App() {
         <SyncBadge />
         <button className="icon hide-narrow" onClick={undo} disabled={!canUndo()} title="Undo (Ctrl+Z)">↶</button>
         <button className="icon hide-narrow" onClick={redo} disabled={!canRedo()} title="Redo (Ctrl+Shift+Z)">↷</button>
-        {!needsSelf && <button className="primary" onClick={() => setQuickAdd(true)} title="Quick add (N)">+ Quick add</button>}
+        {!needsSelf && <button className="primary" onClick={() => setQuickAdd(true)} title="Quick add (Q)">+ Quick add</button>}
       </header>
 
       <main>

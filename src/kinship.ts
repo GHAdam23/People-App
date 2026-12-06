@@ -229,3 +229,24 @@ export function typesFor(db: Database, words: string[]): RelationshipType[] {
   }
   return add;
 }
+
+/** Family ties you're born into: they start when the younger of the two was born. */
+const FROM_BIRTH: Kin[] = ['parent', 'child', 'sibling', 'grandparent', 'grandchild', 'greatgrandparent', 'greatgrandchild', 'auntuncle', 'niecenephew', 'cousin'];
+const fullBirthday = (p?: Person) => (p?.birthday && !p.birthday.startsWith('--') ? p.birthday : '');
+
+/**
+ * When a family link began, if it began at a birth: "Kim is Adam's Cousin" → the later of
+ * the two birthdays (the younger person's birth). Null when that isn't known or doesn't apply
+ * (spouses, in-laws, step-family, friends).
+ */
+export function birthStart(db: Database, aId: string, bId: string, type: string): { date: string; person: Person } | null {
+  const k = kinOf(db, type) ?? parseKin(type)?.kin ?? null;
+  if (!k || !FROM_BIRTH.includes(k)) return null;
+  const a = db.people.find((p) => p.id === aId), b = db.people.find((p) => p.id === bId);
+  const ab = fullBirthday(a), bb = fullBirthday(b);
+  const gen = GENERATION[k];
+  if (gen > 0) return bb ? { date: bb, person: b! } : null; // b is younger
+  if (gen < 0) return ab ? { date: ab, person: a! } : null; // a is younger
+  if (!ab || !bb) return null; // same generation: need both to know who is younger
+  return ab > bb ? { date: ab, person: a! } : { date: bb, person: b! };
+}

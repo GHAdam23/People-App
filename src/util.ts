@@ -144,6 +144,25 @@ export function ageOn(birthday: ISODate, on: ISODate = todayISO()): number | nul
   return age;
 }
 
+/** The "Passed away" life event on someone's timeline, if any. */
+export function passedAway(db: { timeline: TimelineItem[] }, personId: string): TimelineItem | undefined {
+  return db.timeline.find((t) => t.personId === personId && t.laneId === 'lane-events' && t.eventType === 'Passed away' && t.start);
+}
+
+/** Age today, or the age they reached when they passed away (frozen, not counting on). */
+export function lifeAge(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): { age: number | null; died?: TimelineItem } {
+  const died = passedAway(db, p.id);
+  if (!died) return { age: ageOn(p.birthday) };
+  return { age: ageOn(p.birthday, died.start), died };
+}
+
+/** "age 49", or "died at 85" / "died 2019". */
+export function ageText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
+  const { age, died } = lifeAge(db, p);
+  if (died) return age !== null ? `died at ${died.approx || died.startPrecision ? '~' : ''}${age}` : `died ${died.start.slice(0, 4)}`;
+  return age !== null ? `age ${age}` : '';
+}
+
 /** Days until the next occurrence of a birthday / anniversary (month-day). */
 export function daysUntilAnniversary(date: ISODate, from: ISODate = todayISO()): number | null {
   if (!date) return null;

@@ -6,6 +6,7 @@ import { useDB } from '../store';
 import type { Person } from '../types';
 import { displayName, sortKey } from '../util';
 import { Avatar } from './ui';
+import { yourFamily } from './FamilyView';
 
 type Sort = 'last' | 'first' | 'added' | 'edited';
 
@@ -35,6 +36,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   onEdit: (id: string) => void;
 }) {
   const db = useDB();
+  const family = yourFamily(db);
   const [filter, setFilter] = useState('');
   const [sort, setSortState] = useState<Sort>(loadSort);
   const [desc, setDescState] = useState(loadDesc);
@@ -96,9 +98,9 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
         <Avatar person={p} size={32} />
         <span className="pl-name">
           {p.id === db.selfId ? <span>{displayName(p)} <span className="badge you">You</span></span> : listName(p, sort)}
-          {(p.placeMet || p.kind === 'pet') && (
-            <span className="muted small">{p.kind === 'pet' ? `🐾 ${p.species || 'Pet'}` : p.placeMet}</span>
-          )}
+          {p.kind === 'pet' ? <span className="muted small">🐾 {p.species || 'Pet'}</span>
+            : family.has(p.id) ? <span className="muted small pl-family">Family{family.get(p.id) ? ` · your ${family.get(p.id)}` : ''}</span>
+            : p.placeMet && <span className="muted small">{p.placeMet}</span>}
         </span>
         {!p.met && p.id !== db.selfId && <span className="unmet-mark" title="Not met yet">○</span>}
         {p.listIds.includes(FLAGGED_LIST_ID) && <span className="flag-mark" title="Flagged">⚑</span>}

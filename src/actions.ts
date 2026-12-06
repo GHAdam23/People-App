@@ -1,5 +1,5 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
-import { typesFor, type SuggestedLink } from './kinship';
+import { birthStart, typesFor, type SuggestedLink } from './kinship';
 import { update } from './store';
 import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem } from './types';
 import { nowStamp, uid } from './util';
@@ -132,8 +132,11 @@ export function acceptSuggestions(list: SuggestedLink[]) {
     const rels = [...db.relationships];
     for (const s of list) {
       const pairId = uid();
-      rels.push({ id: uid(), fromId: s.aId, toId: s.bId, type: s.aToB, pairId, createdAt: nowStamp() });
-      rels.push({ id: uid(), fromId: s.bId, toId: s.aId, type: s.bToA, pairId, createdAt: nowStamp() });
+      // Born-into ties (cousin, aunt…) start at the younger one's birth.
+      const born = birthStart(db, s.aId, s.bId, s.aToB);
+      const dates = born ? { start: born.date, end: 'present' as const } : {};
+      rels.push({ id: uid(), fromId: s.aId, toId: s.bId, type: s.aToB, pairId, createdAt: nowStamp(), ...dates });
+      rels.push({ id: uid(), fromId: s.bId, toId: s.aId, type: s.bToA, pairId, createdAt: nowStamp(), ...dates });
     }
     return {
       ...db,

@@ -37,18 +37,19 @@ Why not a hosted cloud database? It would put the data on a server the developer
 
 Can be saved with only a first name. Fields:
 - Title (Mr., Mrs., Dr., Professor… with suggestions), first / middle / last name, suffix (Jr., III…), nickname, maiden / former name
-- **Met / not met** checkbox (an entry created from someone else's page starts as "not met"; Quick add has the choice)
+- **Met / Not met yet**: a two-button switch (✓ Met | Not met yet) in the header and in edit mode, so it's clear it can be changed (an entry created from someone else's page starts as "not met"; Quick add has the choice)
 - Photo (downscaled to a 480 px JPEG)
 - Phones, emails, addresses (labelled, many of each; tel:/mailto: links)
 - Birthday (with a "year unknown" option); the age is shown next to the birth date. A "birthday in N days" badge appears near the name
-- Place met
+- Place met (not asked for family members: the edit field is hidden unless already filled, the header says "👪 Family", and the sidebar shows "Family · your Aunt" under their name instead of a place)
 - Favorites (label + value: food, color …)
 - Custom fields (label + value)
 - File attachments (stored inline as data URLs; warning above 15 MB)
 - Notes
 - Flag (⚑, a quick "follow up" marker)
 - `createdAt` and `updatedAt` are tracked automatically and shown at the bottom. `updatedAt` also changes when the person's timeline or links change.
-- Quick actions: Flag, "Contacted today" (moves or creates the *Last contacted* event). **Delete** is only offered in edit mode ("Delete this contact…", with confirmation) and in the sidebar's right-click menu. Family view is reached from the Linked people section.
+- Quick actions: Flag, "Contacted today" (moves or creates the *Last contacted* event; "Last contacted …" shows only once there is one; no button for someone who has passed away).
+- **Passed away**: someone with a *Passed away* life event shows "died at 85" instead of a running age (header, birthday field, family tree), a "🕯️ Passed away …" line in the header, no birthday countdown, and no Home birthday reminder. Their age ruler stops at that date, Relationships-lane bars end then, and calendar birthdays after it read "would have turned 90". The timeline editor doesn't prompt for a description of a passing. **Delete** is only offered in edit mode ("Delete this contact…", with confirmation) and in the sidebar's right-click menu. Family view is reached from the Linked people section.
 
 ## 4. Relationships
 
@@ -56,6 +57,7 @@ Can be saved with only a first name. Fields:
 - Typing a name that isn't found offers to create it on the spot. A first name alone also offers the current person's last name ("Mark" on Linda Duba's page → **Mark Duba**), plus an "It's a pet" option, and lists possible duplicates. A **Me** button links to your own entry.
 - New relationship words are remembered, with a "family relationship?" checkbox. It is ticked only for kinship words (parent, sibling, grandparent, aunt/uncle, cousin, in-laws, step-family, godparents, spouse/partner, pet), so Friend, Coworker, Roommate etc. never land in a family. A new kin word also gets its generation and reverse word automatically ("Grandson" → two generations down, reverse "Grandparent"). Defaults include Husband ↔ Wife, Fiancé(e), Grandmother/Grandfather, Grandson/Granddaughter, Aunt, Uncle, Niece, Nephew, in-laws, step-parents and **Pet ↔ Owner** (`src/kinship.ts` reads the words).
 - **Suggested family links**: links that follow from existing ones are worked out and offered (Linked people section and the Families view): the child of my aunt is my cousin, a parent's sibling is an aunt/uncle, a parent's parent a grandparent, a parent's child a sibling, a sibling's child a niece/nephew, a spouse's parent a parent-in-law, and so on. Gendered words are used when the data says (how others refer to the person, or their title). **Add**, **Add all** (one undo step) or **Not right** (never suggested again; `Database.dismissedSuggestions`, merged as a union). Adding one can lead to the next (aunt → cousin).
+- **Family you're born into starts at birth**: when linking a parent, child, sibling, grandparent, grandchild, aunt/uncle, niece/nephew or cousin, "since" fills in with the younger person's birthday (when known), with a note saying so. Type another date (an adoption) or clear it to override. Suggested links that are added get the same date. Undated links of these kinds are drawn from that birth on the timeline. Spouses, in-laws and step-family don't get one.
 - **Dates on a link** ("since" / "through", same typed-date rules as tags, shared by both directions): click the relationship word on a linked person to set them, open the other person, or remove the link. The add-link form has optional dates too.
 - Relationship types can be edited in Settings: name, what the other side is called, whether it's a family link, and the generation offset (−2…+2) used to lay out families.
 
@@ -70,12 +72,12 @@ Can be saved with only a first name. Fields:
 
 ## 6. Timeline (per person)
 
-- Multi-lane, horizontal, day resolution. Each entry has a start date, then either a single day, "through present", or an end date. Each entry also has a tag, location, event type or free text, depending on its lane, plus a note.
+- Multi-lane, horizontal, day resolution. Each entry has a start date, then either a single day, "through present", or an end date. Each entry also has a tag, location, event type or free text, depending on its lane, an optional **Description** and a note. Life-event dots are a neutral blue.
 - **Life events are always single days** (no end option; older ranged events were converted).
 - **Approximate dates**: any date can be exact, month-only or year-only, and an entry can be marked approximate (shown with "~", dashed and faded).
 - Zoom: Decades / Years / Months / Weeks / Days presets, +/−, **Fit** (the default when a person opens), and Ctrl + scroll around the cursor. **You can't zoom out past Fit** (the whole timeline filling the width); presets that would go further are disabled. Only visible ticks are rendered.
 - **Relationships lane** (built in, drawn from links rather than stored entries): one bar per linked person or pet — "Mary Smith · Spouse · 2007–now", "🐾 Biscuit · Pet · 2019–now". A link shows when it has a "since" date; without one, children and pets start at their birthday and spouses at a Wedding date both share. A bar ends at the link's "through" date or when the other person / pet passed away. Pets are orange, family purple, others grey. Click a bar to change its dates; click empty space in the lane to link someone starting that year. An empty lane is tall enough for its hint text.
-- **Two-row header**: the top row always shows the larger unit (decade / year / "Month Year"), and the label of the span at the left edge stays pinned in view, so the year and month are always visible when zoomed in. **Click a decade, year or month** (either row) to snap-zoom so that period fills the view.
+- **Two-row header**: the top row always shows the larger unit (decade / year / "Month Year"), and the label of the span at the left edge stays pinned in view, so the year and month are always visible when zoomed in. **Click anywhere on a decade, year or month band** (either row, not just its label) to snap-zoom so that period fills the view.
 - **Age row** (when the birthday is known): a ruler along the bar with a tick at each birthday and the age written at the tick, every 1, 2, 5, 10, 20 or 25 years — whatever leaves room for the number (never clipped); zoomed out further, only the stripes show. When zoomed in past a year, "age N" stays pinned at the left edge.
 - **The timeline starts at the birthday** (marked with a cake with candles) — you can't scroll earlier. Exception: an entry dated before the birthday is still shown, so a typo can be found and fixed.
 - **Tags lane**: one row per dated tag, labelled with the tag; each bar repeats the tag name and its dates ("Neighbor · 2005–2011"; years only when zoomed out). Clicking an empty spot in a tag row adds another period of that tag.
@@ -106,7 +108,7 @@ While adding (Quick add, and creating someone from Linked people), the app check
 
 - Home: upcoming birthdays (21 days), flagged people, recently edited.
 - Upcoming wedding/engagement anniversaries (30 days) are shown as a badge on the person's page.
-- Shortcuts: **N** quick add, **/** search, Ctrl+Z / Ctrl+Shift+Z undo / redo.
+- Shortcuts: **Q** (or N) quick add, **F** (or /) search, Ctrl+Z / Ctrl+Shift+Z undo / redo.
 - Shortcut **E** toggles edit mode on a contact.
 - Quick add: person or pet, first name (required), last name optional. Possible duplicates are shown as you type. **Add & open** creates the entry and opens it in edit mode.
 
@@ -179,6 +181,18 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - [x] Timeline: click a decade / year / month to snap-zoom to it; Relationships / Tags lane hints no longer cut off; age ruler numbers spaced to fit (hidden when too crowded)
 - [x] Tags: a new tag is scrolled to, highlighted and focused; duplicates blocked with a "Show" button; dates typed in "Add a tag…" explained; date help only while typing a date; approximate months (`~06/2007`, `6/2007?`)
 - [x] Families: generations from the relationship word (custom "Grandson" etc. fixed by migration v3); only kinship words are family (old "family?" ticks on non-kin words cleared); tree rows ordered under parents, no wrapping; sibling brackets; suggested family links (aunt's child → cousin, etc.)
+
+### Phase 2 — revision 2 (Dec 2026)
+- [x] Born-into family links get "since" = the younger person's birth (overridable, e.g. adoption)
+- [x] Met / Not met yet switch
+- [x] Shortcuts Q (quick add) and F (search)
+- [x] Passed away: age frozen ("died at 85"), age ruler and link bars stop, "would have turned" on the calendar; no description prompt; "Detail" → "Description"
+- [x] Family members: no place met; "Family · your Aunt" in the sidebar
+- [x] Life-event dots blue instead of red
+- [x] Email / phone labels ("Personal") no longer cut off
+- [x] "No contact logged" hidden
+- [x] Whole timeline header bands clickable for snap-zoom
+- [x] Clearer date help under tag dates ("year or date" placeholder)
 
 ### Ideas for next phases
 - [ ] Import from phone contacts (vCard `.vcf`) and export vCard

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDB } from '../store';
 import type { Database, Person } from '../types';
 import { kinOf } from '../kinship';
-import { ageOn, displayName } from '../util';
+import { ageText, displayName } from '../util';
 import { linksFor, SuggestedLinks } from './Relationships';
 import { Avatar } from './ui';
 
@@ -58,6 +58,23 @@ export function buildFamily(db: Database, focusId: string): FamilyGraph {
     }
   }
   return { members, edges };
+}
+
+/** Everyone in your own family (people only), and what each is to you when linked directly. */
+const selfFamilyCache = new WeakMap<Database, Map<string, string>>();
+export function yourFamily(db: Database): Map<string, string> {
+  let m = selfFamilyCache.get(db);
+  if (m) return m;
+  m = new Map();
+  if (db.selfId) {
+    const direct = new Map(linksFor(db, db.selfId).map((l) => [l.other.id, l.label]));
+    for (const id of buildFamily(db, db.selfId).members.keys()) {
+      if (id === db.selfId || petIds(db).has(id)) continue;
+      m.set(id, direct.get(id) || '');
+    }
+  }
+  selfFamilyCache.set(db, m);
+  return m;
 }
 
 /** All family groups (connected through family links), largest first. */
@@ -272,7 +289,6 @@ function FamilyTree({ focusId }: { focusId: string }) {
             {ids.map((id) => {
               const p = db.people.find((x) => x.id === id);
               if (!p) return null;
-              const age = ageOn(p.birthday);
               return (
                 <button key={id} data-pid={id} className={`family-card ${id === focusId ? 'focus' : ''} ${p.kind === 'pet' ? 'pet' : ''}`} onClick={() => (location.hash = `#/families/${id}`)}
                   onDoubleClick={() => (location.hash = `#/person/${id}`)} title="Click to centre · double-click to open">
@@ -283,7 +299,7 @@ function FamilyTree({ focusId }: { focusId: string }) {
                       {[
                         id === focusId ? 'Selected' : p.kind === 'pet' ? `${p.species || 'Pet'}${ownersOf(id).length ? ` of ${ownersOf(id).join(' & ')}` : ''}`
                           : linkLabels.get(id) && `${focusName}’s ${linkLabels.get(id)}`,
-                        age !== null && `age ${age}`]
+                        ageText(db, p)]
                         .filter(Boolean).join(' · ') || '\u00a0'}
                     </span>
                   </span>

@@ -52,7 +52,7 @@ export function itemLabel(db: Database, it: TimelineItem): string {
 export function itemColor(db: Database, it: TimelineItem, lane?: Lane): string {
   if (it.tagId) return db.tags.find((t) => t.id === it.tagId)?.color || '#888';
   if (lane?.kind === 'locations') return '#3a9d5d';
-  if (lane?.kind === 'events') return '#c2414b';
+  if (lane?.kind === 'events') return '#3b74b8'; // neutral blue (red read as alarming next to “Passed away”)
   return '#6b7a8f';
 }
 
@@ -404,13 +404,16 @@ export function Timeline({ person }: { person: Person }) {
     if (birthdayDay === null) return [];
     const [by, bm, bd] = person.birthday.split('-').map(Number);
     const out: { age: number; start: number; end: number }[] = [];
+    // Ages stop when someone passed away (they don't keep getting older).
+    const died = db.timeline.find((t) => t.personId === person.id && t.eventType === 'Passed away' && t.start);
+    const last = died ? dayNum(died.start) : maxDay;
     for (let a = 0; ; a++) {
       const start = utcDay(by + a, bm - 1, bd);
-      if (start > maxDay) break;
-      out.push({ age: a, start, end: utcDay(by + a + 1, bm - 1, bd) - 1 });
+      if (start > last) break;
+      out.push({ age: a, start, end: Math.min(last, utcDay(by + a + 1, bm - 1, bd) - 1) });
     }
     return out;
-  }, [birthdayDay, person.birthday, maxDay]);
+  }, [birthdayDay, person.birthday, person.id, maxDay, db.timeline]);
   // Write an age only every so many years, so the numbers never crowd or get cut off;
   // too far out for even every 25th, the ruler shows only its stripes.
   const ageStep = (() => {
@@ -516,18 +519,26 @@ export function Timeline({ person }: { person: Person }) {
                     const lx = Math.max(left, Math.min(viewport.left, right - w)) + 4;
                     return (
                       <div key={sp.start}>
+                        {/* The whole band is clickable, not just its label. */}
+                        <button className="tl-hit" style={{ left, width: right - left, top: 0, height: TOP_H }}
+                          onClick={() => zoomToSpan(sp.start, sp.end)} title={`Zoom to ${sp.label}`} aria-label={`Zoom to ${sp.label}`} />
                         <div className="tl-coarse-line" style={{ left }} />
-                        <button className="tl-coarse-label" style={{ left: lx }} onClick={() => zoomToSpan(sp.start, sp.end)}
-                          title={`Zoom to ${sp.label}`}>{sp.label}</button>
+                        <span className="tl-coarse-label" style={{ left: lx }}>{sp.label}</span>
                       </div>
                     );
                   })}
                 </div>
+                {ticks.map((t) => {
+                  const month = new Date(t.day * 86400000).getUTCMonth();
+                  const name = t.span && t.span[1] - t.span[0] < 40 ? `${MONTHS_LONG[month]} ${fromDayNum(t.day).slice(0, 4)}` : fromDayNum(t.day).slice(0, 4);
+                  return t.span ? (
+                    <button key={`h${t.day}`} className="tl-hit" style={{ left: x(t.span[0]), width: x(t.span[1] + 1) - x(t.span[0]), top: TOP_H, height: FINE_H }}
+                      onClick={() => zoomToSpan(t.span![0], t.span![1])} title={`Zoom to ${name}`} aria-label={`Zoom to ${name}`} />
+                  ) : null;
+                })}
                 {ticks.map((t) => (
                   <div key={t.day} className={`tl-tick ${t.major ? 'major' : ''}`} style={{ left: x(t.day) }}>
-                    {t.label && (t.span
-                      ? <button onClick={() => zoomToSpan(t.span![0], t.span![1])} title={`Zoom to ${t.label.length === 3 ? `${MONTHS_LONG[MONTHS.indexOf(t.label)]} ${fromDayNum(t.day).slice(0, 4)}` : t.label}`}>{t.label}</button>
-                      : <span>{t.label}</span>)}
+                    {t.label && <span>{t.label}</span>}
                   </div>
                 ))}
                 {birthdayDay !== null && (

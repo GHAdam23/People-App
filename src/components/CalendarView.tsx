@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useDB } from '../store';
 import { kinLinks } from '../kinship';
 import type { Database, Person } from '../types';
-import { dayNum, displayName, download, fromDayNum, todayISO } from '../util';
+import { dayNum, displayName, download, fromDayNum, passedAway, todayISO } from '../util';
 import { Avatar } from './ui';
 import { CakeIcon } from './Timeline';
 
@@ -24,6 +24,8 @@ export interface Occasion {
   /** year it first happened, when known (for "turns 49" / "19th anniversary") */
   year: number | null;
   label: string; // "Wedding", "Birthday"
+  /** birthdays: the year they passed away (later birthdays read "would have turned") */
+  diedYear?: number;
   people: Person[];
 }
 
@@ -47,6 +49,7 @@ export function occasions(db: Database): Occasion[] {
     out.push({
       kind: 'birthday', month: Number(parts[parts.length - 2]), day: Number(parts[parts.length - 1]),
       year: known ? Number(parts[0]) : null, label: 'Birthday', people: [p],
+      diedYear: Number(passedAway(db, p.id)?.start.slice(0, 4)) || undefined,
     });
   }
   // Group the same event on the same date (e.g. both spouses' "Wedding") into one occasion.
@@ -125,6 +128,7 @@ const repeats = (o: Occasion, show: Show) => show[o.kind] && o.kind !== 'other' 
 
 export function describe(o: Occasion, year: number): string {
   const n = o.year !== null ? year - o.year : null;
+  if (o.kind === 'birthday' && o.diedYear && year > o.diedYear) return n !== null ? `${names(o.people)} would have turned ${n}` : `${names(o.people)}’s birthday (remembered)`;
   if (o.kind === 'birthday') return n === 0 ? `${names(o.people)} is born` : n !== null && n > 0 ? `${names(o.people)} turns ${n}` : `${names(o.people)}’s birthday`;
   if (n === 0) return o.kind === 'memorial' ? `${names(o.people)} passed away` : `${names(o.people)} — ${o.label}`;
   if (o.kind === 'memorial') return `${names(o.people)} — ${n ? `${n} year${n === 1 ? '' : 's'} since passing` : 'remembered'}`;

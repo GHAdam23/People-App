@@ -102,11 +102,14 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
             <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
           </label>
         )}
-        <label className="field full">
-          <span>{lane.kind === 'custom' ? 'What' : 'Detail (optional)'}</span>
-          <input value={text} autoFocus={lane.kind === 'custom'} onChange={(e) => setText(e.target.value)}
-            placeholder={isEvent ? 'e.g. “at the lake cabin”' : ''} onKeyDown={(e) => e.key === 'Enter' && save()} />
-        </label>
+        {/* No prompt for details on a passing; a description can still be kept if one was written. */}
+        {!(isEvent && /^passed away$/i.test(name.trim()) && !text) && (
+          <label className="field full">
+            <span>{lane.kind === 'custom' ? 'What' : 'Description (optional)'}</span>
+            <input value={text} autoFocus={lane.kind === 'custom'} onChange={(e) => setText(e.target.value)}
+              placeholder="" onKeyDown={(e) => e.key === 'Enter' && save()} />
+          </label>
+        )}
         <div className="field full">
           <span>{mode === 'single' ? 'Date' : 'Start'}</span>
           <LooseDateInput value={start} precision={startPrecision} approx={approx} edge="start" ariaLabel="Start date"
