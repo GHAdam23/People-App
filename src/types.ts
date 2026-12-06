@@ -124,7 +124,7 @@ export interface TimelineItem {
 }
 
 export interface Database {
-  version: 2;
+  version: 3;
   /** the entry that represents the app's user */
   selfId: string;
   people: Person[];
@@ -136,6 +136,8 @@ export interface Database {
   eventTypes: string[];
   relationshipTypes: RelationshipType[];
   timeline: TimelineItem[];
+  /** suggested family links the user said no to ("idA|idB", sorted) */
+  dismissedSuggestions?: string[];
   /** id → deletion time; lets two devices merge without bringing deleted records back */
   deleted: Record<string, string>;
   savedAt: string;

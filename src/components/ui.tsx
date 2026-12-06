@@ -206,7 +206,7 @@ export function LooseDateInput(props: {
   return (
     <span className={`loose-date ${bad ? 'bad' : ''}`}>
       <input value={text} placeholder={props.placeholder ?? 'mm/dd/yyyy'} autoFocus={props.autoFocus} aria-label={props.ariaLabel}
-        aria-invalid={bad} title={bad ? 'Try 2007, 06/2007 or 06/15/2007' : 'A year is enough: 2007, 06/2007 or 06/15/2007 (~2007 = about)'}
+        aria-invalid={bad} title={bad ? 'Try 2007, 06/2007 or 06/15/2007' : 'A year is enough: 2007, 06/2007 or 06/15/2007 (~2007 or ~06/2007 = about)'}
         onChange={(e) => { setText(e.target.value); setBad(false); }}
         onBlur={() => commit()}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} />

@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useDB } from '../store';
+import { kinLinks } from '../kinship';
 import type { Database, Person } from '../types';
 import { dayNum, displayName, download, fromDayNum, todayISO } from '../util';
 import { Avatar } from './ui';
 import { CakeIcon } from './Timeline';
 
-/** Life events that come back every year as anniversaries. */
-const ANNIVERSARY_EVENTS = ['Wedding', 'Engagement'];
+/** Life events that come back every year as anniversaries (Marriage = Wedding). */
+const ANNIVERSARY_EVENTS = ['Wedding', 'Marriage', 'Engagement'];
 const MEMORIAL_EVENTS = ['Passed away'];
+const SPOUSE_KINS = ['spouse', 'partner', 'exspouse'];
+/** The event a date is remembered by: a "Marriage" is a wedding day. */
+const canonicalEvent = (e: string) => (e === 'Marriage' ? 'Wedding' : e);
 
 type Kind = 'birthday' | 'anniversary' | 'memorial' | 'other';
+/** Filters: the four yearly kinds, plus life events on the day they happened. */
+type Show = Record<Kind | 'events', boolean>;
 
 export interface Occasion {
   kind: Kind;
@@ -30,8 +36,8 @@ function ordinal(n: number) {
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
 }
 
-/** Every recurring date in the database: birthdays and yearly life-event anniversaries. */
-export function occasions(db: Database, includeOtherEvents: boolean): Occasion[] {
+/** Every dated occasion: birthdays, and life events (yearly as anniversaries / memorials). */
+export function occasions(db: Database): Occasion[] {
   const out: Occasion[] = [];
   const byId = new Map(db.people.map((p) => [p.id, p]));
   for (const p of db.people) {
@@ -45,18 +51,41 @@ export function occasions(db: Database, includeOtherEvents: boolean): Occasion[]
   }
   // Group the same event on the same date (e.g. both spouses' "Wedding") into one occasion.
   const groups = new Map<string, Occasion>();
+  const add = (eventType: string, start: string, person: Person) => {
+    const label = canonicalEvent(eventType);
+    const kind: Kind = ANNIVERSARY_EVENTS.includes(label) ? 'anniversary' : MEMORIAL_EVENTS.includes(label) ? 'memorial' : 'other';
+    const key = `${label}|${start}`;
+    const [y, m, d] = start.split('-').map(Number);
+    const g = groups.get(key);
+    if (g) { if (!g.people.includes(person)) g.people.push(person); return g; }
+    const o: Occasion = { kind, month: m, day: d, year: y, label, people: [person] };
+    groups.set(key, o);
+    return o;
+  };
   for (const t of db.timeline) {
     if (t.laneId !== 'lane-events' || !t.eventType || !t.start || (t.startPrecision && t.startPrecision !== 'day')) continue;
     if (t.eventType === 'Last contacted') continue;
-    const kind: Kind = ANNIVERSARY_EVENTS.includes(t.eventType) ? 'anniversary' : MEMORIAL_EVENTS.includes(t.eventType) ? 'memorial' : 'other';
-    if (kind === 'other' && !includeOtherEvents) continue;
     const person = byId.get(t.personId);
     if (!person) continue;
-    const key = `${t.eventType}|${t.start}`;
-    const [y, m, d] = t.start.split('-').map(Number);
-    const g = groups.get(key);
-    if (g) { if (!g.people.includes(person)) g.people.push(person); }
-    else groups.set(key, { kind, month: m, day: d, year: y, label: t.eventType, people: [person] });
+    const o = add(t.eventType, t.start, person);
+    // A wedding on one spouse's timeline is the couple's: add the spouse it links to.
+    if (o.label === 'Wedding' || o.label === 'Engagement') {
+      for (const l of kinLinks(db, person.id)) {
+        const other = byId.get(l.otherId);
+        if (other && other.kind === 'person' && SPOUSE_KINS.includes(l.kin) && !o.people.includes(other) && o.people.length < 2) o.people.push(other);
+      }
+    }
+  }
+  // A Husband / Wife / Spouse link with an exact "since" day is a wedding date too.
+  for (const r of db.relationships) {
+    if (!r.start || (r.startPrecision && r.startPrecision !== 'day') || r.fromId > r.toId) continue;
+    const kin = kinLinks(db, r.fromId).find((l) => l.otherId === r.toId)?.kin;
+    if (kin !== 'spouse') continue;
+    const a = byId.get(r.fromId), b = byId.get(r.toId);
+    if (!a || !b) continue;
+    const g = groups.get(`Wedding|${r.start}`);
+    if (g) { for (const p of [a, b]) if (!g.people.includes(p)) g.people.push(p); }
+    else add('Wedding', r.start, a).people.push(b);
   }
   return [...out, ...groups.values()];
 }
@@ -79,25 +108,37 @@ const names = (ps: Person[]) => {
   return `${displayName(ps[0])} & ${ps.length - 1} others`;
 };
 
-/** Does the occasion recur in this year? Anniversaries start one year after the event; birthdays at birth. */
-export function occursIn(o: Occasion, year: number): boolean {
-  if (o.year === null) return true;
-  return o.kind === 'birthday' ? year >= o.year : year > o.year;
+/**
+ * Is the occasion on the calendar in this year? Life events show on the day they happened
+ * ("Wedding"); anniversaries and memorials from one year later; birthdays from birth.
+ */
+export function occursIn(o: Occasion, year: number, show?: Show): boolean {
+  const n = o.year === null ? null : year - o.year;
+  if (n !== null && n < 0) return false;
+  if (o.kind === 'birthday') return !show || show.birthday;
+  if (n === 0) return !show || show.events;
+  return !show || show[o.kind];
 }
+
+/** Anniversaries and memorials repeat every year (exported to .ics). */
+const repeats = (o: Occasion, show: Show) => show[o.kind] && o.kind !== 'other' || (o.kind === 'other' && show.other);
 
 export function describe(o: Occasion, year: number): string {
   const n = o.year !== null ? year - o.year : null;
-  if (o.kind === 'birthday') return n !== null && n > 0 ? `${names(o.people)} turns ${n}` : `${names(o.people)}’s birthday`;
+  if (o.kind === 'birthday') return n === 0 ? `${names(o.people)} is born` : n !== null && n > 0 ? `${names(o.people)} turns ${n}` : `${names(o.people)}’s birthday`;
+  if (n === 0) return o.kind === 'memorial' ? `${names(o.people)} passed away` : `${names(o.people)} — ${o.label}`;
   if (o.kind === 'memorial') return `${names(o.people)} — ${n ? `${n} year${n === 1 ? '' : 's'} since passing` : 'remembered'}`;
   return `${names(o.people)} — ${n && n > 0 ? `${ordinal(n)} ` : ''}${o.label.toLowerCase()} anniversary`;
 }
 
 const ICON: Record<Kind, string> = { birthday: '', anniversary: '💍', memorial: '🕯️', other: '⭐' };
+const EVENT_ICON: Record<string, string> = { Wedding: '💒', Engagement: '💍', 'Passed away': '🕯️', 'Child’s birth': '👶', Graduation: '🎓', Moved: '🏠', 'New job': '💼', Retirement: '🌴', 'First met': '👋', Adoption: '🏡', Divorce: '📄' };
 
 function OccasionChip({ o, year }: { o: Occasion; year: number }) {
+  const happened = o.kind !== 'birthday' && o.year === year;
   return (
-    <a className={`occasion ${o.kind}`} href={`#/person/${o.people[0].id}`} title={describe(o, year)}>
-      {o.kind === 'birthday' ? <CakeIcon size={13} /> : <span aria-hidden="true">{ICON[o.kind]}</span>}
+    <a className={`occasion ${happened ? 'event' : o.kind}`} href={`#/person/${o.people[0].id}`} title={describe(o, year)}>
+      {o.kind === 'birthday' ? <CakeIcon size={13} /> : <span aria-hidden="true">{happened ? EVENT_ICON[o.label] || '⭐' : ICON[o.kind]}</span>}
       <span className="occ-text">{describe(o, year)}</span>
     </a>
   );
@@ -127,9 +168,9 @@ export function CalendarView() {
   const today = todayISO();
   const [ty, tm] = today.split('-').map(Number);
   const [ym, setYm] = useState({ y: ty, m: tm });
-  const [show, setShow] = useState({ birthday: true, anniversary: true, memorial: true, other: false });
-  const all = useMemo(() => occasions(db, show.other), [db, show.other]);
-  const list = all.filter((o) => show[o.kind]);
+  const [show, setShow] = useState<Show>({ birthday: true, anniversary: true, memorial: true, events: true, other: false });
+  const list = useMemo(() => occasions(db), [db]);
+  const yearly = list.filter((o) => repeats(o, show) || (o.kind === 'birthday' && show.birthday));
 
   // Month grid
   const first = dayNum(`${ym.y}-${String(ym.m).padStart(2, '0')}-01`);
@@ -137,7 +178,7 @@ export function CalendarView() {
   const daysInMonth = new Date(Date.UTC(ym.y, ym.m, 0)).getUTCDate();
   const cells: (number | null)[] = [...Array(startWeekday).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
   while (cells.length % 7) cells.push(null);
-  const onDay = (d: number) => list.filter((o) => occursIn(o, ym.y) && inYear(o, ym.y) === `${ym.y}-${String(ym.m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+  const onDay = (d: number) => list.filter((o) => occursIn(o, ym.y, show) && inYear(o, ym.y) === `${ym.y}-${String(ym.m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
 
   // Coming up: next 60 days
   const t0 = dayNum(today);
@@ -147,7 +188,7 @@ export function CalendarView() {
       if (dayNum(date) < t0) date = inYear(o, ty + 1);
       return { o, date, days: dayNum(date) - t0 };
     })
-    .filter((x) => x.days <= 60 && occursIn(x.o, Number(x.date.slice(0, 4))))
+    .filter((x) => x.days <= 60 && occursIn(x.o, Number(x.date.slice(0, 4)), show))
     .sort((a, b) => a.days - b.days);
 
   const [mode, setMode] = useState<'month' | 'year'>('month');
@@ -172,11 +213,12 @@ export function CalendarView() {
     const ys = list.map((o) => o.year).filter((y): y is number => y !== null);
     const lo = Math.min(ty - 5, ym.y, ...ys);
     const hi = Math.max(ty + 10, ym.y);
-    return Array.from({ length: hi - lo + 1 }, (_, i) => hi - i);
+    // Oldest at the top, future years further down.
+    return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
   })();
 
   const monthOccasions = (m: number) => list
-    .filter((o) => o.month === m && occursIn(o, ym.y))
+    .filter((o) => o.month === m && occursIn(o, ym.y, show))
     .map((o) => ({ o, day: Number(inYear(o, ym.y).slice(8)) }))
     .sort((a, b) => a.day - b.day);
 
@@ -205,10 +247,10 @@ export function CalendarView() {
           </div>
           <span className="spacer" />
           <div className="row wrap small">
-            {(['birthday', 'anniversary', 'memorial', 'other'] as Kind[]).map((k) => (
-              <label key={k} className="check">
+            {(['birthday', 'anniversary', 'memorial', 'events', 'other'] as (keyof Show)[]).map((k) => (
+              <label key={k} className="check" title={{ birthday: '', anniversary: 'Wedding and engagement anniversaries', memorial: 'Years since someone passed away', events: 'Life events on the day they happened (Wedding, Graduation…)', other: 'Yearly reminders of other life events (moves, graduations…)' }[k]}>
                 <input type="checkbox" checked={show[k]} onChange={(e) => setShow({ ...show, [k]: e.target.checked })} />
-                {{ birthday: 'Birthdays', anniversary: 'Anniversaries', memorial: 'Memorials', other: 'Other life events' }[k]}
+                {{ birthday: 'Birthdays', anniversary: 'Anniversaries', memorial: 'Memorials', events: 'Life events', other: 'Other yearly events' }[k]}
               </label>
             ))}
           </div>
@@ -266,7 +308,7 @@ export function CalendarView() {
         </ul>
         <hr />
         <p className="muted small">Put these on your phone’s calendar as yearly events (one-time copy; re-export after changes).</p>
-        <button onClick={() => download('people-birthdays-anniversaries.ics', toIcs(list), 'text/calendar')} disabled={!list.length}>
+        <button onClick={() => download('people-birthdays-anniversaries.ics', toIcs(yearly), 'text/calendar')} disabled={!yearly.length}>
           Export to calendar (.ics)
         </button>
       </aside>

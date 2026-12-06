@@ -1,4 +1,5 @@
 import type { Database, Lane, Person, RelationshipType } from './types';
+import { kinGeneration, kinInverse, kinWord, parseKin } from './kinship';
 import { nowStamp, uid } from './util';
 
 export const DEFAULT_EVENT_TYPES = [
@@ -6,6 +7,7 @@ export const DEFAULT_EVENT_TYPES = [
   'Last contacted',
   'Engagement',
   'Wedding',
+  'Marriage',
   'Child’s birth',
   'Adoption',
   'Graduation',
@@ -37,12 +39,31 @@ export const DEFAULT_RELATIONSHIP_TYPES: RelationshipType[] = [
   { name: 'Grandmother', inverse: 'Grandchild', family: true, generation: -2 },
   { name: 'Grandfather', inverse: 'Grandchild', family: true, generation: -2 },
   { name: 'Grandchild', inverse: 'Grandparent', family: true, generation: 2 },
+  { name: 'Grandson', inverse: 'Grandparent', family: true, generation: 2 },
+  { name: 'Granddaughter', inverse: 'Grandparent', family: true, generation: 2 },
+  { name: 'Great-grandparent', inverse: 'Great-grandchild', family: true, generation: -3 },
+  { name: 'Great-grandchild', inverse: 'Great-grandparent', family: true, generation: 3 },
   { name: 'Aunt/Uncle', inverse: 'Niece/Nephew', family: true, generation: -1 },
+  { name: 'Aunt', inverse: 'Niece/Nephew', family: true, generation: -1 },
+  { name: 'Uncle', inverse: 'Niece/Nephew', family: true, generation: -1 },
   { name: 'Niece/Nephew', inverse: 'Aunt/Uncle', family: true, generation: 1 },
+  { name: 'Niece', inverse: 'Aunt/Uncle', family: true, generation: 1 },
+  { name: 'Nephew', inverse: 'Aunt/Uncle', family: true, generation: 1 },
   { name: 'Cousin', inverse: 'Cousin', family: true, generation: 0 },
   { name: 'In-law', inverse: 'In-law', family: true, generation: 0 },
+  { name: 'Parent-in-law', inverse: 'Child-in-law', family: true, generation: -1 },
+  { name: 'Mother-in-law', inverse: 'Child-in-law', family: true, generation: -1 },
+  { name: 'Father-in-law', inverse: 'Child-in-law', family: true, generation: -1 },
+  { name: 'Child-in-law', inverse: 'Parent-in-law', family: true, generation: 1 },
+  { name: 'Daughter-in-law', inverse: 'Parent-in-law', family: true, generation: 1 },
+  { name: 'Son-in-law', inverse: 'Parent-in-law', family: true, generation: 1 },
+  { name: 'Sibling-in-law', inverse: 'Sibling-in-law', family: true, generation: 0 },
+  { name: 'Sister-in-law', inverse: 'Sibling-in-law', family: true, generation: 0 },
+  { name: 'Brother-in-law', inverse: 'Sibling-in-law', family: true, generation: 0 },
   { name: 'Step-parent', inverse: 'Step-child', family: true, generation: -1 },
   { name: 'Step-child', inverse: 'Step-parent', family: true, generation: 1 },
+  { name: 'Stepmother', inverse: 'Step-child', family: true, generation: -1 },
+  { name: 'Stepfather', inverse: 'Step-child', family: true, generation: -1 },
   { name: 'Pet', inverse: 'Owner', family: true, generation: 0 },
   { name: 'Owner', inverse: 'Pet', family: true, generation: 0 },
   { name: 'Friend', inverse: 'Friend', family: false, generation: 0 },
@@ -54,6 +75,8 @@ export const DEFAULT_RELATIONSHIP_TYPES: RelationshipType[] = [
   { name: 'Teammate', inverse: 'Teammate', family: false, generation: 0 },
   { name: 'Mentor', inverse: 'Mentee', family: false, generation: 0 },
   { name: 'Mentee', inverse: 'Mentor', family: false, generation: 0 },
+  { name: 'Roommate', inverse: 'Roommate', family: false, generation: 0 },
+  { name: 'Best friend', inverse: 'Best friend', family: false, generation: 0 },
 ];
 
 export const DEFAULT_LANES: Lane[] = [
@@ -72,7 +95,7 @@ export const FLAGGED_LIST_ID = 'list-flagged';
 
 export function emptyDatabase(): Database {
   return {
-    version: 2,
+    version: 3,
     selfId: '',
     people: [],
     relationships: [],
@@ -174,6 +197,28 @@ export function normalize(db: Partial<Database>): Database {
     });
     for (const d of DEFAULT_RELATIONSHIP_TYPES) if (!names.has(d.name.toLowerCase())) out.relationshipTypes.push({ ...d });
   }
-  out.version = 2;
+  if ((db.version || 1) < 3) {
+    // v3: only kinship words are family links (a "family?" box used to start ticked, so
+    // words like Roommate or Best friend became family); kin words get their generation
+    // (a typed "Grandson" used to sit in your own generation); new default words; "Marriage".
+    const defaults = new Map(DEFAULT_RELATIONSHIP_TYPES.map((t) => [t.name.toLowerCase(), t]));
+    out.relationshipTypes = out.relationshipTypes.map((t) => {
+      const d = defaults.get(t.name.toLowerCase());
+      if (d && !d.family) return { ...t, family: false };
+      if (d) return t.family && !t.generation && d.generation ? { ...t, generation: d.generation } : t;
+      const k = parseKin(t.name);
+      if (!k) return t.family ? { ...t, family: false } : t;
+      return { ...t, family: true, generation: t.generation || kinGeneration(k.kin), inverse: t.inverse || kinWord(kinInverse(k.kin), undefined) };
+    });
+    const names = new Set(out.relationshipTypes.map((t) => t.name.toLowerCase()));
+    for (const d of DEFAULT_RELATIONSHIP_TYPES) if (!names.has(d.name.toLowerCase())) out.relationshipTypes.push({ ...d });
+    if (!out.eventTypes.some((e) => e.toLowerCase() === 'marriage')) {
+      const i = out.eventTypes.indexOf('Wedding');
+      out.eventTypes = [...out.eventTypes];
+      out.eventTypes.splice(i < 0 ? out.eventTypes.length : i + 1, 0, 'Marriage');
+    }
+  }
+  out.dismissedSuggestions = db.dismissedSuggestions || [];
+  out.version = 3;
   return out;
 }

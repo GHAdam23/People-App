@@ -1,3 +1,4 @@
+import { guessType } from '../kinship';
 import { useRef, useState } from 'react';
 import {
   addLane, addPlace, addTag, deleteLane, deletePlace, deleteTag, moveLane, renameLane,
@@ -143,7 +144,7 @@ function RelationshipTypesSection() {
                 <td><input type="checkbox" checked={t.family} onChange={(e) => set(i, { family: e.target.checked })} /></td>
                 <td>
                   <select value={t.generation} onChange={(e) => set(i, { generation: Number(e.target.value) })}>
-                    {[-2, -1, 0, 1, 2].map((g) => <option key={g} value={g}>{g > 0 ? `+${g}` : g}</option>)}
+                    {[-3, -2, -1, 0, 1, 2, 3].map((g) => <option key={g} value={g}>{g > 0 ? `+${g}` : g}</option>)}
                   </select>
                 </td>
                 <td><button className="icon" onClick={() => setRelationshipTypes(types.filter((_, j) => j !== i))}>×</button></td>
@@ -152,7 +153,7 @@ function RelationshipTypesSection() {
           </tbody>
         </table>
       </div>
-      <AddRow placeholder="New relationship type" onAdd={(name) => setRelationshipTypes([...types, { name, inverse: '', family: false, generation: 0 }])} />
+      <AddRow placeholder="New relationship type" onAdd={(name) => setRelationshipTypes([...types, { name, ...guessType(name) }])} />
     </Section>
   );
 }

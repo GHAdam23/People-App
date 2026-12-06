@@ -8,7 +8,7 @@ import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
   ageOn, daysUntilAnniversary, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
   dayNum, fromDayNum,
-  imageToThumb, nowStamp, todayISO, uid, type LooseDate,
+  imageToThumb, nowStamp, parseLooseDate, todayISO, uid, type LooseDate,
 } from '../util';
 import { linksFor, Relationships } from './Relationships';
 import { CakeIcon, Timeline } from './Timeline';
@@ -62,6 +62,7 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
 }) {
   const [draftStart, setDraftStart] = useState<LooseDate | null>(null);
   const [draftEnd, setDraftEnd] = useState<LooseDate | null>(null);
+  const [focused, setFocused] = useState(false);
   const start = item?.start || draftStart?.date || '';
 
   const save = (s: LooseDate | null, e: LooseDate | null | 'keep') => {
@@ -80,6 +81,8 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
   };
 
   return (
+    <div className="tag-period-wrap" onFocus={() => setFocused(true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setFocused(false); }}>
     <div className="tag-period-row">
       <span className="muted small">From</span>
       <LooseDateInput value={start} precision={item?.startPrecision || draftStart?.precision} approx={item?.approx}
@@ -99,7 +102,16 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
         <button className="icon" title="Cancel" onClick={onDone}>×</button>
       ) : <span className="icon-space" />}
     </div>
+    {focused && <p className="date-hint muted small">2007 · 06/2007 · 06/15/2007 · ~2007 or ~06/2007 = about · blank “through” = still true</p>}
+    </div>
   );
+}
+
+/** "2007", "6/15/2007", "2005-2011", "~2007 – now": text that is a date (range), not a tag name. */
+function isDateText(t: string): boolean {
+  if (parseLooseDate(t)) return true;
+  const parts = t.split(/\s*(?:–|—|-|\bto\b|\bthrough\b)\s*/i).filter(Boolean);
+  return parts.length === 2 && !!parseLooseDate(parts[0]) && (!!parseLooseDate(parts[1]) || /^(now|present)$/i.test(parts[1]));
 }
 
 function TagsSection({ person }: { person: Person }) {
@@ -107,6 +119,10 @@ function TagsSection({ person }: { person: Person }) {
   const listId = useId();
   const [text, setText] = useState('');
   const [adding, setAdding] = useState(''); // tagId getting an extra period
+  // The list is alphabetical, so a tag just added may land out of sight: scroll to it,
+  // light it up for a moment and put the cursor in its "From" date.
+  const [fresh, setFresh] = useState<{ id: string; dup: boolean } | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const items = db.timeline.filter((t) => t.personId === person.id && t.tagId);
   const tagIds = [...new Set(items.map((t) => t.tagId!))];
   const tags = tagIds
@@ -114,16 +130,36 @@ function TagsSection({ person }: { person: Person }) {
     .filter((x) => x.tag)
     .sort((a, b) => a.tag!.name.localeCompare(b.tag!.name));
 
-  const add = () => { addPersonTag(person.id, text); setText(''); };
+  const typed = text.trim();
+  const existing = typed ? tags.find((x) => x.tag!.name.toLowerCase() === typed.toLowerCase())?.tag : undefined;
+  const looksLikeDate = !!typed && !existing && isDateText(typed);
+
+  useEffect(() => {
+    if (!fresh) return;
+    const li = listRef.current?.querySelector<HTMLElement>(`[data-tag="${fresh.id}"]`);
+    if (!li) return;
+    li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const t = setTimeout(() => setFresh(null), 2600);
+    return () => clearTimeout(t);
+  }, [fresh]);
+
+  const add = () => {
+    if (!typed || looksLikeDate) return;
+    if (existing) { setFresh({ id: existing.id, dup: true }); setText(''); return; }
+    const id = addPersonTag(person.id, typed);
+    setText('');
+    if (id) setFresh({ id, dup: false });
+  };
 
   return (
     <div className="tags-section">
       {tags.length === 0 && <p className="muted">No tags yet. Tags with a date appear on the timeline.</p>}
-      <ul className="person-tags">
+      <ul className="person-tags" ref={listRef}>
         {tags.map(({ tag, periods }) => (
-          <li key={tag!.id}>
+          <li key={tag!.id} data-tag={tag!.id} className={fresh?.id === tag!.id ? 'fresh' : ''}>
             <div className="row">
               <span className="chip" style={{ background: tag!.color }}>{tag!.name}</span>
+              {fresh?.id === tag!.id && <span className="muted small fresh-note">{fresh.dup ? 'already on this contact' : 'added'}</span>}
               <span className="spacer" />
               <button className="icon" title={`Remove ${tag!.name} from ${person.firstName || 'this contact'}`}
                 onClick={() => confirm(`Remove the tag “${tag!.name}” (and its dates) from ${displayName(person)}?`) && removePersonTag(person.id, tag!.id)}>×</button>
@@ -132,7 +168,7 @@ function TagsSection({ person }: { person: Person }) {
             {[...(periods.length ? periods : [undefined]), ...(adding === tag!.id ? [null] : [])].map((p, i) =>
               p === null
                 ? <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} autoFocus onDone={() => setAdding('')} />
-                : <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} item={p} />)}
+                : <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} item={p} autoFocus={fresh?.id === tag!.id && !fresh.dup && !p} />)}
             {periods.length > 0 && adding !== tag!.id && (
               <button className="link small another-period" onClick={() => setAdding(tag!.id)}>+ another period</button>
             )}
@@ -140,11 +176,17 @@ function TagsSection({ person }: { person: Person }) {
         ))}
       </ul>
       <div className="row">
-        <input value={text} list={listId} placeholder="Add a tag…" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <input value={text} list={listId} placeholder="Add a tag…" aria-invalid={!!existing || looksLikeDate}
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <datalist id={listId}>{db.tags.filter((t) => !tagIds.includes(t.id)).map((t) => <option key={t.id} value={t.name} />)}</datalist>
-        <button onClick={add} disabled={!text.trim()}>Add</button>
+        <button onClick={add} disabled={!typed || looksLikeDate}>{existing ? 'Show' : 'Add'}</button>
       </div>
-      <p className="muted small">Dates: 2007, 06/2007 or 06/15/2007 · ~2007 = about · blank “through” = still true.</p>
+      {existing && (
+        <p className="small tag-warning">{person.firstName || 'This contact'} already has “{existing.name}”. To add another time span, use “+ another period” under it.</p>
+      )}
+      {looksLikeDate && (
+        <p className="small tag-warning">That looks like a date. Add the tag by name first (e.g. Roommate), then type the dates in its From / through boxes.</p>
+      )}
     </div>
   );
 }
@@ -209,7 +251,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   };
 
   const anniversaries = db.timeline
-    .filter((t) => t.personId === person.id && t.laneId === 'lane-events' && ['Wedding', 'Engagement'].includes(t.eventType || '') && t.start)
+    .filter((t) => t.personId === person.id && t.laneId === 'lane-events' && ['Wedding', 'Marriage', 'Engagement'].includes(t.eventType || '') && t.start)
     .map((t) => {
       const days = daysUntilAnniversary(t.start)!;
       // the year of the coming anniversary, minus the year it happened
@@ -338,7 +380,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               <span className="badge"><CakeIcon size={14} /> {bdayIn === 0 ? 'Birthday today!' : `Birthday in ${bdayIn} day${bdayIn === 1 ? '' : 's'}`}</span>
             )}
             {anniversaries.map((a) => (
-              <span key={a.t.id} className="badge">💍 {a.t.eventType} anniversary ({a.years}) {a.days === 0 ? 'today' : `in ${a.days} days`}</span>
+              <span key={a.t.id} className="badge">💍 {a.t.eventType === 'Marriage' ? 'Wedding' : a.t.eventType} anniversary ({a.years}) {a.days === 0 ? 'today' : `in ${a.days} days`}</span>
             ))}
             {!isSelf && <span className="muted small">{lastContacted ? `Last contacted ${fmtDate(lastContacted.start)}` : 'No contact logged'}</span>}
           </div>

@@ -241,8 +241,9 @@ const fullYear = (y: string) => {
 export function parseLooseDate(text: string, edge: 'start' | 'end' = 'start'): LooseDate | null {
   let s = text.trim().toLowerCase();
   let approx = false;
-  const a = s.match(/^(~|c\.|ca\.|about|approx\.?|around)\s*/);
+  const a = s.match(/^(~|c\.|ca\.|circa|about|approximately|approx\.?|around)\s*/);
   if (a) { approx = true; s = s.slice(a[0].length); }
+  if (s.endsWith('?')) { approx = true; s = s.slice(0, -1).trim(); } // "2007?", "6/2007?" 
   let y = 0, m = 0, d = 0;
   let mt: RegExpMatchArray | null;
   if ((mt = s.match(/^(\d{4})$/))) y = Number(mt[1]);

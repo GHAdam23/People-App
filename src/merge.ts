@@ -32,7 +32,7 @@ export function mergeDatabases(local: Database, remote: Database): Database {
   const people = mergeById(local.people, remote.people, deleted, remoteNewer);
   // listIds are stored on people; lists are small settings records
   return {
-    version: 2,
+    version: 3,
     selfId: newer.selfId || local.selfId || remote.selfId,
     people,
     relationships: mergeById(local.relationships, remote.relationships, deleted, remoteNewer),
@@ -43,6 +43,7 @@ export function mergeDatabases(local: Database, remote: Database): Database {
     timeline: mergeById(local.timeline, remote.timeline, deleted, remoteNewer),
     eventTypes: newer.eventTypes,
     relationshipTypes: newer.relationshipTypes,
+    dismissedSuggestions: [...new Set([...(local.dismissedSuggestions || []), ...(remote.dismissedSuggestions || [])])],
     deleted,
     savedAt: newer.savedAt,
   };

@@ -582,3 +582,38 @@ hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .person-tags .tag-period-row > .muted:first-child { display: none; }
 .person-tags .tag-period-row .loose-date { max-width: 140px; }
 .another-period { margin-left: 0; }
+
+/* ---- Phase 2 ---- */
+/* Timeline: click a decade / year / month to zoom to it */
+.tl-coarse-label { background: none; border: none; padding: 0 3px; border-radius: 4px; cursor: zoom-in; font: inherit; font-size: 0.75rem; font-weight: 700; color: var(--text); line-height: 1.3; }
+.tl-tick button { position: absolute; bottom: 8px; left: 1px; padding: 0 2px; border: none; background: none; border-radius: 3px; font-size: 0.72rem; color: var(--muted); white-space: nowrap; cursor: zoom-in; line-height: 1.2; }
+.tl-tick.major button { color: var(--text); font-weight: 600; }
+.tl-coarse-label:hover, .tl-tick button:hover { background: var(--accent-soft); color: var(--accent); }
+/* Age ruler: numbers are never clipped by a narrow year band */
+.tl-age-band { overflow: visible; }
+.tl-age-band .age-num { position: relative; z-index: 1; }
+.tl-lane-label .tl-hint { white-space: normal; }
+
+/* Family tree: rows don't wrap (scroll sideways instead), so lines never pass behind cards */
+.family-cards { flex-wrap: nowrap; justify-content: safe center; }
+.family-tree { align-items: stretch; }
+.family-row { min-width: max-content; }
+.family-lines path.sibling { stroke-dasharray: 2 3; }
+.suggested-links { margin-top: 14px; padding: 10px 12px; border: 1px dashed var(--accent); border-radius: 10px; background: var(--accent-soft); }
+.suggested-links ul { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.suggested-links li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.suggested-links .row { gap: 8px; flex-wrap: wrap; }
+
+/* Calendar: life events on the day they happened */
+.occasion.event { background: #dff1e6; }
+@media (prefers-color-scheme: dark) { .occasion.event { background: #1f3a2a; } }
+
+/* Tags: a tag just added (or typed again) lights up */
+.person-tags li.fresh { animation: tag-fresh 2.6s ease-out; border-radius: 8px; }
+@keyframes tag-fresh { 0%, 40% { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
+.fresh-note { color: var(--accent); }
+.tag-warning { color: var(--danger); margin: 4px 0 0; }
+.date-hint { margin: 4px 0 0; }
+.tag-period-wrap .date-hint { margin: 2px 0 4px; }
+.suggest-text { flex: 1 1 220px; }
+.suggest-actions { display: flex; gap: 6px; margin-left: auto; }

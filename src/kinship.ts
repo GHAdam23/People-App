@@ -1,0 +1,231 @@
+import type { Database, Person, RelationshipType } from './types';
+
+/**
+ * Family relationships in a canonical form, so words like "Mom", "Grandson" or
+ * "Sister-in-law" can be reasoned about (generations, inferred links).
+ */
+export type Kin =
+  | 'parent' | 'child' | 'sibling' | 'spouse' | 'partner' | 'exspouse'
+  | 'grandparent' | 'grandchild' | 'greatgrandparent' | 'greatgrandchild'
+  | 'auntuncle' | 'niecenephew' | 'cousin'
+  | 'parentinlaw' | 'childinlaw' | 'siblinginlaw' | 'inlaw'
+  | 'stepparent' | 'stepchild' | 'stepsibling'
+  | 'godparent' | 'godchild'
+  | 'pet' | 'owner';
+
+export type Gender = 'f' | 'm' | undefined;
+
+const GENERATION: Record<Kin, number> = {
+  parent: -1, child: 1, sibling: 0, spouse: 0, partner: 0, exspouse: 0,
+  grandparent: -2, grandchild: 2, greatgrandparent: -3, greatgrandchild: 3,
+  auntuncle: -1, niecenephew: 1, cousin: 0,
+  parentinlaw: -1, childinlaw: 1, siblinginlaw: 0, inlaw: 0,
+  stepparent: -1, stepchild: 1, stepsibling: 0,
+  godparent: -1, godchild: 1,
+  pet: 0, owner: 0,
+};
+
+const INVERSE: Record<Kin, Kin> = {
+  parent: 'child', child: 'parent', sibling: 'sibling', spouse: 'spouse', partner: 'partner', exspouse: 'exspouse',
+  grandparent: 'grandchild', grandchild: 'grandparent', greatgrandparent: 'greatgrandchild', greatgrandchild: 'greatgrandparent',
+  auntuncle: 'niecenephew', niecenephew: 'auntuncle', cousin: 'cousin',
+  parentinlaw: 'childinlaw', childinlaw: 'parentinlaw', siblinginlaw: 'siblinginlaw', inlaw: 'inlaw',
+  stepparent: 'stepchild', stepchild: 'stepparent', stepsibling: 'stepsibling',
+  godparent: 'godchild', godchild: 'godparent',
+  pet: 'owner', owner: 'pet',
+};
+
+/** The word for a relationship: [neutral, female, male]. */
+const WORDS: Record<Kin, [string, string, string]> = {
+  parent: ['Parent', 'Mother', 'Father'],
+  child: ['Child', 'Daughter', 'Son'],
+  sibling: ['Sibling', 'Sister', 'Brother'],
+  spouse: ['Spouse', 'Wife', 'Husband'],
+  partner: ['Partner', 'Partner', 'Partner'],
+  exspouse: ['Ex-spouse', 'Ex-wife', 'Ex-husband'],
+  grandparent: ['Grandparent', 'Grandmother', 'Grandfather'],
+  grandchild: ['Grandchild', 'Granddaughter', 'Grandson'],
+  greatgrandparent: ['Great-grandparent', 'Great-grandmother', 'Great-grandfather'],
+  greatgrandchild: ['Great-grandchild', 'Great-granddaughter', 'Great-grandson'],
+  auntuncle: ['Aunt/Uncle', 'Aunt', 'Uncle'],
+  niecenephew: ['Niece/Nephew', 'Niece', 'Nephew'],
+  cousin: ['Cousin', 'Cousin', 'Cousin'],
+  parentinlaw: ['Parent-in-law', 'Mother-in-law', 'Father-in-law'],
+  childinlaw: ['Child-in-law', 'Daughter-in-law', 'Son-in-law'],
+  siblinginlaw: ['Sibling-in-law', 'Sister-in-law', 'Brother-in-law'],
+  inlaw: ['In-law', 'In-law', 'In-law'],
+  stepparent: ['Step-parent', 'Stepmother', 'Stepfather'],
+  stepchild: ['Step-child', 'Stepdaughter', 'Stepson'],
+  stepsibling: ['Step-sibling', 'Stepsister', 'Stepbrother'],
+  godparent: ['Godparent', 'Godmother', 'Godfather'],
+  godchild: ['Godchild', 'Goddaughter', 'Godson'],
+  pet: ['Pet', 'Pet', 'Pet'],
+  owner: ['Owner', 'Owner', 'Owner'],
+};
+
+export function kinWord(k: Kin, g: Gender): string {
+  const w = WORDS[k];
+  return g === 'f' ? w[1] : g === 'm' ? w[2] : w[0];
+}
+
+const FEMALE = /\b(mother|mom|mum|mama|mommy|daughter|sister|wife|grandmother|grandma|granny|nana|granddaughter|aunt|auntie|niece|girlfriend|fianc[eé]e|stepmother|stepdaughter|stepsister|godmother|goddaughter|ex-wife|mrs|ms|miss)\b/;
+const MALE = /\b(father|dad|daddy|papa|son|brother|husband|grandfather|grandpa|gramps|grandson|uncle|nephew|boyfriend|fianc[eé]|stepfather|stepson|stepbrother|godfather|godson|ex-husband|mr)\b/;
+
+/** Read a relationship word: "Grandson" → grandchild, male. Unknown words → null. */
+export function parseKin(name: string): { kin: Kin; gender: Gender } | null {
+  const s = name.trim().toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ');
+  if (!s) return null;
+  const gender: Gender = FEMALE.test(s.replace(/-in-law|in law/g, ' ').replace(/[^a-z ]/g, ' ')) ? 'f'
+    : MALE.test(s.replace(/-in-law|in law/g, ' ').replace(/[^a-z ]/g, ' ')) ? 'm' : undefined;
+  const has = (re: RegExp) => re.test(s);
+  const inLaw = has(/in[- ]?law/);
+  const great = has(/great|gg-?/);
+  let kin: Kin | null = null;
+  if (has(/^pet$|^pets$/)) kin = 'pet';
+  else if (has(/^owner$|^human$|^pet parent$/)) kin = 'owner';
+  else if (has(/god ?(mother|father|parent)/)) kin = 'godparent';
+  else if (has(/god ?(daughter|son|child)/)) kin = 'godchild';
+  else if (has(/^ex|divorced/)) kin = has(/spouse|wife|husband/) ? 'exspouse' : null;
+  else if (has(/step ?-?(mother|father|parent|mom|dad)/)) kin = 'stepparent';
+  else if (has(/step ?-?(daughter|son|child|kid)/)) kin = 'stepchild';
+  else if (has(/step ?-?(sister|brother|sibling)/)) kin = 'stepsibling';
+  else if (inLaw) {
+    if (has(/mother|father|parent/)) kin = 'parentinlaw';
+    else if (has(/daughter|son|child/)) kin = 'childinlaw';
+    else if (has(/sister|brother|sibling/)) kin = 'siblinginlaw';
+    else kin = 'inlaw';
+  } else if (has(/grand ?(mother|father|parent|ma|pa|mom|dad)|granny|nana|gramps|grandma|grandpa/)) kin = great ? 'greatgrandparent' : 'grandparent';
+  else if (has(/grand ?(daughter|son|child|kid)/)) kin = great ? 'greatgrandchild' : 'grandchild';
+  else if (has(/aunt|uncle/)) kin = 'auntuncle';
+  else if (has(/niece|nephew/)) kin = 'niecenephew';
+  else if (has(/cousin/)) kin = 'cousin';
+  else if (has(/^(mother|father|parent|mom|mum|dad|mama|papa|mommy|daddy)s?$|birth (mother|father|parent)|adoptive (mother|father|parent)/)) kin = 'parent';
+  else if (has(/^(daughter|son|child|kid|children)s?$|adopted (daughter|son|child)/)) kin = 'child';
+  else if (has(/^(sister|brother|sibling|twin)s?$|half[- ]?(sister|brother|sibling)|twin (sister|brother)/)) kin = 'sibling';
+  else if (has(/^(spouse|wife|husband)$/)) kin = 'spouse';
+  else if (has(/^(partner|life partner|fianc[eé]e?|fianc[eé]\(e\)|domestic partner)$/)) kin = 'partner';
+  return kin ? { kin, gender } : null;
+}
+
+export const kinGeneration = (k: Kin) => GENERATION[k];
+export const kinInverse = (k: Kin) => INVERSE[k];
+
+/** A sensible definition for a relationship word typed for the first time. */
+export function guessType(name: string): Omit<RelationshipType, 'name'> {
+  const k = parseKin(name);
+  if (!k) return { inverse: '', family: false, generation: 0 };
+  return { inverse: kinWord(INVERSE[k.kin], undefined), family: true, generation: GENERATION[k.kin] };
+}
+
+/** Canonical form of a stored relationship word (default or user-made). */
+export function kinOf(db: Database, type: string): Kin | null {
+  const t = db.relationshipTypes.find((x) => x.name.toLowerCase() === type.toLowerCase());
+  if (t && !t.family) return null;
+  return parseKin(type)?.kin ?? null;
+}
+
+const TITLE_F = /^(mrs|ms|miss)\.?$/i;
+const TITLE_M = /^(mr|fr)\.?$/i;
+
+/** Gender as far as the data says (how others refer to them, or their title). */
+export function genderOf(db: Database, personId: string): Gender {
+  const p = db.people.find((x) => x.id === personId);
+  if (p?.title && TITLE_F.test(p.title)) return 'f';
+  if (p?.title && TITLE_M.test(p.title)) return 'm';
+  let f = 0, m = 0;
+  for (const r of db.relationships) {
+    if (r.toId !== personId) continue;
+    const g = parseKin(r.type)?.gender;
+    if (g === 'f') f++;
+    else if (g === 'm') m++;
+  }
+  return f > m ? 'f' : m > f ? 'm' : undefined;
+}
+
+/** What `otherId` is to `personId`, by kin (both stored directions considered). */
+export function kinLinks(db: Database, personId: string): { otherId: string; kin: Kin }[] {
+  const out: { otherId: string; kin: Kin }[] = [];
+  const seenPairs = new Set<string>();
+  for (const r of db.relationships) {
+    if (r.fromId !== personId) continue;
+    seenPairs.add(r.pairId || r.id);
+    const k = kinOf(db, r.type);
+    if (k) out.push({ otherId: r.toId, kin: k });
+  }
+  for (const r of db.relationships) {
+    if (r.toId !== personId || seenPairs.has(r.pairId || r.id)) continue;
+    const k = kinOf(db, r.type);
+    if (k) out.push({ otherId: r.fromId, kin: INVERSE[k] });
+  }
+  return out;
+}
+
+/** "Y is X's b, X is P's a" → what Y is to P. Only compositions that are nearly always right. */
+const COMPOSE: Partial<Record<Kin, Partial<Record<Kin, Kin>>>> = {
+  parent: { parent: 'grandparent', sibling: 'auntuncle', child: 'sibling', grandparent: 'greatgrandparent' },
+  child: { child: 'grandchild', spouse: 'childinlaw', sibling: 'child', grandchild: 'greatgrandchild' },
+  sibling: { child: 'niecenephew', sibling: 'sibling', parent: 'parent', spouse: 'siblinginlaw', grandparent: 'grandparent' },
+  spouse: { parent: 'parentinlaw', sibling: 'siblinginlaw' },
+  grandparent: { parent: 'greatgrandparent' },
+  grandchild: { sibling: 'grandchild', child: 'greatgrandchild' },
+  auntuncle: { child: 'cousin' },
+  cousin: { sibling: 'cousin', parent: 'auntuncle' },
+  niecenephew: { sibling: 'niecenephew' },
+};
+
+export interface SuggestedLink {
+  key: string;
+  aId: string;
+  bId: string;
+  /** what b is to a, and what a is to b */
+  aToB: string;
+  bToA: string;
+  via: string; // person id the inference went through
+}
+
+export const suggestionKey = (aId: string, bId: string) => [aId, bId].sort().join('|');
+
+/**
+ * Family links that follow from the ones already there: "the child of my aunt is my cousin".
+ * Only between people with no link yet, and not ones the user dismissed.
+ */
+export function suggestLinks(db: Database, personIds?: string[]): SuggestedLink[] {
+  const pets = new Set(db.people.filter((p) => p.kind === 'pet').map((p) => p.id));
+  const linked = new Set(db.relationships.map((r) => suggestionKey(r.fromId, r.toId)));
+  const dismissed = new Set(db.dismissedSuggestions || []);
+  const cache = new Map<string, { otherId: string; kin: Kin }[]>();
+  const links = (id: string) => { let l = cache.get(id); if (!l) { l = kinLinks(db, id); cache.set(id, l); } return l; };
+  const out = new Map<string, SuggestedLink>();
+  const people: Person[] = personIds ? db.people.filter((p) => personIds.includes(p.id)) : db.people;
+  for (const p of people) {
+    if (p.kind === 'pet') continue;
+    for (const { otherId: x, kin: a } of links(p.id)) {
+      if (pets.has(x)) continue;
+      for (const { otherId: y, kin: b } of links(x)) {
+        if (y === p.id || pets.has(y)) continue;
+        const k = COMPOSE[a]?.[b];
+        if (!k) continue;
+        const key = suggestionKey(p.id, y);
+        if (linked.has(key) || dismissed.has(key) || out.has(key)) continue;
+        out.set(key, {
+          key, aId: p.id, bId: y, via: x,
+          aToB: kinWord(k, genderOf(db, y)),
+          bToA: kinWord(INVERSE[k], genderOf(db, p.id)),
+        });
+      }
+    }
+  }
+  return [...out.values()];
+}
+
+/** Relationship words to add to Settings for a suggestion that uses new ones. */
+export function typesFor(db: Database, words: string[]): RelationshipType[] {
+  const have = new Set(db.relationshipTypes.map((t) => t.name.toLowerCase()));
+  const add: RelationshipType[] = [];
+  for (const w of words) {
+    if (have.has(w.toLowerCase())) continue;
+    have.add(w.toLowerCase());
+    add.push({ name: w, ...guessType(w) });
+  }
+  return add;
+}

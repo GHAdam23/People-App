@@ -191,7 +191,8 @@ function pack(items: TimelineItem[], ppd: number, minDay: number, width: number,
   return { placed, rows: Math.max(1, rowEnds.length) };
 }
 
-interface Tick { day: number; label: string; major: boolean }
+/** span = the period a label stands for (a year or a month), so clicking it can zoom there */
+interface Tick { day: number; label: string; major: boolean; span?: [number, number] }
 interface Span { start: number; end: number; label: string }
 
 const utcDay = (y: number, m: number, d = 1) => Math.floor(Date.UTC(y, m, d) / 86400000);
@@ -206,7 +207,7 @@ function fineTicks(from: number, to: number, ppd: number): Tick[] {
     for (let y = startYear; ; y++) {
       const d = utcDay(y, 0);
       if (d > to) break;
-      if (d >= from) ticks.push({ day: d, label: y % step === 0 ? String(y) : '', major: y % step === 0 });
+      if (d >= from) ticks.push({ day: d, label: y % step === 0 ? String(y) : '', major: y % step === 0, span: [d, utcDay(y + 1, 0) - 1] });
     }
   } else if (ppd < 20) {
     const sm = new Date(from * 86400000).getUTCMonth();
@@ -215,7 +216,7 @@ function fineTicks(from: number, to: number, ppd: number): Tick[] {
       if (d > to) break;
       const mm = (sm + i) % 12;
       const show = ppd * 30 > 34 || mm % 3 === 0;
-      if (d >= from) ticks.push({ day: d, label: show ? MONTHS[mm] : '', major: mm === 0 });
+      if (d >= from) ticks.push({ day: d, label: show ? MONTHS[mm] : '', major: mm === 0, span: [d, utcDay(startYear, sm + i + 1) - 1] });
     }
   } else {
     for (let d = from; d <= to; d++) {
@@ -317,7 +318,10 @@ export function Timeline({ person }: { person: Person }) {
     const { placed, rows } = pack(laneItems, ppd, minDay, width, (it) => itemLabel(db, it) + (lane.kind === 'people' ? ` · ${rangeLabel(it, ppd)}` : ''));
     return { lane, placed, rows, head: 0, rowLabels: [] };
   });
-  const laneHeight = (l: LaneLayout) => l.head + l.rows * ROW_H + LANE_PAD * 2;
+  const undatedTagCount = allItems.filter((t) => t.tagId && !onTimeline(t)).length;
+  // An empty lane with a hint under its name gets room for the hint (two short lines).
+  const hasHint = (l: LaneLayout) => !l.head && ((l.lane.kind === 'people' && l.placed.length === 0) || (l.lane.kind === 'tags' && undatedTagCount > 0));
+  const laneHeight = (l: LaneLayout) => Math.max(l.head + l.rows * ROW_H + LANE_PAD * 2, hasHint(l) ? 60 : 0);
 
   // Track the visible window so only on-screen ticks are rendered and labels stay in view.
   useEffect(() => {
@@ -363,6 +367,14 @@ export function Timeline({ person }: { person: Person }) {
     }
   }, [ppd, minDay, scrollEl]);
 
+  /** Snap the zoom so one decade / year / month fills the view. */
+  const zoomToSpan = (from: number, to: number) => {
+    if (!scrollEl) return;
+    const next = Math.min(80, Math.max(minPpd, (scrollEl.clientWidth - 2) / (to - from + 1)));
+    pendingAnchor.current = { day: Math.max(minDay, from), px: 0 };
+    setPpd(next);
+  };
+
   const zoomTo = (next: number, anchorPx?: number) => {
     if (!scrollEl) return setPpd(next);
     const px = anchorPx ?? scrollEl.clientWidth / 2;
@@ -399,9 +411,12 @@ export function Timeline({ person }: { person: Person }) {
     }
     return out;
   }, [birthdayDay, person.birthday, maxDay]);
+  // Write an age only every so many years, so the numbers never crowd or get cut off;
+  // too far out for even every 25th, the ruler shows only its stripes.
   const ageStep = (() => {
     const yearPx = 365 * ppd;
-    return yearPx >= 22 ? 1 : yearPx >= 9 ? 5 : 10;
+    const need = 26; // px for a two-digit age and a gap
+    return [1, 2, 5, 10, 20, 25].find((st) => st * yearPx >= need) ?? 0;
   })();
 
   const newItem = (lane: Lane, day: number, tagId?: string): TimelineItem => ({
@@ -418,7 +433,6 @@ export function Timeline({ person }: { person: Person }) {
   const showRels = myLanes.some((l) => l.kind === 'people');
   const sortedItems = [...items.filter((it) => myLanes.some((l) => l.id === it.laneId)), ...(showRels ? relBars.map((r) => r.item) : [])]
     .sort((a, b) => b.start.localeCompare(a.start));
-  const undatedTagCount = allItems.filter((t) => t.tagId && !onTimeline(t)).length;
   const [laneDialog, setLaneDialog] = useState<{ lane?: Lane } | null>(null);
   const [openLink, setOpenLink] = useState<LinkView | null>(null);
   const [newLink, setNewLink] = useState(''); // year clicked in the Relationships lane
@@ -480,7 +494,7 @@ export function Timeline({ person }: { person: Person }) {
                       </button>
                     )}
                     {l.lane.kind === 'people' && l.placed.length === 0 && (
-                      <span className="tl-hint">Click here to link someone with a date</span>
+                      <span className="tl-hint">Click in this lane to link someone with a date</span>
                     )}
                     {l.lane.kind === 'tags' && undatedTagCount > 0 && (
                       <span className="tl-hint">Give a tag a date (below) to draw it here</span>
@@ -503,14 +517,17 @@ export function Timeline({ person }: { person: Person }) {
                     return (
                       <div key={sp.start}>
                         <div className="tl-coarse-line" style={{ left }} />
-                        <span className="tl-coarse-label" style={{ left: lx }}>{sp.label}</span>
+                        <button className="tl-coarse-label" style={{ left: lx }} onClick={() => zoomToSpan(sp.start, sp.end)}
+                          title={`Zoom to ${sp.label}`}>{sp.label}</button>
                       </div>
                     );
                   })}
                 </div>
                 {ticks.map((t) => (
                   <div key={t.day} className={`tl-tick ${t.major ? 'major' : ''}`} style={{ left: x(t.day) }}>
-                    {t.label && <span>{t.label}</span>}
+                    {t.label && (t.span
+                      ? <button onClick={() => zoomToSpan(t.span![0], t.span![1])} title={`Zoom to ${t.label.length === 3 ? `${MONTHS_LONG[MONTHS.indexOf(t.label)]} ${fromDayNum(t.day).slice(0, 4)}` : t.label}`}>{t.label}</button>
+                      : <span>{t.label}</span>)}
                   </div>
                 ))}
                 {birthdayDay !== null && (
@@ -528,7 +545,7 @@ export function Timeline({ person }: { person: Person }) {
                   {ages.filter((a) => a.end >= visFrom && a.start <= visTo).map((a) => {
                     const left = x(a.start);
                     const w = (a.end - a.start + 1) * ppd;
-                    const show = a.age % ageStep === 0;
+                    const show = ageStep > 0 && a.age % ageStep === 0;
                     // The number sits on the birthday tick; when one year of life is wider than the
                     // view, it also follows along at the left edge so the age is always readable.
                     const offscreen = viewport.left > left + 4;

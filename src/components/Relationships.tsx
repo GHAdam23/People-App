@@ -1,7 +1,8 @@
 import { useId, useMemo, useState } from 'react';
-import { addPerson, addRelationship, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
+import { acceptSuggestions, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
+import { guessType, suggestLinks, type SuggestedLink } from '../kinship';
 import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, type LooseDate, sortKey } from '../util';
 import { Avatar, LooseDateInput, Modal } from './ui';
 
@@ -177,8 +178,9 @@ export function relationshipBars(db: Database, person: Person): RelBar[] {
         start = other.birthday; startPrecision = undefined; auto = true;
       } else {
         // Spouses: a Wedding on both timelines with the same date.
-        const wed = db.timeline.find((t) => t.personId === person.id && t.eventType === 'Wedding' && t.start &&
-          db.timeline.some((o) => o.personId === other.id && o.eventType === 'Wedding' && o.start === t.start));
+        const isWed = (e?: string) => e === 'Wedding' || e === 'Marriage';
+        const wed = db.timeline.find((t) => t.personId === person.id && isWed(t.eventType) && t.start &&
+          db.timeline.some((o) => o.personId === other.id && isWed(o.eventType) && o.start === t.start));
         if (wed) { start = wed.start; startPrecision = wed.startPrecision; auto = true; }
       }
     }
@@ -263,7 +265,9 @@ export function LinkForm({ person, onDone, initialStart }: {
   const [type, setType] = useState('');
   const [inverse, setInverse] = useState('');
   const [inverseTouched, setInverseTouched] = useState(false);
-  const [family, setFamily] = useState(true);
+  const [familyChoice, setFamily] = useState<boolean | null>(null);
+  // Only kinship words (Mother, Cousin, Grandson…) count as family unless you say otherwise.
+  const family = familyChoice ?? guessType(type).family;
   const [since, setSince] = useState<LooseDate | null>(initialStart || null);
   const [until, setUntil] = useState<LooseDate | null>(null);
   const self = db.people.find((p) => p.id === db.selfId);
@@ -278,7 +282,8 @@ export function LinkForm({ person, onDone, initialStart }: {
 
   const chooseType = (t: string) => {
     setType(t);
-    if (!inverseTouched) setInverse(inverseOf(db, t));
+    setFamily(null);
+    if (!inverseTouched) setInverse(inverseOf(db, t) || guessType(t).inverse);
   };
 
   const save = () => {
@@ -288,9 +293,9 @@ export function LinkForm({ person, onDone, initialStart }: {
     const cur = getDB();
     // Remember new relationship words for next time.
     const add = [];
-    if (!cur.relationshipTypes.some((r) => r.name.toLowerCase() === t.toLowerCase())) add.push({ name: t, inverse: inv, family, generation: 0 });
+    if (!cur.relationshipTypes.some((r) => r.name.toLowerCase() === t.toLowerCase())) add.push({ name: t, inverse: inv, family, generation: family ? guessType(t).generation : 0 });
     if (inv && !cur.relationshipTypes.some((r) => r.name.toLowerCase() === inv.toLowerCase()) && inv.toLowerCase() !== t.toLowerCase()) {
-      add.push({ name: inv, inverse: t, family, generation: 0 });
+      add.push({ name: inv, inverse: t, family, generation: family ? guessType(inv).generation || -guessType(t).generation : 0 });
     }
     if (add.length) setRelationshipTypes([...cur.relationshipTypes, ...add]);
     addRelationship(person.id, target.id, t, inv, toDates(since, until));
@@ -381,7 +386,41 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
       ) : (
         <button className="link" onClick={() => setAdding(true)}>+ Link to another person or pet</button>
       )}
+      <SuggestedLinks personIds={[person.id]} />
       {open && <LinkDialog person={person} link={open} onClose={() => setOpen(null)} onOpen={onOpen} />}
+    </div>
+  );
+}
+
+/** "Wendy is Julie’s sister and Adam’s mother is Julie, so Wendy is Adam’s Aunt" → Add / No. */
+export function SuggestedLinks({ personIds, title = 'Suggested family links' }: { personIds: string[]; title?: string }) {
+  const db = useDB();
+  const list = useMemo(() => suggestLinks(db, personIds), [db, personIds.join(',')]);
+  if (!list.length) return null;
+  const name = (id: string) => (id === db.selfId ? 'You' : displayName(db.people.find((p) => p.id === id)!));
+  const accept = (xs: SuggestedLink[]) => acceptSuggestions(xs);
+  const isAre = (id: string) => (id === db.selfId ? 'are' : 'is');
+  const whose = (id: string) => (id === db.selfId ? 'your' : `${name(id)}’s`);
+  return (
+    <div className="suggested-links">
+      <div className="row">
+        <strong className="small">{title}</strong>
+        <span className="muted small">worked out from the links you have</span>
+        <span className="spacer" />
+        {list.length > 1 && <button className="small" onClick={() => accept(list)}>Add all {list.length}</button>}
+      </div>
+      <ul>
+        {list.map((s) => (
+          <li key={s.key}>
+            <span className="suggest-text">{name(s.bId)} {isAre(s.bId)} {whose(s.aId)} <strong>{s.aToB}</strong>
+              <span className="muted small"> (via {s.via === db.selfId ? "you" : name(s.via)})</span></span>
+            <span className="suggest-actions">
+              <button className="small primary" onClick={() => accept([s])}>Add</button>
+              <button className="small" title="Don’t suggest this again" onClick={() => dismissSuggestion(s.key)}>Not right</button>
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

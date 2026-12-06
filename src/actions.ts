@@ -1,4 +1,5 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
+import { typesFor, type SuggestedLink } from './kinship';
 import { update } from './store';
 import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem } from './types';
 import { nowStamp, uid } from './util';
@@ -71,10 +72,11 @@ export function toggleList(personId: string, listId: string = FLAGGED_LIST_ID) {
 
 // ---- tags on a person ----------------------------------------------------
 
-/** Tag a person (shown on the timeline once the tag has dates). */
-export function addPersonTag(personId: string, tagName: string) {
+/** Put a tag on a person (creating the tag if it's new). Returns the tag's id. */
+export function addPersonTag(personId: string, tagName: string): string {
   const name = tagName.trim();
-  if (!name) return;
+  if (!name) return '';
+  let id = '';
   update((db) => {
     let tags = db.tags;
     let tag = tags.find((t) => t.name.toLowerCase() === name.toLowerCase());
@@ -83,6 +85,7 @@ export function addPersonTag(personId: string, tagName: string) {
       tags = [...tags, tag];
     }
     const tagId = tag.id;
+    id = tagId;
     if (db.timeline.some((t) => t.personId === personId && t.tagId === tagId)) return { ...db, tags };
     return {
       ...db,
@@ -91,6 +94,7 @@ export function addPersonTag(personId: string, tagName: string) {
       people: touch(db, personId),
     };
   });
+  return id;
 }
 
 /** Remove every period of a tag from one person. */
@@ -120,6 +124,29 @@ export function addRelationship(fromId: string, toId: string, type: string, also
     if (alsoInverse) rels.push({ id: uid(), fromId: toId, toId: fromId, type: alsoInverse, pairId, createdAt: nowStamp(), ...clean });
     return { ...db, relationships: rels, people: touch(db, fromId, toId) };
   });
+}
+
+/** Add inferred family links (both directions), and any new relationship words, as one undo step. */
+export function acceptSuggestions(list: SuggestedLink[]) {
+  update((db) => {
+    const rels = [...db.relationships];
+    for (const s of list) {
+      const pairId = uid();
+      rels.push({ id: uid(), fromId: s.aId, toId: s.bId, type: s.aToB, pairId, createdAt: nowStamp() });
+      rels.push({ id: uid(), fromId: s.bId, toId: s.aId, type: s.bToA, pairId, createdAt: nowStamp() });
+    }
+    return {
+      ...db,
+      relationships: rels,
+      relationshipTypes: [...db.relationshipTypes, ...typesFor(db, list.flatMap((s) => [s.aToB, s.bToA]))],
+      people: touch(db, ...list.flatMap((s) => [s.aId, s.bId])),
+    };
+  });
+}
+
+/** Don't suggest this inferred family link again. */
+export function dismissSuggestion(key: string) {
+  update((db) => ({ ...db, dismissedSuggestions: [...(db.dismissedSuggestions || []), key] }));
 }
 
 /** Dates for a link (both directions of the pair). */
