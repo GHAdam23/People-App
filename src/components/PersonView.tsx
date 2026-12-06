@@ -7,6 +7,7 @@ import { useDB } from '../store';
 import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
   ageOn, daysUntilAnniversary, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
+  dayNum, fromDayNum,
   imageToThumb, nowStamp, todayISO, uid, type LooseDate,
 } from '../util';
 import { linksFor, Relationships } from './Relationships';
@@ -88,7 +89,7 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
           if (item) save(v, 'keep');
           else { setDraftStart(v); save(v, draftEnd); }
         }} />
-      <span className="muted small">to</span>
+      <span className="muted small">through</span>
       <LooseDateInput value={item ? (item.end !== 'present' ? item.end : '') : draftEnd?.date || ''} precision={item ? item.endPrecision : draftEnd?.precision} edge="end"
         placeholder="now" presentWords ariaLabel="To"
         onCommit={(v) => { if (item) save(null, v); else setDraftEnd(v); }} />
@@ -124,9 +125,6 @@ function TagsSection({ person }: { person: Person }) {
             <div className="row">
               <span className="chip" style={{ background: tag!.color }}>{tag!.name}</span>
               <span className="spacer" />
-              {periods.length > 0 && adding !== tag!.id && (
-                <button className="link small" onClick={() => setAdding(tag!.id)}>+ another period</button>
-              )}
               <button className="icon" title={`Remove ${tag!.name} from ${person.firstName || 'this contact'}`}
                 onClick={() => confirm(`Remove the tag “${tag!.name}” (and its dates) from ${displayName(person)}?`) && removePersonTag(person.id, tag!.id)}>×</button>
             </div>
@@ -135,6 +133,9 @@ function TagsSection({ person }: { person: Person }) {
               p === null
                 ? <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} autoFocus onDone={() => setAdding('')} />
                 : <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} item={p} />)}
+            {periods.length > 0 && adding !== tag!.id && (
+              <button className="link small another-period" onClick={() => setAdding(tag!.id)}>+ another period</button>
+            )}
           </li>
         ))}
       </ul>
@@ -143,7 +144,7 @@ function TagsSection({ person }: { person: Person }) {
         <datalist id={listId}>{db.tags.filter((t) => !tagIds.includes(t.id)).map((t) => <option key={t.id} value={t.name} />)}</datalist>
         <button onClick={add} disabled={!text.trim()}>Add</button>
       </div>
-      <p className="muted small">Dates: 2007, 06/2007 or 06/15/2007 · ~2007 = about · blank “to” = still true.</p>
+      <p className="muted small">Dates: 2007, 06/2007 or 06/15/2007 · ~2007 = about · blank “through” = still true.</p>
     </div>
   );
 }
@@ -209,8 +210,13 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
 
   const anniversaries = db.timeline
     .filter((t) => t.personId === person.id && t.laneId === 'lane-events' && ['Wedding', 'Engagement'].includes(t.eventType || '') && t.start)
-    .map((t) => ({ t, days: daysUntilAnniversary(t.start)!, years: Number(todayISO().slice(0, 4)) - Number(t.start.slice(0, 4)) }))
-    .filter((a) => a.days <= 30);
+    .map((t) => {
+      const days = daysUntilAnniversary(t.start)!;
+      // the year of the coming anniversary, minus the year it happened
+      const years = Number(fromDayNum(dayNum(todayISO()) + days).slice(0, 4)) - Number(t.start.slice(0, 4));
+      return { t, days, years };
+    })
+    .filter((a) => a.days <= 30 && a.years >= 1); // no "0th anniversary"
 
   const phones = filled(person.phones);
   const emails = filled(person.emails);
@@ -345,17 +351,21 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             </button>
             {!isSelf && <button onClick={markContacted}>✓ Contacted today</button>}
             {editing && person.photo && <button onClick={() => set({ photo: '' }, '')}>Remove photo</button>}
-            <span className="spacer" />
-            {isSelf ? null : confirmDelete ? (
-              <>
-                <span className="small">Delete {person.firstName || 'this entry'} and their timeline?</span>
-                <button className="danger" onClick={() => { deletePerson(person.id); onClosed(); }}>Delete</button>
-                <button onClick={() => setConfirmDelete(false)}>Keep</button>
-              </>
-            ) : (
-              <button className="ghost" onClick={() => setConfirmDelete(true)}>Delete…</button>
-            )}
           </div>
+          {/* Delete lives in edit mode only (and the sidebar's right-click menu). */}
+          {editing && !isSelf && (
+            <div className="row wrap delete-row">
+              {confirmDelete ? (
+                <>
+                  <span className="small">Delete {person.firstName || 'this entry'}, their timeline and links?</span>
+                  <button className="danger" onClick={() => { deletePerson(person.id); onClosed(); }}>Delete</button>
+                  <button onClick={() => setConfirmDelete(false)}>Keep</button>
+                </>
+              ) : (
+                <button className="link danger-text small" onClick={() => setConfirmDelete(true)}>Delete this {isPet ? 'pet' : 'contact'}…</button>
+              )}
+            </div>
+          )}
         </div>
       </header>
 
@@ -401,16 +411,6 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               </li>
             ))}
           </ul>
-        </Section>
-
-        <Section title="Lists">
-          <div className="row wrap">
-            {db.lists.map((l) => (
-              <label key={l.id} className="check">
-                <input type="checkbox" checked={person.listIds.includes(l.id)} onChange={() => toggleList(person.id, l.id)} /> {l.name}
-              </label>
-            ))}
-          </div>
         </Section>
       </div>
 

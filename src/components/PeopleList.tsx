@@ -42,8 +42,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
     setDescState(d);
     try { localStorage.setItem('people.sortDesc', d ? '1' : '0'); } catch { /* ignore */ }
   };
-  const [listId, setListId] = useState('');
-  const [show, setShow] = useState<'all' | 'people' | 'pets' | 'unmet'>('all');
+  const [show, setShow] = useState<'all' | 'people' | 'pets' | 'unmet' | 'flagged'>('all');
   const [menu, setMenu] = useState<Menu | null>(null);
   const [confirmDel, setConfirmDel] = useState<Person | null>(null);
 
@@ -69,10 +68,11 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   const self = db.people.find((p) => p.id === db.selfId);
   const people = useMemo(() => {
     const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-    let ps = db.people.filter((p) => p.id !== db.selfId && (!listId || p.listIds.includes(listId)));
+    let ps = db.people.filter((p) => p.id !== db.selfId);
     if (show === 'people') ps = ps.filter((p) => p.kind !== 'pet');
     if (show === 'pets') ps = ps.filter((p) => p.kind === 'pet');
     if (show === 'unmet') ps = ps.filter((p) => !p.met);
+    if (show === 'flagged') ps = ps.filter((p) => p.listIds.includes(FLAGGED_LIST_ID));
     if (words.length) ps = ps.filter((p) => { const t = personText(p, db); return words.every((w) => t.includes(w)); });
     // "Ascending" = A→Z for names, oldest→newest for dates; the toggle flips it.
     const sorted = [...ps].sort((a, b) =>
@@ -80,7 +80,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
       : sort === 'added' ? a.createdAt.localeCompare(b.createdAt)
       : a.updatedAt.localeCompare(b.updatedAt));
     return desc ? sorted.reverse() : sorted;
-  }, [db, filter, sort, desc, listId, show]);
+  }, [db, filter, sort, desc, show]);
   const total = db.people.length - (self ? 1 : 0);
 
   const openMenu = (e: React.MouseEvent, person: Person) => {
@@ -110,7 +110,10 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   return (
     <aside className="people-list">
       <div className="pl-controls">
-        <input type="search" placeholder="Filter people…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <label className="pl-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" strokeWidth="2.2" /><path d="M15.5 15.5 21 21" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+          <input type="search" placeholder="Search people" aria-label="Search people" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        </label>
         <div className="pl-sort">
           <label className="muted small" htmlFor="pl-sort">Sort by</label>
           <select id="pl-sort" value={sort} onChange={(e) => {
@@ -134,16 +137,13 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
             <option value="people">People only</option>
             <option value="pets">Pets only</option>
             <option value="unmet">Not met yet</option>
-          </select>
-          <select value={listId} onChange={(e) => setListId(e.target.value)} aria-label="List">
-            <option value="">All lists</option>
-            {db.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            <option value="flagged">Flagged ⚑</option>
           </select>
         </div>
         <div className="muted small">{people.length} of {total} shown</div>
       </div>
       <ul>
-        {self && !filter && !listId && show === 'all' && row(self)}
+        {self && !filter && show === 'all' && row(self)}
         {people.map((p) => {
           const letter = isName(sort)
             ? ((sort === 'last' ? p.lastName || p.firstName : p.firstName || p.lastName) || '#')[0].toUpperCase()

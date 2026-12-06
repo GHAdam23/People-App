@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useDB } from '../store';
 import type { Database, Person } from '../types';
 import { dayNum, displayName, download, fromDayNum, todayISO } from '../util';
@@ -68,7 +68,22 @@ function inYear(o: Occasion, year: number): string {
   return `${year}-${String(o.month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-const names = (ps: Person[]) => ps.length <= 2 ? ps.map((p) => p.firstName || displayName(p)).join(' & ') : `${ps[0].firstName} & ${ps.length - 1} others`;
+/** Full names: "John Smith", "John & Mary Smith" (shared last name), "John Smith & Mary Jones". */
+const names = (ps: Person[]) => {
+  if (ps.length === 1) return displayName(ps[0]);
+  if (ps.length === 2) {
+    const [a, b] = ps;
+    if (a.lastName && a.lastName === b.lastName && a.firstName && b.firstName) return `${a.firstName} & ${b.firstName} ${a.lastName}`;
+    return `${displayName(a)} & ${displayName(b)}`;
+  }
+  return `${displayName(ps[0])} & ${ps.length - 1} others`;
+};
+
+/** Does the occasion recur in this year? Anniversaries start one year after the event; birthdays at birth. */
+export function occursIn(o: Occasion, year: number): boolean {
+  if (o.year === null) return true;
+  return o.kind === 'birthday' ? year >= o.year : year > o.year;
+}
 
 export function describe(o: Occasion, year: number): string {
   const n = o.year !== null ? year - o.year : null;
@@ -93,7 +108,8 @@ function toIcs(list: Occasion[]): string {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//People app//EN', 'CALSCALE:GREGORIAN'];
   for (const o of list) {
-    const y = o.year ?? 2000;
+    // First repeat: the first anniversary (the birthday itself for birthdays).
+    const y = o.year === null ? 2000 : o.kind === 'birthday' ? o.year : o.year + 1;
     const start = inYear(o, y).replace(/-/g, '');
     const next = fromDayNum(dayNum(inYear(o, y)) + 1).replace(/-/g, '');
     const title = o.kind === 'birthday' ? `${names(o.people)}’s birthday${o.year ? ` (born ${o.year})` : ''}`
@@ -121,7 +137,7 @@ export function CalendarView() {
   const daysInMonth = new Date(Date.UTC(ym.y, ym.m, 0)).getUTCDate();
   const cells: (number | null)[] = [...Array(startWeekday).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
   while (cells.length % 7) cells.push(null);
-  const onDay = (d: number) => list.filter((o) => inYear(o, ym.y) === `${ym.y}-${String(ym.m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+  const onDay = (d: number) => list.filter((o) => occursIn(o, ym.y) && inYear(o, ym.y) === `${ym.y}-${String(ym.m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
 
   // Coming up: next 60 days
   const t0 = dayNum(today);
@@ -131,22 +147,62 @@ export function CalendarView() {
       if (dayNum(date) < t0) date = inYear(o, ty + 1);
       return { o, date, days: dayNum(date) - t0 };
     })
-    .filter((x) => x.days <= 60)
+    .filter((x) => x.days <= 60 && occursIn(x.o, Number(x.date.slice(0, 4))))
     .sort((a, b) => a.days - b.days);
 
+  const [mode, setMode] = useState<'month' | 'year'>('month');
   const move = (delta: number) => {
     const m = ym.m + delta;
     setYm({ y: ym.y + Math.floor((m - 1) / 12), m: ((m - 1) % 12 + 12) % 12 + 1 });
   };
+  const step = (dir: 1 | -1, years = false) => (years || mode === 'year' ? setYm({ ...ym, y: ym.y + dir }) : move(dir));
+
+  // ← / → move a month (a year in Year view); Shift + ← / → move a year.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).matches('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1, e.shiftKey); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); step(1, e.shiftKey); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
+
+  const years = (() => {
+    const ys = list.map((o) => o.year).filter((y): y is number => y !== null);
+    const lo = Math.min(ty - 5, ym.y, ...ys);
+    const hi = Math.max(ty + 10, ym.y);
+    return Array.from({ length: hi - lo + 1 }, (_, i) => hi - i);
+  })();
+
+  const monthOccasions = (m: number) => list
+    .filter((o) => o.month === m && occursIn(o, ym.y))
+    .map((o) => ({ o, day: Number(inYear(o, ym.y).slice(8)) }))
+    .sort((a, b) => a.day - b.day);
 
   return (
     <div className="calendar-view">
       <div className="card cal-main">
         <div className="cal-head">
-          <button onClick={() => move(-1)} aria-label="Previous month">‹</button>
-          <h2>{MONTHS[ym.m - 1]} {ym.y}</h2>
-          <button onClick={() => move(1)} aria-label="Next month">›</button>
-          <button onClick={() => setYm({ y: ty, m: tm })} disabled={ym.y === ty && ym.m === tm}>Today</button>
+          <div className="cal-nav">
+            <button onClick={() => step(-1, true)} aria-label="Previous year" title="Previous year (Shift + ←)">«</button>
+            {mode === 'month' && <button onClick={() => step(-1)} aria-label="Previous month" title="Previous month (←)">‹</button>}
+            {mode === 'month' && (
+              <select className="cal-month" value={ym.m} onChange={(e) => setYm({ ...ym, m: Number(e.target.value) })} aria-label="Month">
+                {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              </select>
+            )}
+            <select className="cal-year" value={ym.y} onChange={(e) => setYm({ ...ym, y: Number(e.target.value) })} aria-label="Year">
+              {years.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+            {mode === 'month' && <button onClick={() => step(1)} aria-label="Next month" title="Next month (→)">›</button>}
+            <button onClick={() => step(1, true)} aria-label="Next year" title="Next year (Shift + →)">»</button>
+            <button onClick={() => setYm({ y: ty, m: tm })} disabled={ym.y === ty && (mode === 'year' || ym.m === tm)}>Today</button>
+            <div className="seg">
+              <button className={mode === 'month' ? 'on' : ''} onClick={() => setMode('month')}>Month</button>
+              <button className={mode === 'year' ? 'on' : ''} onClick={() => setMode('year')}>Year</button>
+            </div>
+          </div>
           <span className="spacer" />
           <div className="row wrap small">
             {(['birthday', 'anniversary', 'memorial', 'other'] as Kind[]).map((k) => (
@@ -157,18 +213,40 @@ export function CalendarView() {
             ))}
           </div>
         </div>
-        <div className="cal-grid">
-          {WEEKDAYS.map((w) => <div key={w} className="cal-wd">{w}</div>)}
-          {cells.map((d, i) => {
-            const iso = d ? `${ym.y}-${String(ym.m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : '';
-            return (
-              <div key={i} className={`cal-cell ${!d ? 'empty' : ''} ${iso === today ? 'today' : ''}`}>
-                {d && <span className="cal-day">{d}</span>}
-                {d && onDay(d).map((o, j) => <OccasionChip key={j} o={o} year={ym.y} />)}
-              </div>
-            );
-          })}
-        </div>
+        {mode === 'month' ? (
+          <div className="cal-grid">
+            {WEEKDAYS.map((w) => <div key={w} className="cal-wd">{w}</div>)}
+            {cells.map((d, i) => {
+              const iso = d ? `${ym.y}-${String(ym.m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : '';
+              return (
+                <div key={i} className={`cal-cell ${!d ? 'empty' : ''} ${iso === today ? 'today' : ''}`}>
+                  {d && <span className="cal-day">{d}</span>}
+                  {d && onDay(d).map((o, j) => <OccasionChip key={j} o={o} year={ym.y} />)}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="cal-year-grid">
+            {MONTHS.map((m, i) => {
+              const occ = monthOccasions(i + 1);
+              return (
+                <div key={m} className={`cal-year-month ${ym.y === ty && i + 1 === tm ? 'current' : ''}`}>
+                  <button className="link cal-year-title" onClick={() => { setYm({ ...ym, m: i + 1 }); setMode('month'); }}>{m}</button>
+                  {occ.length === 0 && <span className="muted small">—</span>}
+                  <ul>
+                    {occ.map(({ o, day }, j) => (
+                      <li key={j}>
+                        <span className="cal-year-day">{day}</span>
+                        <OccasionChip o={o} year={ym.y} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
       <aside className="card cal-side">
         <h3>Coming up</h3>

@@ -6,7 +6,8 @@ export interface Query {
   tagIds: string[];
   placeIds: string[];
   eventTypes: string[];
-  listIds: string[];
+  /** only flagged people */
+  flagged: boolean;
   relTypes: string[];
   /** YYYY, YYYY-MM or YYYY-MM-DD; empty = open-ended */
   from: string;
@@ -24,7 +25,7 @@ export const emptyQuery = (): Query => ({
   tagIds: [],
   placeIds: [],
   eventTypes: [],
-  listIds: [],
+  flagged: false,
   relTypes: [],
   from: '',
   to: '',
@@ -38,7 +39,7 @@ export const emptyQuery = (): Query => ({
 export function isEmptyQuery(q: Query) {
   return (
     !q.text.trim() && !q.tagIds.length && !q.placeIds.length && !q.eventTypes.length &&
-    !q.listIds.length && !q.relTypes.length && !q.from && !q.to && !q.birthdayMonth && q.hasPhoto === 'any' &&
+    !q.flagged && !q.relTypes.length && !q.from && !q.to && !q.birthdayMonth && q.hasPhoto === 'any' &&
     q.met === 'any' && q.kind === 'any'
   );
 }
@@ -94,7 +95,7 @@ export function runQuery(db: Database, q: Query): Hit[] {
       const text = personText(p, db);
       if (!words.every((w) => text.includes(w))) continue;
     }
-    if (q.listIds.length && !q.listIds.some((l) => p.listIds.includes(l))) continue;
+    if (q.flagged && !p.listIds.includes('list-flagged')) continue;
     if (q.hasPhoto === 'yes' && !p.photo) continue;
     if (q.hasPhoto === 'no' && p.photo) continue;
     if (q.met === 'yes' && !p.met) continue;

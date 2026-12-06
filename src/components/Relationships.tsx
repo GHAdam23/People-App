@@ -1,9 +1,9 @@
 import { useId, useMemo, useState } from 'react';
-import { addPerson, addRelationship, deleteRelationship, setRelationshipTypes } from '../actions';
+import { addPerson, addRelationship, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
-import type { Database, Person, PersonKind, Relationship } from '../types';
-import { displayName, findDuplicates, sortKey } from '../util';
-import { Avatar } from './ui';
+import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
+import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, type LooseDate, sortKey } from '../util';
+import { Avatar, LooseDateInput, Modal } from './ui';
 
 export interface LinkView {
   rel: Relationship;
@@ -129,16 +129,143 @@ const isAre = (n: string) => (n === 'you' || n === 'they' ? `${n} are` : `${n} i
 const possessive = (n: string) => (n === 'you' ? 'your' : n === 'they' ? 'their' : `${n}’s`);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function Relationships({ person, onOpen }: { person: Person; onOpen: (id: string) => void }) {
+type RelDates = Pick<Relationship, 'start' | 'end' | 'startPrecision' | 'endPrecision' | 'approx'>;
+
+const toDates = (s: LooseDate | null, e: LooseDate | null): RelDates => ({
+  start: s?.date || undefined,
+  startPrecision: s && s.precision !== 'day' ? s.precision : undefined,
+  end: s ? (e ? e.date : 'present') : undefined,
+  endPrecision: e && e.precision !== 'day' ? e.precision : undefined,
+  approx: s?.approx || e?.approx || undefined,
+});
+
+/** "since 2005", "2005 – 2011" */
+export function relDatesText(r: RelDates): string {
+  if (!r.start) return '';
+  const a = fmtFuzzy(r.start, r.startPrecision, r.approx);
+  if (!r.end || r.end === 'present') return `since ${a}`;
+  return `${a} – ${fmtFuzzy(r.end, r.endPrecision, false)}`;
+}
+
+// ---- the Relationships lane on the timeline ------------------------------
+
+export interface RelBar {
+  item: TimelineItem; // synthetic item, so the timeline can lay it out like any other
+  link: LinkView;
+  /** the start date comes from a birthday, not from the link itself */
+  auto: boolean;
+}
+
+const deathDate = (db: Database, personId: string) =>
+  db.timeline.find((t) => t.personId === personId && t.laneId === 'lane-events' && t.eventType === 'Passed away' && t.start);
+
+/**
+ * Links drawn on a person's timeline. A link shows when it has a "since" date; children and
+ * pets also show from their birthday. A link ends at its "until" date, or when the other
+ * person / pet passed away.
+ */
+export function relationshipBars(db: Database, person: Person): RelBar[] {
+  const out: RelBar[] = [];
+  for (const link of linksFor(db, person.id)) {
+    const { rel, other, label } = link;
+    let start = rel.start || '';
+    let startPrecision = rel.startPrecision;
+    let auto = false;
+    if (!start) {
+      const younger = (db.relationshipTypes.find((t) => t.name.toLowerCase() === label.toLowerCase())?.generation || 0) > 0;
+      if ((other.kind === 'pet' || younger) && other.birthday && !other.birthday.startsWith('--')) {
+        start = other.birthday; startPrecision = undefined; auto = true;
+      } else {
+        // Spouses: a Wedding on both timelines with the same date.
+        const wed = db.timeline.find((t) => t.personId === person.id && t.eventType === 'Wedding' && t.start &&
+          db.timeline.some((o) => o.personId === other.id && o.eventType === 'Wedding' && o.start === t.start));
+        if (wed) { start = wed.start; startPrecision = wed.startPrecision; auto = true; }
+      }
+    }
+    if (!start) continue;
+    let end = rel.end || 'present';
+    let endPrecision = rel.endPrecision;
+    if (end === 'present') {
+      const died = deathDate(db, other.id);
+      if (died) { end = died.start; endPrecision = died.startPrecision; }
+    }
+    out.push({
+      link, auto,
+      item: {
+        id: `rel-${rel.id}`, personId: person.id, laneId: 'lane-people', start, end, startPrecision, endPrecision,
+        approx: rel.approx, note: '', text: `${other.kind === 'pet' ? '🐾 ' : ''}${other.id === db.selfId ? 'You' : displayName(other)} · ${label}`,
+      },
+    });
+  }
+  return out;
+}
+
+export function relColor(db: Database, link: LinkView): string {
+  if (link.other.kind === 'pet') return '#b8732e';
+  const fam = db.relationshipTypes.find((t) => t.name.toLowerCase() === link.label.toLowerCase())?.family;
+  return fam ? '#8a63d2' : '#6b7a8f';
+}
+
+/** Change the dates of a link, open the other person, or remove the link. */
+export function LinkDialog({ person, link, onClose, onOpen }: { person: Person; link: LinkView; onClose: () => void; onOpen: (id: string) => void }) {
+  const db = useDB();
+  const rel = db.relationships.find((r) => r.id === link.rel.id);
+  if (!rel) return null;
+  const otherName = link.other.id === db.selfId ? 'You' : displayName(link.other);
+  const bar = relationshipBars(db, person).find((b) => b.link.rel.id === rel.id);
+  const save = (s: LooseDate | null | 'keep', e: LooseDate | null | 'keep') => {
+    const cur: RelDates = rel;
+    const sd = s === 'keep' ? (cur.start ? { date: cur.start, precision: cur.startPrecision || 'day', approx: !!cur.approx } : null) : s;
+    const ed = e === 'keep' ? (cur.end && cur.end !== 'present' ? { date: cur.end, precision: cur.endPrecision || 'day', approx: false } : null) : e;
+    setRelationshipDates(rel.id, toDates(sd, ed));
+  };
+  return (
+    <Modal title={`${otherName} · ${link.label}`} onClose={onClose} footer={
+      <>
+        <button className="danger" onClick={() => { if (confirm(`Remove the link between ${displayName(person)} and ${otherName}?`)) { deleteRelationship(rel.id); onClose(); } }}>Remove link</button>
+        <span className="spacer" />
+        <button onClick={() => { onClose(); onOpen(link.other.id); }}>Open {link.other.id === db.selfId ? 'your page' : link.other.firstName || otherName}</button>
+        <button className="primary" onClick={onClose}>Done</button>
+      </>
+    }>
+      <div className="link-dialog">
+        <Avatar person={link.other} size={44} />
+        <div>
+          <p>When did this start? Dates put the link on {person.id === db.selfId ? 'your' : `${person.firstName || 'this'}’s`} timeline, in the Relationships lane.</p>
+          <div className="tag-period-row">
+            <span className="muted small">Since</span>
+            <LooseDateInput value={rel.start || ''} precision={rel.startPrecision} approx={rel.approx} edge="start" ariaLabel="Since"
+              placeholder={bar?.auto ? formatLooseDate(bar.item.start, bar.item.startPrecision) : 'mm/dd/yyyy'} onCommit={(v) => save(v, 'keep')} />
+            <span className="muted small">through</span>
+            <LooseDateInput value={rel.end && rel.end !== 'present' ? rel.end : ''} precision={rel.endPrecision} edge="end" ariaLabel="Until"
+              placeholder="now" presentWords onCommit={(v) => save('keep', v)} />
+          </div>
+          <p className="muted small">
+            A year is enough (2005), ~ for approximate. Blank “through” = still true.
+            {bar?.auto && ` Without a date, it starts on ${bar.item.start === link.other.birthday ? `${link.other.firstName || 'their'}’s birthday` : 'the wedding date'}.`}
+            {' '}It ends when {link.other.kind === 'pet' ? 'the pet' : 'they'} passed away, if that’s on their timeline.
+          </p>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Pick someone, say how they're related, and optionally when it started. */
+export function LinkForm({ person, onDone, initialStart }: {
+  person: Person;
+  onDone: () => void;
+  initialStart?: LooseDate;
+}) {
   const db = useDB();
   const typeList = useId();
-  const [adding, setAdding] = useState(false);
   const [target, setTarget] = useState<Person | null>(null);
   const [type, setType] = useState('');
   const [inverse, setInverse] = useState('');
   const [inverseTouched, setInverseTouched] = useState(false);
   const [family, setFamily] = useState(true);
-  const links = linksFor(db, person.id);
+  const [since, setSince] = useState<LooseDate | null>(initialStart || null);
+  const [until, setUntil] = useState<LooseDate | null>(null);
   const self = db.people.find((p) => p.id === db.selfId);
   const known = db.relationshipTypes.find((r) => r.name.toLowerCase() === type.trim().toLowerCase());
 
@@ -154,15 +281,6 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
     if (!inverseTouched) setInverse(inverseOf(db, t));
   };
 
-  const reset = () => {
-    setTarget(null);
-    setType('');
-    setInverse('');
-    setInverseTouched(false);
-    setFamily(true);
-    setAdding(false);
-  };
-
   const save = () => {
     if (!target || !type.trim()) return;
     const t = type.trim();
@@ -175,67 +293,95 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
       add.push({ name: inv, inverse: t, family, generation: 0 });
     }
     if (add.length) setRelationshipTypes([...cur.relationshipTypes, ...add]);
-    addRelationship(person.id, target.id, t, inv);
-    reset();
+    addRelationship(person.id, target.id, t, inv, toDates(since, until));
+    onDone();
   };
 
   const name = person.id === db.selfId ? 'you' : person.firstName || 'this person';
   const targetName = target ? (target.id === db.selfId ? 'you' : target.firstName || 'they') : 'they';
 
   return (
+    <div className="add-link">
+      {target ? (
+        <div className="picked">
+          <Avatar person={target} size={24} /> {target.id === db.selfId ? 'You' : displayName(target)}
+          <button className="icon" onClick={() => setTarget(null)}>×</button>
+        </div>
+      ) : (
+        <div className="row">
+          <PersonPicker excludeId={person.id} onPick={pick} allowCreate familyName={person.kind === 'person' ? person.lastName : ''}
+            placeholder="Find or add someone…" />
+          {self && self.id !== person.id && <button onClick={() => pick(self)}>Me</button>}
+        </div>
+      )}
+      <datalist id={typeList}>{db.relationshipTypes.map((r) => <option key={r.name} value={r.name} />)}</datalist>
+      <label className="field">
+        <span>{`${cap(isAre(targetName))} ${possessive(name)}…`}</span>
+        <input value={type} list={typeList} placeholder="e.g. Husband" onChange={(e) => chooseType(e.target.value)} />
+      </label>
+      <label className="field">
+        <span>{`…and ${isAre(name)} ${possessive(targetName)}`}</span>
+        <input value={inverse} list={typeList} placeholder="e.g. Wife (leave blank for one-way)"
+          onChange={(e) => { setInverse(e.target.value); setInverseTouched(true); }} />
+      </label>
+      {type.trim() && !known && (
+        <label className="check small">
+          <input type="checkbox" checked={family} onChange={(e) => setFamily(e.target.checked)} />
+          “{type.trim()}” is a family relationship (shows in Families)
+        </label>
+      )}
+      <div className="field">
+        <span>When (optional — puts it on the timeline)</span>
+        <div className="tag-period-row">
+          <span className="muted small">Since</span>
+          <LooseDateInput value={since?.date || ''} precision={since?.precision} approx={since?.approx} edge="start" ariaLabel="Since"
+            placeholder="mm/dd/yyyy" onCommit={setSince} />
+          <span className="muted small">through</span>
+          <LooseDateInput value={until?.date || ''} precision={until?.precision} edge="end" ariaLabel="Until" placeholder="now" presentWords onCommit={setUntil} />
+        </div>
+      </div>
+      <div className="row">
+        <button onClick={onDone}>Cancel</button>
+        <button className="primary" disabled={!target || !type.trim()} onClick={save}>Link</button>
+      </div>
+    </div>
+  );
+}
+
+export function Relationships({ person, onOpen }: { person: Person; onOpen: (id: string) => void }) {
+  const db = useDB();
+  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<LinkView | null>(null);
+  const links = linksFor(db, person.id);
+
+  return (
     <div className="relationships">
       {links.length === 0 && !adding && <p className="muted">No linked people yet.</p>}
       <ul className="link-list">
-        {links.map(({ rel, other, label }) => (
-          <li key={rel.id}>
-            <button className="link-person" onClick={() => onOpen(other.id)}>
-              <Avatar person={other} size={28} />
-              <span>{other.id === db.selfId ? 'You' : displayName(other)}</span>
-              {!other.met && <span className="badge muted">not met</span>}
-            </button>
-            <span className="rel-label">{label}</span>
-            <button className="icon" title="Remove link (both directions)" onClick={() => deleteRelationship(rel.id)}>×</button>
-          </li>
-        ))}
+        {links.map((l) => {
+          const { rel, other, label } = l;
+          const when = relDatesText(rel);
+          return (
+            <li key={rel.id}>
+              <button className="link-person" onClick={() => onOpen(other.id)}>
+                <Avatar person={other} size={28} />
+                <span>{other.id === db.selfId ? 'You' : displayName(other)}</span>
+                {!other.met && <span className="badge muted">not met</span>}
+              </button>
+              <button className="rel-label" onClick={() => setOpen(l)} title="Dates / remove">
+                {label}{when && <span className="rel-when">{when}</span>}
+              </button>
+              <button className="icon" title="Remove link (both directions)" onClick={() => deleteRelationship(rel.id)}>×</button>
+            </li>
+          );
+        })}
       </ul>
       {adding ? (
-        <div className="add-link">
-          {target ? (
-            <div className="picked">
-              <Avatar person={target} size={24} /> {target.id === db.selfId ? 'You' : displayName(target)}
-              <button className="icon" onClick={() => setTarget(null)}>×</button>
-            </div>
-          ) : (
-            <div className="row">
-              <PersonPicker excludeId={person.id} onPick={pick} allowCreate familyName={person.kind === 'person' ? person.lastName : ''}
-                placeholder="Find or add someone…" />
-              {self && self.id !== person.id && <button onClick={() => pick(self)}>Me</button>}
-            </div>
-          )}
-          <datalist id={typeList}>{db.relationshipTypes.map((r) => <option key={r.name} value={r.name} />)}</datalist>
-          <label className="field">
-            <span>{`${cap(isAre(targetName))} ${possessive(name)}…`}</span>
-            <input value={type} list={typeList} placeholder="e.g. Husband" onChange={(e) => chooseType(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>{`…and ${isAre(name)} ${possessive(targetName)}`}</span>
-            <input value={inverse} list={typeList} placeholder="e.g. Wife (leave blank for one-way)"
-              onChange={(e) => { setInverse(e.target.value); setInverseTouched(true); }} />
-          </label>
-          {type.trim() && !known && (
-            <label className="check small">
-              <input type="checkbox" checked={family} onChange={(e) => setFamily(e.target.checked)} />
-              “{type.trim()}” is a family relationship (shows in Families)
-            </label>
-          )}
-          <div className="row">
-            <button onClick={reset}>Cancel</button>
-            <button className="primary" disabled={!target || !type.trim()} onClick={save}>Link</button>
-          </div>
-        </div>
+        <LinkForm person={person} onDone={() => setAdding(false)} />
       ) : (
         <button className="link" onClick={() => setAdding(true)}>+ Link to another person or pet</button>
       )}
+      {open && <LinkDialog person={person} link={open} onClose={() => setOpen(null)} onOpen={onOpen} />}
     </div>
   );
 }

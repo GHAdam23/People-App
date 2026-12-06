@@ -1,21 +1,22 @@
 import { useMemo, useState } from 'react';
-import { update, useDB } from '../store';
+import { addTag, tagPeople } from '../actions';
+import { getDB, useDB } from '../store';
 import { emptyQuery, isEmptyQuery, runQuery, type Query } from '../search';
 import type { Database, Person } from '../types';
-import { displayName, download, fmtDate, nowStamp, sortKey } from '../util';
+import { displayName, download, fmtDate, sortKey } from '../util';
 import { fmtRange, itemColor, itemLabel } from './Timeline';
 import { Avatar, ChipPicker } from './ui';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-type GroupBy = 'none' | 'tag' | 'location' | 'list' | 'lastName';
+type GroupBy = 'none' | 'tag' | 'location' | 'lastName';
 
 function csvCell(s: string) {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export function peopleToCsv(db: Database, people: Person[]): string {
-  const head = ['Type', 'Title', 'First', 'Middle', 'Last', 'Suffix', 'Nickname', 'Former name', 'Met', 'Birthday', 'Place met', 'Phones', 'Emails', 'Addresses', 'Tags', 'Locations', 'Lists', 'Added', 'Edited'];
+  const head = ['Type', 'Title', 'First', 'Middle', 'Last', 'Suffix', 'Nickname', 'Former name', 'Met', 'Birthday', 'Place met', 'Phones', 'Emails', 'Addresses', 'Tags', 'Locations', 'Flagged', 'Added', 'Edited'];
   const rows = people.map((p) => {
     const items = db.timeline.filter((t) => t.personId === p.id);
     const tags = [...new Set(items.filter((t) => t.tagId).map((t) => itemLabel(db, t)))];
@@ -25,18 +26,19 @@ export function peopleToCsv(db: Database, people: Person[]): string {
       p.kind === 'pet' ? `Pet${p.species ? ` (${p.species})` : ''}` : 'Person', p.title, p.firstName, p.middleName, p.lastName, p.suffix,
       p.nickname, p.formerName, p.met ? 'Yes' : 'No', p.birthday, p.placeMet,
       lv(p.phones), lv(p.emails), lv(p.addresses), tags.join('; '), places.join('; '),
-      db.lists.filter((l) => p.listIds.includes(l.id)).map((l) => l.name).join('; '),
+      p.listIds.includes('list-flagged') ? 'Yes' : '',
       p.createdAt, p.updatedAt,
     ].map((v) => csvCell(String(v))).join(',');
   });
   return [head.join(','), ...rows].join('\n');
 }
 
-export function SearchView({ onOpen, initialListId }: { onOpen: (id: string) => void; initialListId?: string }) {
+export function SearchView({ onOpen, flagged }: { onOpen: (id: string) => void; flagged?: boolean }) {
   const db = useDB();
-  const [q, setQ] = useState<Query>(() => ({ ...emptyQuery(), listIds: initialListId ? [initialListId] : [] }));
+  const [q, setQ] = useState<Query>(() => ({ ...emptyQuery(), flagged: !!flagged }));
   const [groupBy, setGroupBy] = useState<GroupBy>('none');
-  const [listTarget, setListTarget] = useState('');
+  const [tagName, setTagName] = useState('');
+  const [tagged, setTagged] = useState('');
   const set = (patch: Partial<Query>) => setQ({ ...q, ...patch });
 
   const hits = useMemo(
@@ -53,7 +55,6 @@ export function SearchView({ onOpen, initialListId }: { onOpen: (id: string) => 
       let keys: string[] = [];
       if (groupBy === 'tag') keys = [...new Set(items.filter((t) => t.tagId).map((t) => itemLabel(db, t)))];
       if (groupBy === 'location') keys = [...new Set(items.filter((t) => t.placeId).map((t) => itemLabel(db, t)))];
-      if (groupBy === 'list') keys = db.lists.filter((l) => person.listIds.includes(l.id)).map((l) => l.name);
       if (groupBy === 'lastName') keys = [person.lastName || '(no last name)'];
       if (!keys.length) keys = ['(none)'];
       keys.forEach(bump);
@@ -61,14 +62,13 @@ export function SearchView({ onOpen, initialListId }: { onOpen: (id: string) => 
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [hits, groupBy, db]);
 
-  const addAllToList = () => {
-    if (!listTarget) return;
-    const ids = new Set(hits.map((h) => h.person.id));
-    update((d) => ({
-      ...d,
-      people: d.people.map((p) =>
-        ids.has(p.id) && !p.listIds.includes(listTarget) ? { ...p, listIds: [...p.listIds, listTarget], updatedAt: nowStamp() } : p),
-    }));
+  const tagAll = () => {
+    const n = tagName.trim();
+    if (!n || !hits.length) return;
+    const tag = getDB().tags.find((t) => t.name.toLowerCase() === n.toLowerCase()) || addTag(n);
+    tagPeople(hits.map((h) => h.person.id), tag.id);
+    setTagged(`Tagged ${hits.length} “${tag.name}”`);
+    setTagName('');
   };
 
   const yearOptions = (() => {
@@ -100,8 +100,8 @@ export function SearchView({ onOpen, initialListId }: { onOpen: (id: string) => 
           <ChipPicker options={db.relationshipTypes.map((e) => ({ id: e.name, name: e.name }))} selected={q.relTypes}
             onChange={(relTypes) => set({ relTypes })} placeholder="Any relationship" />
         </label>
-        <label className="field"><span>Lists</span>
-          <ChipPicker options={db.lists} selected={q.listIds} onChange={(listIds) => set({ listIds })} placeholder="Any list" />
+        <label className="check">
+          <input type="checkbox" checked={q.flagged} onChange={(e) => set({ flagged: e.target.checked })} /> Flagged only ⚑
         </label>
 
         <fieldset className="field">
@@ -158,15 +158,15 @@ export function SearchView({ onOpen, initialListId }: { onOpen: (id: string) => 
             <label className="inline">Count by
               <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
                 <option value="none">—</option><option value="tag">Tag</option><option value="location">Location</option>
-                <option value="list">List</option><option value="lastName">Last name</option>
+                <option value="lastName">Last name</option>
               </select>
             </label>
             <span className="spacer" />
-            <select value={listTarget} onChange={(e) => setListTarget(e.target.value)} aria-label="List to add to">
-              <option value="">Add all to list…</option>
-              {db.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select>
-            <button disabled={!listTarget || !hits.length} onClick={addAllToList}>Add</button>
+            <input className="tag-all" value={tagName} list="search-tag-names" placeholder="Tag all results…" aria-label="Tag all results"
+              onChange={(e) => { setTagName(e.target.value); setTagged(''); }} onKeyDown={(e) => e.key === 'Enter' && tagAll()} />
+            <datalist id="search-tag-names">{db.tags.map((t) => <option key={t.id} value={t.name} />)}</datalist>
+            <button disabled={!tagName.trim() || !hits.length} onClick={tagAll}>Tag</button>
+            {tagged && <span className="muted small">{tagged}</span>}
             <button disabled={!hits.length} onClick={() => download(`people-search-${fmtDate(new Date().toISOString().slice(0, 10)).replace(/[ ,]+/g, '-')}.csv`, peopleToCsv(db, hits.map((h) => h.person)), 'text/csv')}>
               Export CSV
             </button>

@@ -108,15 +108,35 @@ export function removePersonTag(personId: string, tagId: string) {
 
 // ---- relationships -------------------------------------------------------
 
-export function addRelationship(fromId: string, toId: string, type: string, alsoInverse: string) {
+export function addRelationship(fromId: string, toId: string, type: string, alsoInverse: string,
+  dates: Partial<Pick<Relationship, 'start' | 'end' | 'startPrecision' | 'endPrecision' | 'approx'>> = {}) {
+  const clean = Object.fromEntries(Object.entries(dates).filter(([, v]) => v !== undefined && v !== ''));
   update((db) => {
     const pairId = uid();
     const rels: Relationship[] = [
       ...db.relationships,
-      { id: uid(), fromId, toId, type, pairId, createdAt: nowStamp() },
+      { id: uid(), fromId, toId, type, pairId, createdAt: nowStamp(), ...clean },
     ];
-    if (alsoInverse) rels.push({ id: uid(), fromId: toId, toId: fromId, type: alsoInverse, pairId, createdAt: nowStamp() });
+    if (alsoInverse) rels.push({ id: uid(), fromId: toId, toId: fromId, type: alsoInverse, pairId, createdAt: nowStamp(), ...clean });
     return { ...db, relationships: rels, people: touch(db, fromId, toId) };
+  });
+}
+
+/** Dates for a link (both directions of the pair). */
+export function setRelationshipDates(id: string, dates: Pick<Relationship, 'start' | 'end' | 'startPrecision' | 'endPrecision' | 'approx'>) {
+  update((db) => {
+    const r = db.relationships.find((x) => x.id === id);
+    if (!r) return db;
+    const clean = Object.fromEntries(Object.entries(dates).filter(([, v]) => v !== undefined && v !== ''));
+    return {
+      ...db,
+      relationships: db.relationships.map((x) => {
+        if (!(x.id === id || (r.pairId && x.pairId === r.pairId))) return x;
+        const { start: _s, end: _e, startPrecision: _sp, endPrecision: _ep, approx: _a, ...rest } = x;
+        return { ...rest, ...clean };
+      }),
+      people: touch(db, r.fromId, r.toId),
+    };
   });
 }
 
@@ -224,19 +244,14 @@ export function deletePlace(id: string) {
   });
 }
 
-export function addList(name: string) {
-  update((db) => ({ ...db, lists: [...db.lists, { id: uid(), name: name.trim() }] }));
-}
-export function renameList(id: string, name: string) {
-  update((db) => ({ ...db, lists: db.lists.map((l) => (l.id === id ? { ...l, name } : l)) }), `list:${id}`);
-}
-export function deleteList(id: string) {
-  update((db) => ({
-    ...db,
-    lists: db.lists.filter((l) => l.id !== id),
-    people: db.people.map((p) => (p.listIds.includes(id) ? { ...p, listIds: p.listIds.filter((x) => x !== id) } : p)),
-    deleted: markDeleted(db, [id]),
-  }));
+/** Tag many people at once (Search → "Tag all results"). Undated, like adding a tag by hand. */
+export function tagPeople(personIds: string[], tagId: string) {
+  update((db) => {
+    const add = personIds
+      .filter((pid) => !db.timeline.some((t) => t.personId === pid && t.tagId === tagId))
+      .map((pid): TimelineItem => ({ id: uid(), personId: pid, laneId: 'lane-tags', start: '', end: '', tagId, note: '' }));
+    return add.length ? { ...db, timeline: [...db.timeline, ...add], people: touch(db, ...add.map((a) => a.personId)) } : db;
+  });
 }
 
 /** A custom lane on everyone's timeline, or (with personId) on one contact's only. */
@@ -252,6 +267,18 @@ export function setLaneScope(id: string, personId: string | undefined) {
       if (l.id !== id) return l;
       const { personId: _old, ...rest } = l;
       return personId ? { ...rest, personId } : rest;
+    }),
+  }));
+}
+/** Remove a shared lane from one contact's timeline (or bring it back). Their entries on it are kept. */
+export function setLaneHidden(id: string, personId: string, hidden: boolean) {
+  update((db) => ({
+    ...db,
+    lanes: db.lanes.map((l) => {
+      if (l.id !== id) return l;
+      const set = new Set(l.hiddenFor || []);
+      if (hidden) set.add(personId); else set.delete(personId);
+      return set.size ? { ...l, hiddenFor: [...set] } : (({ hiddenFor: _h, ...rest }) => rest)(l);
     }),
   }));
 }

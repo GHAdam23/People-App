@@ -2,14 +2,14 @@ import { useId, useState } from 'react';
 import { addPlace, addTag, deleteTimelineItem, saveTimelineItem, setEventTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { DatePrecision, TimelineItem } from '../types';
-import { todayISO, uid } from '../util';
+import { lanesFor, todayISO, uid } from '../util';
 import { LooseDateInput, Modal } from './ui';
 
 export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onClose: () => void }) {
   const db = useDB();
   const listId = useId();
   const [laneId, setLaneId] = useState(item.laneId);
-  const lanes = db.lanes.filter((l) => !l.personId || l.personId === item.personId);
+  const lanes = lanesFor(db, item.personId).filter((l) => l.kind !== 'people');
   const lane = lanes.find((l) => l.id === laneId) || lanes[0];
   const isEvent = lane.kind === 'events';
   const initialName =

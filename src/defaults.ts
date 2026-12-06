@@ -60,6 +60,7 @@ export const DEFAULT_LANES: Lane[] = [
   { id: 'lane-events', name: 'Life events', kind: 'events', builtIn: true },
   { id: 'lane-tags', name: 'Tags', kind: 'tags', builtIn: true },
   { id: 'lane-locations', name: 'Location', kind: 'locations', builtIn: true },
+  { id: 'lane-people', name: 'Relationships', kind: 'people', builtIn: true },
 ];
 
 export const TAG_COLORS = [
@@ -128,7 +129,27 @@ export function normalize(db: Partial<Database>): Database {
   }
   if (!db.lists?.length) out.lists = base.lists;
   if (!db.lanes?.length) out.lanes = base.lanes;
-  for (const l of DEFAULT_LANES) if (!out.lanes.some((x) => x.id === l.id)) out.lanes.unshift({ ...l });
+  for (const l of DEFAULT_LANES) {
+    if (out.lanes.some((x) => x.id === l.id)) continue;
+    // New built-in lanes go after the other built-ins, older ones at the top.
+    if (l.id === 'lane-people') out.lanes.splice(out.lanes.filter((x) => x.builtIn).length, 0, { ...l });
+    else out.lanes.unshift({ ...l });
+  }
+  // Lists were folded into tags (round 4): only the built-in "Flagged" list remains.
+  const extraLists = out.lists.filter((l) => l.id !== FLAGGED_LIST_ID);
+  if (extraLists.length) {
+    for (const l of extraLists) {
+      let tag = out.tags.find((t) => t.name.toLowerCase() === l.name.toLowerCase());
+      if (!tag) { tag = { id: l.id, name: l.name, color: TAG_COLORS[out.tags.length % TAG_COLORS.length] }; out.tags = [...out.tags, tag]; }
+      for (const p of out.people) {
+        if (p.listIds.includes(l.id) && !out.timeline.some((t) => t.personId === p.id && t.tagId === tag!.id)) {
+          out.timeline = [...out.timeline, { id: `${l.id}-${p.id}`, personId: p.id, laneId: 'lane-tags', start: '', end: '', tagId: tag.id, note: '' }];
+        }
+      }
+    }
+    out.people = out.people.map((p) => ({ ...p, listIds: p.listIds.filter((x) => x === FLAGGED_LIST_ID) }));
+  }
+  out.lists = [{ id: FLAGGED_LIST_ID, name: 'Flagged' }];
   if (!db.eventTypes) out.eventTypes = base.eventTypes;
   if (!db.relationshipTypes) out.relationshipTypes = base.relationshipTypes;
   out.deleted = db.deleted || {};
@@ -141,6 +162,8 @@ export function normalize(db: Partial<Database>): Database {
     return x;
   });
   out.lanes = out.lanes.filter((l) => !l.personId || out.people.some((p) => p.id === l.personId));
+  // A lane can't be removed from one contact if it's one of the core lanes.
+  out.lanes = out.lanes.map((l) => (l.hiddenFor && (l.kind === 'events' || l.kind === 'tags') ? { ...l, hiddenFor: undefined } : l));
   if ((db.version || 1) < 2) {
     // v2: new default relationship types; known family words become family links.
     const names = new Set(out.relationshipTypes.map((t) => t.name.toLowerCase()));

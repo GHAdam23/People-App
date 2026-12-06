@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import {
-  addLane, addList, addPlace, addTag, deleteLane, deleteList, deletePlace, deleteTag, moveLane, renameLane,
-  renameList, setEventTypes, setRelationshipTypes, updatePlace, updateTag,
+  addLane, addPlace, addTag, deleteLane, deletePlace, deleteTag, moveLane, renameLane,
+  setEventTypes, setRelationshipTypes, updatePlace, updateTag,
 } from '../actions';
 import { normalize } from '../defaults';
 import { mergeDatabases } from '../merge';
@@ -200,7 +200,9 @@ export function SettingsView() {
             {db.lanes.map((l, i) => (
               <li key={l.id}>
                 <input value={l.name} onChange={(e) => renameLane(l.id, e.target.value)} />
-                <span className="muted small">{l.builtIn ? l.kind : l.personId ? `only ${db.people.find((p) => p.id === l.personId)?.firstName || '?'}` : 'everyone'}</span>
+                <span className="muted small" title={l.hiddenFor?.length ? `Removed from: ${l.hiddenFor.map((id) => db.people.find((p) => p.id === id)?.firstName || '?').join(', ')}` : undefined}>
+                  {l.personId ? `only ${db.people.find((p) => p.id === l.personId)?.firstName || '?'}` : l.hiddenFor?.length ? `everyone but ${l.hiddenFor.length}` : 'everyone'}
+                </span>
                 <button className="icon" disabled={i === 0} onClick={() => moveLane(l.id, -1)} title="Move up">↑</button>
                 <button className="icon" disabled={i === db.lanes.length - 1} onClick={() => moveLane(l.id, 1)} title="Move down">↓</button>
                 {!l.builtIn && <button className="icon" title="Delete lane" onClick={() => confirm(`Delete lane “${l.name}” and everything on it?`) && deleteLane(l.id)}>×</button>}
@@ -229,20 +231,6 @@ export function SettingsView() {
           <AddRow placeholder="e.g. Baptism" onAdd={(v) => setEventTypes([...db.eventTypes, v])} />
         </Section>
 
-        <Section title="Lists">
-          <p className="muted small">Flag people into lists to refine later (“Flagged” is the quick-flag list).</p>
-          <ul className="edit-list">
-            {db.lists.map((l) => (
-              <li key={l.id}>
-                <input value={l.name} onChange={(e) => renameList(l.id, e.target.value)} />
-                <span className="muted small">{db.people.filter((p) => p.listIds.includes(l.id)).length}</span>
-                <a className="small" href={`#/search?list=${l.id}`}>view</a>
-                {l.id !== 'list-flagged' && <button className="icon" onClick={() => confirm(`Delete list “${l.name}”? People stay.`) && deleteList(l.id)}>×</button>}
-              </li>
-            ))}
-          </ul>
-          <AddRow placeholder="e.g. Christmas cards" onAdd={addList} />
-        </Section>
       </div>
 
       <RelationshipTypesSection />

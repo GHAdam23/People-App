@@ -15,7 +15,7 @@ import { Avatar } from './components/ui';
 
 type Route =
   | { view: 'people'; id?: string; edit?: boolean }
-  | { view: 'search'; listId?: string }
+  | { view: 'search'; flagged?: boolean }
   | { view: 'families'; id?: string }
   | { view: 'calendar' }
   | { view: 'settings' };
@@ -25,7 +25,7 @@ function parseHash(): Route {
   const [path, query = ''] = h.split('?');
   const [a, b] = path.split('/');
   if (a === 'person') return { view: 'people', id: b, edit: new URLSearchParams(query).has('edit') };
-  if (a === 'search') return { view: 'search', listId: new URLSearchParams(query).get('list') || undefined };
+  if (a === 'search') { const ps = new URLSearchParams(query); return { view: 'search', flagged: ps.has('flagged') || ps.get('list') === 'list-flagged' }; }
   if (a === 'families') return { view: 'families', id: b };
   if (a === 'settings') return { view: 'settings' };
   if (a === 'calendar') return { view: 'calendar' };
@@ -36,11 +36,11 @@ const go = (hash: string) => { location.hash = hash; };
 
 function SyncBadge() {
   const s = useSync();
-  if (s.fileStatus === 'linked') return <a className="sync ok" href="#/settings" title={`Saving to ${s.fileName}`}>● Synced to file</a>;
+  if (s.fileStatus === 'linked') return <a className="sync ok" href="#/settings" title={`Saving to ${s.fileName}`}>●<span className="sync-label"> Synced to file</span></a>;
   if (s.fileStatus === 'needs-permission')
-    return <button className="sync warn" onClick={() => reconnectFile()} title={`Click to let the app keep writing ${s.fileName}`}>● Reconnect file</button>;
-  if (s.fileStatus === 'error') return <a className="sync err" href="#/settings" title={s.error}>● Sync problem</a>;
-  return <a className="sync" href="#/settings" title="Saved in this browser only. Link a file in Settings to back up and sync.">● This device only</a>;
+    return <button className="sync warn" onClick={() => reconnectFile()} title={`Click to let the app keep writing ${s.fileName}`}>●<span className="sync-label"> Reconnect file</span></button>;
+  if (s.fileStatus === 'error') return <a className="sync err" href="#/settings" title={s.error}>●<span className="sync-label"> Sync problem</span></a>;
+  return <a className="sync" href="#/settings" title="Saved in this browser only. Link a file in Settings to back up and sync.">●<span className="sync-label"> This device only</span></a>;
 }
 
 /** First run: the user's own entry comes first, since many links point to them. */
@@ -185,7 +185,7 @@ export function App() {
   return (
     <div className={`app view-${route.view} ${person ? 'has-person' : ''}`}>
       <header className="topbar">
-        <a className="brand" href="#/"><img src="./icon.svg" alt="" /> People</a>
+        <a className="brand" href="#/"><img src="./icon.svg" alt="" /> People App</a>
         <nav>
           <a className={route.view === 'people' ? 'on' : ''} href={person ? `#/person/${person.id}` : '#/'}>People</a>
           <a className={route.view === 'search' ? 'on' : ''} href="#/search">Search</a>
@@ -220,7 +220,7 @@ export function App() {
             </div>
           )
         )}
-        {!needsSelf && route.view === 'search' && <SearchView key={route.listId || ''} initialListId={route.listId} onOpen={(id) => go(`#/person/${id}`)} />}
+        {!needsSelf && route.view === 'search' && <SearchView key={route.flagged ? 'f' : ''} flagged={route.flagged} onOpen={(id) => go(`#/person/${id}`)} />}
         {!needsSelf && route.view === 'families' && <FamilyView focusId={route.id} />}
         {route.view === 'settings' && <SettingsView />}
         {!needsSelf && route.view === 'calendar' && <CalendarView />}

@@ -58,6 +58,12 @@ export interface Relationship {
   /** both directions of one link share a pairId and are deleted together */
   pairId: string;
   createdAt: string;
+  /** when the relationship began / ended (married 2005, adopted 2019…); shared by both directions */
+  start?: ISODate;
+  end?: ISODate | 'present' | '';
+  startPrecision?: DatePrecision;
+  endPrecision?: DatePrecision;
+  approx?: boolean;
 }
 
 export interface RelationshipType {
@@ -83,7 +89,8 @@ export interface NamedList {
   name: string;
 }
 
-export type LaneKind = 'events' | 'tags' | 'locations' | 'custom';
+/** 'people' = the Relationships lane, drawn from links (it has no timeline items of its own) */
+export type LaneKind = 'events' | 'tags' | 'locations' | 'people' | 'custom';
 
 export interface Lane {
   id: string;
@@ -92,6 +99,8 @@ export interface Lane {
   builtIn: boolean;
   /** set = a lane on this one contact's timeline only; unset = on everyone's */
   personId?: string;
+  /** contacts this shared lane is removed from */
+  hiddenFor?: string[];
 }
 
 export interface TimelineItem {

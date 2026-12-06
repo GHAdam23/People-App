@@ -1,4 +1,4 @@
-import type { DatePrecision, ISODate, Person, TimelineItem } from './types';
+import type { DatePrecision, ISODate, Lane, Person, TimelineItem } from './types';
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -271,3 +271,7 @@ export function formatLooseDate(d: ISODate, precision: DatePrecision = 'day', ap
   const s = precision === 'year' ? y : precision === 'month' ? `${m}/${y}` : `${m}/${day}/${y}`;
   return approx ? `~${s}` : s;
 }
+
+/** Lanes on one contact's timeline: shared lanes (unless removed from them) plus their own. */
+export const lanesFor = (db: { lanes: Lane[] }, personId: string): Lane[] =>
+  db.lanes.filter((l) => (!l.personId || l.personId === personId) && !l.hiddenFor?.includes(personId));
