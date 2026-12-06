@@ -1,5 +1,5 @@
 import type { Database, Person, TimelineItem } from './types';
-import { dayNum, overlaps } from './util';
+import { dayNum, overlaps, previousNamesText } from './util';
 
 export interface Query {
   text: string;
@@ -62,7 +62,7 @@ export function personText(p: Person, db: Database): string {
   const lv = (xs: { label: string; value: string }[]) => xs.map((x) => `${x.label} ${x.value}`).join(' ');
   const items = db.timeline.filter((t) => t.personId === p.id);
   return [
-    p.title, p.firstName, p.middleName, p.lastName, p.suffix, p.formerName, p.nickname, p.species, p.placeMet, p.notes,
+    p.title, p.firstName, p.middleName, p.lastName, p.suffix, previousNamesText(p), p.nickname, p.species, p.placeMet, p.notes,
     lv(p.phones), lv(p.emails), lv(p.addresses), lv(p.favorites), lv(p.customFields), lv(p.links || []),
     p.attachments.map((a) => a.name).join(' '),
     items.map((t) => `${t.text || ''} ${t.note} ${t.eventType || ''}`).join(' '),

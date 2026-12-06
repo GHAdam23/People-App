@@ -6,12 +6,14 @@ import { FLAGGED_LIST_ID } from '../defaults';
 import { getDB, useDB } from '../store';
 import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
-  ageText, daysUntilAnniversary, lifeAge, passedAwayText, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
+  ageText, daysUntilAnniversary, lifeAge, passedAwayText, previousNamesLine, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
   dayNum, fromDayNum,
   imageToThumb, nowStamp, parseLooseDate, todayISO, uid, type LooseDate,
 } from '../util';
 import { yourFamily } from './FamilyView';
 import { WebLinks } from './WebLinks';
+import { PreviousNamesEditor } from './Names';
+import { MergeDialog } from './MergeDialog';
 import { TimelineItemEditor } from './TimelineItemEditor';
 import { linksFor, Relationships } from './Relationships';
 import { CakeIcon, Timeline } from './Timeline';
@@ -249,6 +251,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const fileInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(startEditing);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [merging, setMerging] = useState<string | null>(null); // null = closed; '' = pick the other entry
   const [firstMetDraft, setFirstMetDraft] = useState<TimelineItem | null>(null);
   const firstMet = db.timeline.some((t) => t.personId === person.id && t.eventType === 'First met');
   const set = (patch: Partial<Person>, key = Object.keys(patch).join(',')) => updatePerson(person.id, patch, key);
@@ -341,13 +344,18 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   <TextField label="Last" value={person.lastName} onChange={(v) => set({ lastName: v })} />
                   <TextField label="Suffix" value={person.suffix} onChange={(v) => set({ suffix: v })} list="suffixes" placeholder="Jr.…" />
                   <TextField label="Nickname" value={person.nickname} onChange={(v) => set({ nickname: v })} />
-                  <TextField label="Maiden / former name" value={person.formerName} onChange={(v) => set({ formerName: v })} />
                 </div>
               )}
+              {!isPet && <PreviousNamesEditor person={person} onChange={(previousNames) => set({ previousNames }, 'previousNames')} />}
               {dupes.length > 0 && (
                 <p className="dupes small">
                   <strong>Possible duplicate:</strong>{' '}
-                  {dupes.map((d) => <a key={d.person.id} href={`#/person/${d.person.id}`}>{displayName(d.person)} ({d.reason.toLowerCase()})</a>)}
+                  {dupes.map((d) => (
+                    <span key={d.person.id}>
+                      <a href={`#/person/${d.person.id}`}>{displayName(d.person)} ({d.reason.toLowerCase()})</a>{' '}
+                      <button className="link small" onClick={() => setMerging(d.person.id)}>merge</button>
+                    </span>
+                  ))}
                 </p>
               )}
               <div className="form-grid details">
@@ -378,12 +386,12 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
           ) : (
             <>
               <h1>{fullName(person)}</h1>
-              {(isPet || person.nickname || person.formerName) && (
+              {(isPet || person.nickname || previousNamesLine(person)) && (
                 <div className="muted subtitle">
                   {[
                     isPet && `🐾 ${person.species || 'Pet'}`,
                     person.nickname && `“${person.nickname}”`,
-                    person.formerName && `formerly ${person.formerName}`,
+                    previousNamesLine(person),
                   ].filter(Boolean).join(' · ')}
                 </div>
               )}
@@ -442,9 +450,12 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             {editing && person.photo && <button onClick={() => set({ photo: '' }, '')}>Remove photo</button>}
           </div>
           {/* Delete lives in edit mode only (and the sidebar's right-click menu). */}
-          {editing && !isSelf && (
+          {editing && (
             <div className="row wrap delete-row">
-              {confirmDelete ? (
+              <button className="link small" onClick={() => setMerging('')} title="Two entries for the same person (e.g. under a maiden and a married name)? Combine them.">
+                Merge with another entry…
+              </button>
+              {isSelf ? null : confirmDelete ? (
                 <>
                   <span className="small">Delete {person.firstName || 'this entry'}, their timeline and links?</span>
                   <button className="danger" onClick={() => { deletePerson(person.id); onClosed(); }}>Delete</button>
@@ -458,6 +469,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
         </div>
       </header>
 
+      {merging !== null && <MergeDialog person={person} otherId={merging} onClose={() => setMerging(null)} onMerged={(id) => { setEditing(false); onOpen(id); }} />}
       {firstMetDraft && <TimelineItemEditor item={firstMetDraft} onClose={() => setFirstMetDraft(null)} />}
       <Section title="Timeline" id="timeline">
         <Timeline person={person} />
@@ -478,7 +490,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
 
         <Section title="Favorites">
           <LabeledList items={person.favorites} onChange={(favorites) => set({ favorites }, 'favorites')}
-            labelSuggestions={isPet ? ['Treat', 'Toy', 'Food'] : ['Food', 'Color', 'Drink', 'Restaurant', 'Music', 'Movie', 'Book', 'Sports team', 'Hobby', 'Flower', 'Candy']}
+            labelSuggestions={isPet ? ['Treat', 'Toy', 'Food', 'Activity', 'Place'] : db.favoriteTypes}
             valuePlaceholder="e.g. Walleye" addText="Add favorite" />
         </Section>
 

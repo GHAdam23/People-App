@@ -1,3 +1,4 @@
+import { dedupeNamed } from './defaults';
 import type { Database } from './types';
 
 type WithId = { id: string; updatedAt?: string };
@@ -31,8 +32,8 @@ export function mergeDatabases(local: Database, remote: Database): Database {
   const newer = remoteNewer ? remote : local;
   const people = mergeById(local.people, remote.people, deleted, remoteNewer);
   // listIds are stored on people; lists are small settings records
-  return {
-    version: 4,
+  return dedupeNamed({
+    version: 5,
     selfId: newer.selfId || local.selfId || remote.selfId,
     people,
     relationships: mergeById(local.relationships, remote.relationships, deleted, remoteNewer),
@@ -42,9 +43,10 @@ export function mergeDatabases(local: Database, remote: Database): Database {
     lanes: mergeById(local.lanes, remote.lanes, deleted, remoteNewer),
     timeline: mergeById(local.timeline, remote.timeline, deleted, remoteNewer),
     eventTypes: newer.eventTypes,
+    favoriteTypes: newer.favoriteTypes,
     relationshipTypes: newer.relationshipTypes,
     dismissedSuggestions: [...new Set([...(local.dismissedSuggestions || []), ...(remote.dismissedSuggestions || [])])],
     deleted,
     savedAt: newer.savedAt,
-  };
+  });
 }

@@ -1,6 +1,6 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { birthStart, genderOf, kinLinks, kinWord, typesFor, type Kin, type SuggestedLink } from './kinship';
-import { update } from './store';
+import { getDB, update } from './store';
 import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem } from './types';
 import { nowStamp, uid } from './util';
 
@@ -318,6 +318,8 @@ export function deleteTimelineItem(id: string) {
 // ---- settings: tags, places, lists, lanes, types -------------------------
 
 export function addTag(name: string): Tag {
+  const existing = getDB().tags.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (existing) return existing;
   const t: Tag = { id: uid(), name: name.trim(), color: '' };
   update((db) => {
     t.color = TAG_COLORS[db.tags.length % TAG_COLORS.length];
@@ -341,6 +343,8 @@ export function deleteTag(id: string) {
 }
 
 export function addPlace(name: string): Place {
+  const existing = getDB().places.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (existing) return existing; // one location per name
   const p: Place = { id: uid(), name: name.trim() };
   update((db) => ({ ...db, places: [...db.places, p] }));
   return p;
@@ -423,9 +427,105 @@ export function deleteLane(id: string) {
   });
 }
 
+export function setFavoriteTypes(favoriteTypes: string[]) {
+  update((db) => ({ ...db, favoriteTypes }));
+}
 export function setEventTypes(eventTypes: string[]) {
   update((db) => ({ ...db, eventTypes }), 'eventTypes');
 }
 export function setRelationshipTypes(relationshipTypes: Database['relationshipTypes']) {
   update((db) => ({ ...db, relationshipTypes }), 'relTypes');
+}
+
+// ---- merging two entries for the same person ------------------------------
+
+const unionValues = (a: Person['phones'], b: Person['phones']) => {
+  const have = new Set(a.map((x) => `${x.label}|${x.value}`.trim().toLowerCase()));
+  return [...a, ...b.filter((x) => x.value.trim() && !have.has(`${x.label}|${x.value}`.trim().toLowerCase()))];
+};
+
+/**
+ * Fold `dropId` into `keepId`: fields the kept entry lacks are filled in (`choose` picks between
+ * two different values), lists are combined, and the timeline, links, lanes and files all move
+ * over. The dropped entry is deleted. One undo step.
+ */
+export function mergePeople(keepId: string, dropId: string, choose: Partial<Person>, extraNames: Person['previousNames'] = []) {
+  if (keepId === dropId) return;
+  update((db) => {
+    const keep = db.people.find((p) => p.id === keepId);
+    const drop = db.people.find((p) => p.id === dropId);
+    if (!keep || !drop) return db;
+    const fill = <K extends keyof Person>(k: K): Person[K] => (keep[k] ? keep[k] : drop[k]);
+    const merged: Person = {
+      ...keep,
+      title: fill('title'), suffix: fill('suffix'), firstName: fill('firstName'), middleName: fill('middleName'), lastName: fill('lastName'),
+      nickname: fill('nickname'), photo: fill('photo'), birthday: fill('birthday'), placeMet: fill('placeMet'), species: fill('species'),
+      met: keep.met || drop.met,
+      phones: unionValues(keep.phones, drop.phones), emails: unionValues(keep.emails, drop.emails),
+      addresses: unionValues(keep.addresses, drop.addresses), favorites: unionValues(keep.favorites, drop.favorites),
+      customFields: unionValues(keep.customFields, drop.customFields), links: unionValues(keep.links || [], drop.links || []),
+      previousNames: [...(keep.previousNames || []), ...(drop.previousNames || []).filter((n) => !(keep.previousNames || []).some((k) => k.lastName === n.lastName && k.firstName === n.firstName)), ...extraNames],
+      attachments: [...keep.attachments, ...drop.attachments.filter((a) => !keep.attachments.some((k) => k.name === a.name && k.size === a.size))],
+      notes: !drop.notes.trim() || keep.notes.includes(drop.notes.trim()) ? keep.notes : [keep.notes, drop.notes].filter((x) => x.trim()).join('\n\n'),
+      listIds: [...new Set([...keep.listIds, ...drop.listIds])],
+      createdAt: keep.createdAt < drop.createdAt ? keep.createdAt : drop.createdAt,
+      updatedAt: nowStamp(),
+      ...choose,
+    };
+    const removed: string[] = [dropId];
+
+    // Timeline: everything moves over; exact repeats (and an undated copy of a tag already there) go.
+    const key = (t: TimelineItem) => [t.laneId, t.start, t.end, t.tagId, t.placeId, t.eventType, t.text].join('|');
+    const keepItems = db.timeline.filter((t) => t.personId === keepId);
+    const seen = new Set(keepItems.map(key));
+    const keepTags = new Set(keepItems.filter((t) => t.tagId).map((t) => t.tagId));
+    const timeline: TimelineItem[] = [];
+    for (const t of db.timeline) {
+      let x = t.withId === dropId ? { ...t, withId: keepId === t.personId ? undefined : keepId } : t;
+      if (x.personId === dropId) {
+        x = { ...x, personId: keepId };
+        if (seen.has(key(x)) || (x.tagId && !x.start && keepTags.has(x.tagId))) { removed.push(x.id); continue; }
+        seen.add(key(x));
+      }
+      timeline.push(x);
+    }
+
+    // Links: re-pointed; a link between the two entries goes; a second link to someone already
+    // linked goes too (its dates fill in the kept link's if it had none).
+    const keepPairs = new Map<string, Relationship>();
+    for (const r of db.relationships) if (r.fromId === keepId || r.toId === keepId) keepPairs.set(r.fromId === keepId ? r.toId : r.fromId, r);
+    let relationships = db.relationships.map((r) => ({ ...r, fromId: r.fromId === dropId ? keepId : r.fromId, toId: r.toId === dropId ? keepId : r.toId }));
+    const dropPairs = new Set(db.relationships.filter((r) => r.fromId === dropId || r.toId === dropId).map((r) => r.pairId));
+    relationships = relationships.filter((r) => {
+      if (!dropPairs.has(r.pairId)) return true;
+      const other = r.fromId === keepId ? r.toId : r.fromId;
+      if (other === keepId || keepPairs.has(other)) { removed.push(r.id); return false; }
+      return true;
+    });
+    for (const r of db.relationships) {
+      if (!dropPairs.has(r.pairId) || !r.start) continue;
+      const other = r.fromId === dropId ? r.toId : r.fromId;
+      const k = keepPairs.get(other);
+      if (k && !k.start) {
+        relationships = relationships.map((x) => (x.pairId === k.pairId
+          ? { ...x, start: r.start, startPrecision: r.startPrecision, end: r.end, endPrecision: r.endPrecision, approx: r.approx } : x));
+      }
+    }
+
+    const deleted = { ...db.deleted };
+    removed.forEach((id) => { deleted[id] = nowStamp(); });
+    return {
+      ...db,
+      selfId: db.selfId === dropId ? keepId : db.selfId,
+      people: db.people.filter((p) => p.id !== dropId).map((p) => (p.id === keepId ? merged : p)),
+      timeline,
+      relationships,
+      lanes: db.lanes.map((l) => ({
+        ...l,
+        personId: l.personId === dropId ? keepId : l.personId,
+        hiddenFor: l.hiddenFor ? l.hiddenFor.filter((id) => id !== dropId) : l.hiddenFor, // shown unless the kept entry hid it
+      })),
+      deleted,
+    };
+  });
 }

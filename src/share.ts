@@ -65,6 +65,7 @@ export function buildShare(db: Database, o: ShareOptions): ShareFile {
     attachments: f.files ? p.attachments : [],
     placeMet: f.placeMet ? p.placeMet : '',
     listIds: [], // your flags stay yours
+    previousNames: (p.previousNames || []).filter((n) => !n.private), // private names never leave this app
   }));
   const lanes = new Set(o.laneIds);
   const tags = new Set(o.tagIds);
@@ -120,6 +121,7 @@ function mergePerson(mine: Person, theirs: Person): Person {
     phones: unionLV(mine.phones, theirs.phones), emails: unionLV(mine.emails, theirs.emails),
     addresses: unionLV(mine.addresses, theirs.addresses), favorites: unionLV(mine.favorites, theirs.favorites),
     customFields: unionLV(mine.customFields, theirs.customFields), links: unionLV(mine.links || [], theirs.links || []),
+    previousNames: [...(mine.previousNames || []), ...(theirs.previousNames || []).filter((n) => !(mine.previousNames || []).some((m) => m.lastName === n.lastName && m.firstName === n.firstName)).map((n) => ({ ...n, id: uid() }))],
     notes: !theirs.notes || mine.notes.includes(theirs.notes) ? mine.notes : [mine.notes, theirs.notes].filter(Boolean).join('\n\n'),
     attachments: [...mine.attachments, ...theirs.attachments.filter((a) => !mine.attachments.some((m) => m.name === a.name && m.size === a.size))],
     updatedAt: nowStamp(),

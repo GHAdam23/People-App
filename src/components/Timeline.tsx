@@ -426,11 +426,14 @@ export function Timeline({ person }: { person: Person }) {
     return [1, 2, 5, 10, 20, 25].find((st) => st * yearPx >= need) ?? 0;
   })();
 
-  const newItem = (lane: Lane, day: number, tagId?: string): TimelineItem => ({
+  // A click on a lane gives the lane (and tag row), not the date: you're rarely zoomed in far
+  // enough to hit the right day. The clicked year is offered as a hint instead.
+  const [aroundYear, setAroundYear] = useState('');
+  const newItem = (lane: Lane, _day: number, tagId?: string): TimelineItem => ({
     id: '',
     personId: person.id,
     laneId: lane.id,
-    start: fromDayNum(day),
+    start: '',
     end: lane.kind === 'events' ? '' : 'present',
     note: '',
     ...(lane.kind === 'events' ? { eventType: '' } : {}),
@@ -588,7 +591,7 @@ export function Timeline({ person }: { person: Person }) {
                     const tagId = l.rowLabels[row]?.tagId;
                     const day = minDay + Math.floor((e.clientX - rect.left) / ppd);
                     if (l.lane.kind === 'people') setNewLink(fromDayNum(day).slice(0, 4));
-                    else setEditing(newItem(l.lane, day, tagId));
+                    else { setAroundYear(fromDayNum(day).slice(0, 4)); setEditing(newItem(l.lane, day, tagId)); }
                   }}
                 >
                   {l.head > 0 && l.rowLabels.map((_, i) => (
@@ -639,11 +642,11 @@ export function Timeline({ person }: { person: Person }) {
         </div>
       )}
 
-      {editing && <TimelineItemEditor item={editing} onClose={() => setEditing(null)} />}
+      {editing && <TimelineItemEditor item={editing} aroundYear={editing.id ? '' : aroundYear} onClose={() => { setEditing(null); setAroundYear(''); }} />}
       {openLink && <LinkDialog person={person} link={openLink} onClose={() => setOpenLink(null)} onOpen={(id) => { location.hash = `#/person/${id}`; }} />}
       {newLink && (
         <Modal title="Link someone" onClose={() => setNewLink('')}>
-          <LinkForm person={person} initialStart={{ date: `${newLink}-01-01`, precision: 'year', approx: false }} onDone={() => setNewLink('')} />
+          <LinkForm person={person} onDone={() => setNewLink('')} />
         </Modal>
       )}
       {laneDialog && <LaneDialog lane={laneDialog.lane} person={person} onClose={() => setLaneDialog(null)} />}

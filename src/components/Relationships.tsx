@@ -3,7 +3,7 @@ import { acceptSuggestions, addPerson, addRelationship, dismissSuggestion, delet
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
 import { birthStart, guessType, suggestLinks, type SuggestedLink } from '../kinship';
-import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, type LooseDate, sortKey } from '../util';
+import { displayName, findDuplicates, previousNamesText, fmtFuzzy, formatLooseDate, type LooseDate, sortKey } from '../util';
 import { Avatar, LooseDateInput, Modal } from './ui';
 
 export interface LinkView {
@@ -56,7 +56,7 @@ export function PersonPicker(props: {
     return db.people
       .filter((p) => p.id !== props.excludeId)
       .filter((p) => {
-        const hay = `${p.firstName} ${p.middleName} ${p.lastName} ${p.nickname} ${p.formerName}`.toLowerCase();
+        const hay = `${p.firstName} ${p.middleName} ${p.lastName} ${p.nickname} ${previousNamesText(p)}`.toLowerCase();
         return words.every((w) => hay.includes(w));
       })
       .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))

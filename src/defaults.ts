@@ -79,6 +79,12 @@ export const DEFAULT_RELATIONSHIP_TYPES: RelationshipType[] = [
   { name: 'Best friend', inverse: 'Best friend', family: false, generation: 0 },
 ];
 
+export const DEFAULT_FAVORITE_TYPES = [
+  'Food', 'Restaurant', 'Dessert', 'Candy / snack', 'Drink', 'Coffee order', 'Color', 'Flower', 'Music', 'Band / artist', 'Song',
+  'Book', 'Author', 'Movie', 'TV show', 'Podcast', 'Game', 'Activity', 'Hobby', 'Sport', 'Sports team', 'Place', 'Vacation spot',
+  'Holiday', 'Season', 'Animal', 'Store', 'Scent', 'Quote',
+];
+
 export const DEFAULT_LANES: Lane[] = [
   { id: 'lane-events', name: 'Life events', kind: 'events', builtIn: true },
   { id: 'lane-tags', name: 'Tags', kind: 'tags', builtIn: true },
@@ -95,7 +101,7 @@ export const FLAGGED_LIST_ID = 'list-flagged';
 
 export function emptyDatabase(): Database {
   return {
-    version: 4,
+    version: 5,
     selfId: '',
     people: [],
     relationships: [],
@@ -104,6 +110,7 @@ export function emptyDatabase(): Database {
     lists: [{ id: FLAGGED_LIST_ID, name: 'Flagged' }],
     lanes: DEFAULT_LANES.map((l) => ({ ...l })),
     eventTypes: [...DEFAULT_EVENT_TYPES],
+    favoriteTypes: [...DEFAULT_FAVORITE_TYPES],
     relationshipTypes: DEFAULT_RELATIONSHIP_TYPES.map((r) => ({ ...r })),
     timeline: [],
     deleted: {},
@@ -124,6 +131,7 @@ export function newPerson(patch: Partial<Person> = {}): Person {
     middleName: '',
     lastName: '',
     formerName: '',
+    previousNames: [],
     nickname: '',
     photo: '',
     phones: [],
@@ -175,6 +183,7 @@ export function normalize(db: Partial<Database>): Database {
   }
   out.lists = [{ id: FLAGGED_LIST_ID, name: 'Flagged' }];
   if (!db.eventTypes) out.eventTypes = base.eventTypes;
+  if (!db.favoriteTypes) out.favoriteTypes = base.favoriteTypes;
   if (!db.relationshipTypes) out.relationshipTypes = base.relationshipTypes;
   out.deleted = db.deleted || {};
   out.selfId = db.selfId && out.people.some((p) => p.id === db.selfId) ? db.selfId : '';
@@ -227,7 +236,48 @@ export function normalize(db: Partial<Database>): Database {
       if (n && !have.has(n.toLowerCase())) { have.add(n.toLowerCase()); out.places = [...out.places, { id: uid(), name: n }]; }
     }
   }
+  // v5: the single "maiden / former name" becomes the first previous name.
+  out.people = out.people.map((p) => {
+    if (!p.formerName.trim()) return p;
+    const parts = p.formerName.trim().split(/\s+/);
+    const last = parts.pop() || '';
+    const first = parts.join(' ');
+    return { ...p, formerName: '', previousNames: [...p.previousNames, { id: `pn-${p.id}`, kind: 'birth', firstName: first === p.firstName ? '' : first, lastName: last }] };
+  });
   out.dismissedSuggestions = db.dismissedSuggestions || [];
-  out.version = 4;
-  return out;
+  out.version = 5;
+  return dedupeNamed(out);
+}
+
+/**
+ * One location / tag per name. Two devices (or an old file being upgraded) can each create
+ * "Duluth"; the copies are folded into the first and every entry pointing at them is moved.
+ */
+export function dedupeNamed(db: Database): Database {
+  const fold = <T extends { id: string; name: string }>(xs: T[]) => {
+    const byName = new Map<string, T>();
+    const remap = new Map<string, string>();
+    for (const x of xs) {
+      const k = x.name.trim().toLowerCase();
+      const first = byName.get(k);
+      if (first) remap.set(x.id, first.id); else byName.set(k, x);
+    }
+    return { list: [...byName.values()], remap };
+  };
+  const places = fold(db.places);
+  const tags = fold(db.tags);
+  if (!places.remap.size && !tags.remap.size) return db;
+  const deleted = { ...db.deleted };
+  [...places.remap.keys(), ...tags.remap.keys()].forEach((id) => { deleted[id] = db.savedAt || new Date().toISOString(); });
+  return {
+    ...db,
+    places: places.list,
+    tags: tags.list,
+    timeline: db.timeline.map((t) => {
+      const placeId = t.placeId && places.remap.get(t.placeId);
+      const tagId = t.tagId && tags.remap.get(t.tagId);
+      return placeId || tagId ? { ...t, ...(placeId ? { placeId } : {}), ...(tagId ? { tagId } : {}) } : t;
+    }),
+    deleted,
+  };
 }

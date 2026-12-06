@@ -1,4 +1,4 @@
-import type { DatePrecision, ISODate, Lane, Person, TimelineItem } from './types';
+import type { DatePrecision, ISODate, Lane, Person, PreviousName, PreviousNameKind, TimelineItem } from './types';
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -107,7 +107,9 @@ export function findDuplicates(people: Person[], first: string, last: string, ex
     const pf = norm(p.firstName);
     const pl = norm(p.lastName);
     const pn = norm(p.nickname);
-    const pformer = norm(p.formerName.split(/\s+/).pop() || '');
+    // Any earlier last name counts (maiden name, an earlier married name…).
+    const formerLasts = (p.previousNames || []).map((n) => norm(n.lastName)).filter(Boolean);
+    const pformer = formerLasts.includes(l) ? l : norm(p.formerName.split(/\s+/).pop() || '');
     const firstSame = !!f && (pf === f || pn === f);
     const firstClose = !!f && f.length > 2 && pf.length > 2 && (pf.startsWith(f) || f.startsWith(pf) || editDistance(pf, f) <= 1);
     const lastSame = !!l && (pl === l || pformer === l);
@@ -119,6 +121,36 @@ export function findDuplicates(people: Person[], first: string, last: string, ex
   }
   return hits.sort((a, b) => Number(b.strong) - Number(a.strong)).slice(0, 6);
 }
+
+/** A previous name written out: "Jane Miller" (first name taken from now when not given). */
+export const previousNameFull = (pn: PreviousName, p: Pick<Person, 'firstName'>) =>
+  [pn.firstName || p.firstName, pn.lastName].filter(Boolean).join(' ');
+
+export const PREVIOUS_NAME_KINDS: { kind: PreviousNameKind; label: string; word: string }[] = [
+  { kind: 'birth', label: 'Birth / maiden name', word: 'born' },
+  { kind: 'married', label: 'Earlier married name', word: 'formerly' },
+  { kind: 'legal', label: 'Earlier legal name', word: 'formerly' },
+  { kind: 'other', label: 'Other earlier name', word: 'also known as' },
+];
+
+/** Oldest first: the birth name, then by the date each stopped being used. */
+export function sortedPreviousNames(p: Pick<Person, 'previousNames'>): PreviousName[] {
+  return [...(p.previousNames || [])].sort((a, b) =>
+    (a.kind === 'birth' ? 0 : 1) - (b.kind === 'birth' ? 0 : 1) || (a.until || '9999').localeCompare(b.until || '9999'));
+}
+
+/** "born Jane Miller · formerly Jane Smith (until 2009)" — private names left out. */
+export function previousNamesLine(p: Pick<Person, 'firstName' | 'previousNames'>): string {
+  return sortedPreviousNames(p).filter((n) => !n.private && n.lastName.trim()).map((n) => {
+    const word = PREVIOUS_NAME_KINDS.find((k) => k.kind === n.kind)?.word || 'formerly';
+    const until = n.until ? ` (until ${fmtFuzzy(n.until, n.untilPrecision || 'day')})` : '';
+    return `${word} ${previousNameFull(n, p)}${until}`;
+  }).join(' · ');
+}
+
+/** Every earlier name as text, for search (private ones included). */
+export const previousNamesText = (p: Pick<Person, 'firstName' | 'previousNames' | 'formerName'>) =>
+  [...(p.previousNames || []).map((n) => previousNameFull(n, p)), p.formerName].filter(Boolean).join(' ');
 
 export function displayName(p: Person): string {
   const base = [p.firstName, p.lastName].filter(Boolean).join(' ') || p.nickname || '(no name)';

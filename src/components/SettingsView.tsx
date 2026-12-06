@@ -2,7 +2,7 @@ import { guessType } from '../kinship';
 import { useRef, useState } from 'react';
 import {
   addLane, addPlace, addTag, deleteLane, deletePlace, deleteTag, moveLane, renameLane,
-  setEventTypes, setRelationshipTypes, updatePlace, updateTag,
+  setEventTypes, setFavoriteTypes, setRelationshipTypes, updatePlace, updateTag,
 } from '../actions';
 import { normalize } from '../defaults';
 import { mergeDatabases } from '../merge';
@@ -241,6 +241,31 @@ export function SettingsView() {
             ))}
           </ul>
           <AddRow placeholder="e.g. Baptism" onAdd={(v) => setEventTypes([...db.eventTypes, v])} />
+        </Section>
+
+        <Section title="Favorites">
+          <p className="muted small">The kinds of favorites offered on every contact (you can still type any other).</p>
+          <ul className="edit-list">
+            {db.favoriteTypes.map((f, i) => {
+              const used = db.people.filter((p) => p.favorites.some((x) => x.label.toLowerCase() === f.toLowerCase())).length;
+              return (
+                <li key={i}>
+                  <input value={f} onChange={(ev) => {
+                    const old = f;
+                    const name = ev.target.value;
+                    setFavoriteTypes(db.favoriteTypes.map((x, j) => (j === i ? name : x)));
+                    // renaming updates the favorites already filled in under it
+                    update((d) => ({ ...d, people: d.people.map((p) => p.favorites.some((x) => x.label === old)
+                      ? { ...p, favorites: p.favorites.map((x) => (x.label === old ? { ...x, label: name } : x)) } : p) }), 'favoriteTypes');
+                  }} />
+                  <span className="muted small">{used ? `${used} ${used === 1 ? 'person' : 'people'}` : ''}</span>
+                  <button className="icon" disabled={i === 0} title="Move up" onClick={() => { const xs = [...db.favoriteTypes]; [xs[i - 1], xs[i]] = [xs[i], xs[i - 1]]; setFavoriteTypes(xs); }}>↑</button>
+                  <button className="icon" onClick={() => setFavoriteTypes(db.favoriteTypes.filter((_, j) => j !== i))} title="Remove from the list">×</button>
+                </li>
+              );
+            })}
+          </ul>
+          <AddRow placeholder="e.g. Ice cream flavor" onAdd={(v) => !db.favoriteTypes.some((x) => x.toLowerCase() === v.toLowerCase()) && setFavoriteTypes([...db.favoriteTypes, v])} />
         </Section>
 
       </div>

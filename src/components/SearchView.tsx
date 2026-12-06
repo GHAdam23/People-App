@@ -3,7 +3,7 @@ import { addTag, tagPeople } from '../actions';
 import { getDB, useDB } from '../store';
 import { emptyQuery, isEmptyQuery, runQuery, type Query } from '../search';
 import type { Database, Person } from '../types';
-import { displayName, download, fmtDate, sortKey } from '../util';
+import { displayName, download, fmtDate, previousNamesText, sortKey } from '../util';
 import { fmtRange, itemColor, itemLabel } from './Timeline';
 import { Avatar, ChipPicker } from './ui';
 import { openShareExport } from './ShareDialogs';
@@ -25,7 +25,7 @@ export function peopleToCsv(db: Database, people: Person[]): string {
     const lv = (xs: { label: string; value: string }[]) => xs.map((x) => `${x.label}: ${x.value}`).join('; ');
     return [
       p.kind === 'pet' ? `Pet${p.species ? ` (${p.species})` : ''}` : 'Person', p.title, p.firstName, p.middleName, p.lastName, p.suffix,
-      p.nickname, p.formerName, p.met ? 'Yes' : 'No', p.birthday, p.placeMet,
+      p.nickname, previousNamesText(p), p.met ? 'Yes' : 'No', p.birthday, p.placeMet,
       lv(p.phones), lv(p.emails), lv(p.addresses), tags.join('; '), places.join('; '),
       p.listIds.includes('list-flagged') ? 'Yes' : '',
       p.createdAt, p.updatedAt,

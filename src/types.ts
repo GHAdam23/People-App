@@ -7,6 +7,20 @@ export interface LabeledValue {
   value: string;
 }
 
+export type PreviousNameKind = 'birth' | 'married' | 'legal' | 'other';
+
+export interface PreviousName {
+  id: string;
+  kind: PreviousNameKind;
+  firstName: string; // '' = same first name as now
+  lastName: string;
+  /** when they stopped using it (a wedding, a court order…) */
+  until?: ISODate;
+  untilPrecision?: DatePrecision;
+  /** used for search and duplicate checks but never shown (e.g. a name someone no longer wants used) */
+  private?: boolean;
+}
+
 export interface Attachment {
   id: string;
   name: string;
@@ -32,7 +46,10 @@ export interface Person {
   firstName: string;
   middleName: string;
   lastName: string;
-  formerName: string; // maiden / former name
+  /** legacy single "maiden / former name"; moved into previousNames on load (v5) */
+  formerName: string;
+  /** names this person used before: birth / maiden name, earlier married names, a legal change… */
+  previousNames: PreviousName[];
   nickname: string;
   photo: string; // data URL, downscaled
   phones: LabeledValue[];
@@ -128,7 +145,7 @@ export interface TimelineItem {
 }
 
 export interface Database {
-  version: 4;
+  version: 5;
   /** the entry that represents the app's user */
   selfId: string;
   people: Person[];
@@ -138,6 +155,8 @@ export interface Database {
   lists: NamedList[];
   lanes: Lane[];
   eventTypes: string[];
+  /** the master list of favorite kinds (Music, Books, Food…), offered on every contact */
+  favoriteTypes: string[];
   relationshipTypes: RelationshipType[];
   timeline: TimelineItem[];
   /** suggested family links the user said no to ("idA|idB", sorted) */

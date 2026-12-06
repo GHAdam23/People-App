@@ -658,3 +658,28 @@ hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .share-import-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .share-import select { max-width: 340px; }
 @media (max-width: 700px) { .share-grid { grid-template-columns: 1fr; } }
+.web-link { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-link .muted { margin-left: 4px; }
+
+/* Previous names */
+.previous-names { margin-top: 10px; }
+.previous-names h4 { margin: 0 0 4px; }
+.pn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.pn-row select { max-width: 190px; }
+.pn-row > input { width: 130px; }
+.pn-row .loose-date { max-width: 150px; }
+.name-change-row { margin: 12px 0; }
+.name-change-row .row { gap: 6px; margin-top: 4px; }
+.name-change-row button.on { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+.small-input { width: 200px; }
+
+/* Merge entries */
+.merge-pair { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; flex-wrap: wrap; }
+.merge-pair > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.merge-pair > div .muted { flex-basis: 100%; margin-left: 48px; margin-top: -8px; }
+.merge-plus { font-size: 1.4rem; color: var(--muted); }
+.merge-table { border-collapse: collapse; width: 100%; }
+.merge-table th { text-align: left; font-weight: 600; padding: 6px 10px 6px 0; width: 120px; color: var(--muted); font-size: 0.85rem; }
+.merge-table td { padding: 4px 10px 4px 0; }
+.merge-name { margin-top: 12px; gap: 8px; align-items: center; }
+.merge-likely { gap: 6px; margin-bottom: 8px; }

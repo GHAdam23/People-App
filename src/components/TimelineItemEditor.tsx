@@ -4,12 +4,17 @@ import { kinLinks } from '../kinship';
 import { displayName } from '../util';
 import { PersonPicker } from './Relationships';
 import { Avatar } from './ui';
+import { NameChangeDialog } from './Names';
 import { getDB, useDB } from '../store';
 import type { DatePrecision, TimelineItem } from '../types';
 import { lanesFor, uid } from '../util';
 import { LooseDateInput, Modal } from './ui';
 
-export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onClose: () => void }) {
+/**
+ * Add or edit a timeline entry. A new entry starts with no date (a click on the timeline is
+ * rarely an exact day); `aroundYear` — the year that was clicked — is shown as a hint.
+ */
+export function TimelineItemEditor({ item, onClose, aroundYear }: { item: TimelineItem; onClose: () => void; aroundYear?: string }) {
   const db = useDB();
   const listId = useId();
   const [laneId, setLaneId] = useState(item.laneId);
@@ -34,6 +39,7 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
   const [note, setNote] = useState(item.note);
   const [error, setError] = useState('');
   const [withId, setWithId] = useState(item.withId || '');
+  const [nameStep, setNameStep] = useState<{ ids: [string, string]; date: string; precision?: DatePrecision; event: string } | null>(null);
   const partner = isEvent ? eventPartner(name.trim()) : undefined;
   const person = db.people.find((p) => p.id === item.personId);
   const withPerson = db.people.find((p) => p.id === withId);
@@ -83,8 +89,15 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
     }
     saveTimelineItem(out);
     if (out.withId) applyEventPartner(out);
+    // A wedding or divorce: ask whether either of them changed their last name.
+    if (out.withId && /^(wedding|marriage|divorce)$/i.test(out.eventType || '') && !item.withId) {
+      setNameStep({ ids: [out.personId, out.withId], date: out.start, precision: out.startPrecision, event: out.eventType! });
+      return;
+    }
     onClose();
   };
+
+  if (nameStep) return <NameChangeDialog {...nameStep} onClose={onClose} />;
 
   return (
     <Modal
@@ -111,7 +124,7 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
         {lane.kind !== 'custom' && (
           <label className="field">
             <span>{nameLabel}</span>
-            <input autoFocus value={name} list={listId} placeholder={`Pick or type a new ${nameLabel.toLowerCase()}`}
+            <input autoFocus={!initialName} value={name} list={listId} placeholder={`Pick or type a new ${nameLabel.toLowerCase()}`}
               onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
             <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
           </label>
@@ -144,6 +157,7 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
         <div className="field full">
           <span>{mode === 'single' ? 'Date' : 'Start'}</span>
           <LooseDateInput value={start} precision={startPrecision} approx={approx} edge="start" ariaLabel="Start date"
+            placeholder={aroundYear ? `year or date, e.g. ${aroundYear}` : 'year or date'} autoFocus={!item.start && !!initialName}
             onCommit={(v) => { setStart(v?.date || ''); setStartPrecision(v?.precision || 'day'); if (v?.approx) setApprox(true); }} />
         </div>
         {!isEvent && (

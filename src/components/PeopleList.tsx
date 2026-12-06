@@ -8,6 +8,7 @@ import { displayName, sortKey } from '../util';
 import { Avatar } from './ui';
 import { yourFamily } from './FamilyView';
 import { openShareExport } from './ShareDialogs';
+import { MergeDialog } from './MergeDialog';
 
 type Sort = 'last' | 'first' | 'added' | 'edited';
 
@@ -47,6 +48,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   };
   const [show, setShow] = useState<'all' | 'people' | 'pets' | 'unmet' | 'flagged'>('all');
   const [menu, setMenu] = useState<Menu | null>(null);
+  const [mergeFrom, setMergeFrom] = useState<Person | null>(null);
   const [confirmDel, setConfirmDel] = useState<Person | null>(null);
 
   const setSort = (s: Sort) => {
@@ -167,11 +169,13 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
             {menu.person.listIds.includes(FLAGGED_LIST_ID) ? '⚐ Unflag' : '⚑ Flag'}
           </button>
           <a href={`#/families/${menu.person.id}`} onClick={() => setMenu(null)}>Family view</a>
+          <button onClick={() => { setMergeFrom(menu.person); setMenu(null); }}>Merge with…</button>
           {menu.person.id !== db.selfId && (
             <button className="danger-text" onClick={() => { setConfirmDel(menu.person); setMenu(null); }}>Delete…</button>
           )}
         </div>
       )}
+      {mergeFrom && <MergeDialog person={mergeFrom} onClose={() => setMergeFrom(null)} onMerged={(id) => onSelect(id)} />}
       {confirmDel && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirmDel(null)}>
           <div className="modal" role="alertdialog">
