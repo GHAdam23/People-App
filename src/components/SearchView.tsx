@@ -6,6 +6,7 @@ import type { Database, Person } from '../types';
 import { displayName, download, fmtDate, sortKey } from '../util';
 import { fmtRange, itemColor, itemLabel } from './Timeline';
 import { Avatar, ChipPicker } from './ui';
+import { openShareExport } from './ShareDialogs';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -169,6 +170,9 @@ export function SearchView({ onOpen, flagged }: { onOpen: (id: string) => void; 
             {tagged && <span className="muted small">{tagged}</span>}
             <button disabled={!hits.length} onClick={() => download(`people-search-${fmtDate(new Date().toISOString().slice(0, 10)).replace(/[ ,]+/g, '-')}.csv`, peopleToCsv(db, hits.map((h) => h.person)), 'text/csv')}>
               Export CSV
+            </button>
+            <button disabled={!hits.length} onClick={() => openShareExport(hits.map((h) => h.person.id))} title="Send these people to another People App user">
+              Share…
             </button>
           </div>
           {groups.length > 0 && (

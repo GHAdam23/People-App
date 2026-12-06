@@ -1,19 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  addPersonTag, deletePerson, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
+  addPersonTag, addPlace, deletePerson, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
 } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
-import { useDB } from '../store';
+import { getDB, useDB } from '../store';
 import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
-  ageText, daysUntilAnniversary, fmtFuzzy, lifeAge, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
+  ageText, daysUntilAnniversary, lifeAge, passedAwayText, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
   dayNum, fromDayNum,
   imageToThumb, nowStamp, parseLooseDate, todayISO, uid, type LooseDate,
 } from '../util';
 import { yourFamily } from './FamilyView';
+import { WebLinks } from './WebLinks';
+import { TimelineItemEditor } from './TimelineItemEditor';
 import { linksFor, Relationships } from './Relationships';
 import { CakeIcon, Timeline } from './Timeline';
-import { Avatar, LabeledList, LooseDateInput, Section, TextField } from './ui';
+import { Avatar, LabeledList, LooseDateInput, Section, showToast, TextField } from './ui';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TITLES = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Mx.', 'Dr.', 'Prof.', 'Professor', 'Rev.', 'Pastor', 'Fr.', 'Sr.', 'Hon.', 'Judge', 'Coach', 'Capt.', 'Sgt.'];
@@ -50,12 +52,29 @@ function BirthdayField({ value, onChange, ageLabel }: { value: string; onChange:
   );
 }
 
+/** Place met: picks from (and adds to) the app's list of locations. */
+function PlaceMetField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const db = useDB();
+  const listId = useId();
+  const remember = () => {
+    const v = value.trim();
+    if (v && !getDB().places.some((p) => p.name.toLowerCase() === v.toLowerCase())) addPlace(v);
+  };
+  return (
+    <label className="field">
+      <span>Place met</span>
+      <input value={value} list={listId} placeholder="e.g. Hermantown pickleball courts" onChange={(e) => onChange(e.target.value)} onBlur={remember} />
+      <datalist id={listId}>{db.places.map((p) => <option key={p.id} value={p.name} />)}</datalist>
+    </label>
+  );
+}
+
 /** Met / Not met yet as two clear options, so it's obvious it can be changed and what it means. */
 function MetToggle({ met, onChange }: { met: boolean; onChange: (met: boolean) => void }) {
   return (
     <div className="seg met-toggle" role="radiogroup" aria-label="Have you met in person?" title="Have you met in person? Click to change.">
-      <button role="radio" aria-checked={met} className={met ? 'on' : ''} onClick={() => onChange(true)}>✓ Met</button>
-      <button role="radio" aria-checked={!met} className={!met ? 'on' : ''} onClick={() => onChange(false)}>Not met yet</button>
+      <button role="radio" aria-checked={met} className={met ? 'on' : ''} onClick={() => onChange(true)}>{met && '✓ '}Have met</button>
+      <button role="radio" aria-checked={!met} className={!met ? 'on' : ''} onClick={() => onChange(false)}>{!met && '✓ '}Have not met</button>
     </div>
   );
 }
@@ -177,7 +196,15 @@ function TagsSection({ person }: { person: Person }) {
               {fresh?.id === tag!.id && <span className="muted small fresh-note">{fresh.dup ? 'already on this contact' : 'added'}</span>}
               <span className="spacer" />
               <button className="icon" title={`Remove ${tag!.name} from ${person.firstName || 'this contact'}`}
-                onClick={() => confirm(`Remove the tag “${tag!.name}” (and its dates) from ${displayName(person)}?`) && removePersonTag(person.id, tag!.id)}>×</button>
+                onClick={() => {
+                  // Remove straight away; a toast offers Undo for a few seconds.
+                  const removed = removePersonTag(person.id, tag!.id);
+                  showToast({
+                    text: `Deleted the “${tag!.name}” tag from ${person.firstName || displayName(person)}.`,
+                    action: { label: `Undo delete ${tag!.name} tag`, run: () => restoreTimelineItems(removed) },
+                    ms: 8000,
+                  });
+                }}>×</button>
             </div>
             {/* One keyed list, so a draft that gets saved stays the same component (keeps focus). */}
             {[...(periods.length ? periods : [undefined]), ...(adding === tag!.id ? [null] : [])].map((p, i) =>
@@ -222,6 +249,8 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const fileInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(startEditing);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [firstMetDraft, setFirstMetDraft] = useState<TimelineItem | null>(null);
+  const firstMet = db.timeline.some((t) => t.personId === person.id && t.eventType === 'First met');
   const set = (patch: Partial<Person>, key = Object.keys(patch).join(',')) => updatePerson(person.id, patch, key);
 
   useEffect(() => setEditing(startEditing), [startEditing]);
@@ -323,7 +352,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               )}
               <div className="form-grid details">
                 <BirthdayField value={person.birthday} onChange={(v) => set({ birthday: v })} ageLabel={ageLabel} />
-                {!isSelf && (!inYourFamily || person.placeMet) && <TextField label="Place met" value={person.placeMet} onChange={(v) => set({ placeMet: v })} placeholder="e.g. Hermantown pickleball courts" />}
+                {!isSelf && <PlaceMetField value={person.placeMet} onChange={(v) => set({ placeMet: v })} />}
                 {!isSelf && <div className="field"><span>Met in person?</span><MetToggle met={person.met} onChange={(met) => set({ met }, '')} /></div>}
               </div>
               {!isPet && (
@@ -373,11 +402,20 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               </div>
               <div className="info-line">
                 <InfoItem icon="🎂" title="Birthday">
-                  {person.birthday ? <>{fmtDate(person.birthday)}{ageLabel && <span className="age-chip">{ageLabel}</span>}</> : <span className="muted">Birthday unknown</span>}
+                  {person.birthday ? <>{fmtDate(person.birthday)}{!died && ageLabel && <span className="age-chip">{ageLabel}</span>}</> : <span className="muted">Birthday unknown</span>}
                 </InfoItem>
-                {died && <InfoItem icon="🕯️" title="Passed away">Passed away {fmtFuzzy(died.start, died.startPrecision, died.approx)}</InfoItem>}
+                {died && <span className="info-item passed">{passedAwayText(db, person)}</span>}
                 {!isSelf && inYourFamily && !person.placeMet && <InfoItem icon="👪" title="Family">Family</InfoItem>}
-                {!isSelf && person.placeMet && <InfoItem icon="🤝" title="Place met">Met at {person.placeMet}</InfoItem>}
+                {!isSelf && person.placeMet && (
+                  <InfoItem icon="🤝" title="Place met">Met at {person.placeMet}
+                    {!firstMet && (
+                      <button className="link small add-first-met" title="Add a “First met” life event at this place to the timeline"
+                        onClick={() => setFirstMetDraft({ id: '', personId: person.id, laneId: 'lane-events', start: '', end: '', eventType: 'First met', text: person.placeMet, note: '' })}>
+                        + put on timeline
+                      </button>
+                    )}
+                  </InfoItem>
+                )}
                 {!isSelf && <MetToggle met={person.met} onChange={(met) => set({ met }, '')} />}
               </div>
             </>
@@ -420,6 +458,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
         </div>
       </header>
 
+      {firstMetDraft && <TimelineItemEditor item={firstMetDraft} onClose={() => setFirstMetDraft(null)} />}
       <Section title="Timeline" id="timeline">
         <Timeline person={person} />
       </Section>
@@ -431,6 +470,10 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
 
         <Section title="Linked people & pets" actions={<a className="small" href={`#/families/${person.id}`}>Family view →</a>}>
           <Relationships person={person} onOpen={onOpen} />
+        </Section>
+
+        <Section title="Social & web links">
+          <WebLinks items={person.links} onChange={(links) => set({ links }, 'links')} />
         </Section>
 
         <Section title="Favorites">

@@ -1,5 +1,5 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
-import { birthStart, typesFor, type SuggestedLink } from './kinship';
+import { birthStart, genderOf, kinLinks, kinWord, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { update } from './store';
 import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem } from './types';
 import { nowStamp, uid } from './util';
@@ -98,14 +98,33 @@ export function addPersonTag(personId: string, tagName: string): string {
 }
 
 /** Remove every period of a tag from one person. */
-export function removePersonTag(personId: string, tagId: string) {
+export function removePersonTag(personId: string, tagId: string): TimelineItem[] {
+  let removed: TimelineItem[] = [];
   update((db) => {
-    const ids = db.timeline.filter((t) => t.personId === personId && t.tagId === tagId).map((t) => t.id);
+    removed = db.timeline.filter((t) => t.personId === personId && t.tagId === tagId);
+    const ids = removed.map((t) => t.id);
     return {
       ...db,
       timeline: db.timeline.filter((t) => !ids.includes(t.id)),
       people: touch(db, personId),
       deleted: markDeleted(db, ids),
+    };
+  });
+  return removed;
+}
+
+/** Put back timeline entries that were just removed (the "Undo" on a toast). */
+export function restoreTimelineItems(items: TimelineItem[]) {
+  if (!items.length) return;
+  update((db) => {
+    const ids = new Set(items.map((t) => t.id));
+    const deleted = { ...db.deleted };
+    ids.forEach((id) => delete deleted[id]);
+    return {
+      ...db,
+      timeline: [...db.timeline.filter((t) => !ids.has(t.id)), ...items],
+      people: touch(db, ...new Set(items.map((t) => t.personId))),
+      deleted,
     };
   });
 }
@@ -144,6 +163,73 @@ export function acceptSuggestions(list: SuggestedLink[]) {
       relationshipTypes: [...db.relationshipTypes, ...typesFor(db, list.flatMap((s) => [s.aToB, s.bToA]))],
       people: touch(db, ...list.flatMap((s) => [s.aId, s.bId])),
     };
+  });
+}
+
+/** Life events that involve someone else, and how that person is linked. */
+export const EVENT_PARTNERS: Record<string, { ask: string; kin: Kin; mirror: boolean }> = {
+  Wedding: { ask: 'Who did they marry?', kin: 'spouse', mirror: true },
+  Marriage: { ask: 'Who did they marry?', kin: 'spouse', mirror: true },
+  Engagement: { ask: 'Engaged to', kin: 'partner', mirror: true },
+  Divorce: { ask: 'Divorced from', kin: 'exspouse', mirror: true },
+  'Child’s birth': { ask: 'Which child?', kin: 'child', mirror: false },
+  Adoption: { ask: 'Who was adopted?', kin: 'child', mirror: false },
+};
+export const eventPartner = (eventType = '') =>
+  EVENT_PARTNERS[Object.keys(EVENT_PARTNERS).find((k) => k.toLowerCase() === eventType.toLowerCase().replace("'", '’')) || ''];
+
+/**
+ * After a life event with someone else is saved: put the event on their timeline too (a wedding is
+ * both people's), link the two if they aren't linked yet, and date the link from the event.
+ * Child's birth sets the child's birthday when it's missing; a divorce ends the marriage link.
+ */
+export function applyEventPartner(item: TimelineItem) {
+  const cfg = eventPartner(item.eventType);
+  const otherId = item.withId;
+  if (!cfg || !otherId || otherId === item.personId || !item.start) return;
+  update((db) => {
+    const other = db.people.find((p) => p.id === otherId);
+    if (!other) return db;
+    let timeline = db.timeline;
+    let people = db.people;
+    let relationships = db.relationships;
+    let relationshipTypes = db.relationshipTypes;
+    const dates = { start: item.start, startPrecision: item.startPrecision, approx: item.approx };
+    // The same event on the other person's timeline.
+    const mirrorType = item.eventType === 'Adoption' ? 'Adoption' : cfg.mirror ? item.eventType! : '';
+    if (mirrorType && !timeline.some((t) => t.personId === otherId && t.eventType === mirrorType && t.start === item.start)) {
+      timeline = [...timeline, { id: uid(), personId: otherId, laneId: 'lane-events', start: item.start, end: '', eventType: mirrorType,
+        startPrecision: item.startPrecision, approx: item.approx, note: '', withId: item.personId }];
+    }
+    if (item.eventType === 'Child’s birth' && !other.birthday && !item.startPrecision) {
+      people = people.map((p) => (p.id === otherId ? { ...p, birthday: item.start, updatedAt: nowStamp() } : p));
+    }
+    const existing = kinLinks(db, item.personId).find((l) => l.otherId === otherId);
+    const pair = relationships.find((r) => (r.fromId === item.personId && r.toId === otherId) || (r.fromId === otherId && r.toId === item.personId));
+    if (cfg.kin === 'exspouse') {
+      // Divorce: end the marriage link (or record an ex-spouse link).
+      if (pair && existing && (existing.kin === 'spouse' || existing.kin === 'partner')) {
+        relationships = relationships.map((r) => (r.pairId === pair.pairId ? { ...r, end: item.start, endPrecision: item.startPrecision } : r));
+        return { ...db, timeline, people: touch({ ...db, people }, item.personId, otherId), relationships };
+      }
+    }
+    if (!pair) {
+      const engaged = item.eventType === 'Engagement';
+      const word = engaged ? 'Fiancé(e)' : kinWord(cfg.kin, genderOf(db, otherId));
+      const back = engaged ? 'Fiancé(e)' : kinWord(cfg.kin === 'child' ? 'parent' : cfg.kin, genderOf(db, item.personId));
+      const pairId = uid();
+      const d = cfg.kin === 'child'
+        ? (item.eventType === 'Adoption' ? { ...dates, end: 'present' as const } : {})
+        : cfg.kin === 'exspouse' ? { ...dates, end: item.start, endPrecision: item.startPrecision } : { ...dates, end: 'present' as const };
+      const clean = Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined));
+      relationships = [...relationships,
+        { id: uid(), fromId: item.personId, toId: otherId, type: word, pairId, createdAt: nowStamp(), ...clean },
+        { id: uid(), fromId: otherId, toId: item.personId, type: back, pairId, createdAt: nowStamp(), ...clean }];
+      relationshipTypes = [...relationshipTypes, ...typesFor(db, [word, back])];
+    } else if (!pair.start && (cfg.kin === 'spouse' || cfg.kin === 'partner' || item.eventType === 'Adoption')) {
+      relationships = relationships.map((r) => (r.pairId === pair.pairId ? { ...r, ...Object.fromEntries(Object.entries(dates).filter(([, v]) => v !== undefined)), end: r.end || 'present' } : r));
+    }
+    return { ...db, timeline, people: touch({ ...db, people }, item.personId, otherId), relationships, relationshipTypes };
   });
 }
 

@@ -156,11 +156,19 @@ export function lifeAge(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' |
   return { age: ageOn(p.birthday, died.start), died };
 }
 
-/** "age 49", or "died at 85" / "died 2019". */
+/** "age 49", or "passed away at 85" / "passed away in 2019". */
 export function ageText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
   const { age, died } = lifeAge(db, p);
-  if (died) return age !== null ? `died at ${died.approx || died.startPrecision ? '~' : ''}${age}` : `died ${died.start.slice(0, 4)}`;
+  if (died) return age !== null ? `passed away at ${died.approx || died.startPrecision ? '~' : ''}${age}` : `passed away in ${died.start.slice(0, 4)}`;
   return age !== null ? `age ${age}` : '';
+}
+
+/** "Passed away on Mar 1, 2019 at 89" (or "in 2019", "in Jun 2019" for less exact dates). */
+export function passedAwayText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
+  const { age, died } = lifeAge(db, p);
+  if (!died) return '';
+  const when = fmtFuzzy(died.start, died.startPrecision, died.approx);
+  return `Passed away ${died.startPrecision ? 'in' : 'on'} ${when}${age !== null ? ` at ${died.approx || died.startPrecision ? 'about ' : ''}${age}` : ''}`;
 }
 
 /** Days until the next occurrence of a birthday / anniversary (month-day). */

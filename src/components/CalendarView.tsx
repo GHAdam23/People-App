@@ -135,14 +135,14 @@ export function describe(o: Occasion, year: number): string {
   return `${names(o.people)} — ${n && n > 0 ? `${ordinal(n)} ` : ''}${o.label.toLowerCase()} anniversary`;
 }
 
-const ICON: Record<Kind, string> = { birthday: '', anniversary: '💍', memorial: '🕯️', other: '⭐' };
-const EVENT_ICON: Record<string, string> = { Wedding: '💒', Engagement: '💍', 'Passed away': '🕯️', 'Child’s birth': '👶', Graduation: '🎓', Moved: '🏠', 'New job': '💼', Retirement: '🌴', 'First met': '👋', Adoption: '🏡', Divorce: '📄' };
+const ICON: Record<Kind, string> = { birthday: '', anniversary: '💍', memorial: '', other: '⭐' };
+const EVENT_ICON: Record<string, string> = { Wedding: '💒', Engagement: '💍', 'Passed away': '', 'Child’s birth': '👶', Graduation: '🎓', Moved: '🏠', 'New job': '💼', Retirement: '🌴', 'First met': '👋', Adoption: '🏡', Divorce: '📄' };
 
 function OccasionChip({ o, year }: { o: Occasion; year: number }) {
   const happened = o.kind !== 'birthday' && o.year === year;
   return (
     <a className={`occasion ${happened ? 'event' : o.kind}`} href={`#/person/${o.people[0].id}`} title={describe(o, year)}>
-      {o.kind === 'birthday' ? <CakeIcon size={13} /> : <span aria-hidden="true">{happened ? EVENT_ICON[o.label] || '⭐' : ICON[o.kind]}</span>}
+      {o.kind === 'birthday' ? <CakeIcon size={13} /> : <span aria-hidden="true">{happened ? EVENT_ICON[o.label] ?? '⭐' : ICON[o.kind]}</span>}
       <span className="occ-text">{describe(o, year)}</span>
     </a>
   );

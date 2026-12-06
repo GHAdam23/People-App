@@ -7,6 +7,7 @@ import type { Person } from '../types';
 import { displayName, sortKey } from '../util';
 import { Avatar } from './ui';
 import { yourFamily } from './FamilyView';
+import { openShareExport } from './ShareDialogs';
 
 type Sort = 'last' | 'first' | 'added' | 'edited';
 
@@ -161,6 +162,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
           <div className="cm-title">{displayName(menu.person)}</div>
           <button onClick={() => { onSelect(menu.person.id); setMenu(null); }}>Open</button>
           <button onClick={() => { onEdit(menu.person.id); setMenu(null); }}>✎ Edit</button>
+          <button onClick={() => { openShareExport([menu.person.id]); setMenu(null); }}>Share…</button>
           <button onClick={() => { toggleList(menu.person.id); setMenu(null); }}>
             {menu.person.listIds.includes(FLAGGED_LIST_ID) ? '⚐ Unflag' : '⚑ Flag'}
           </button>

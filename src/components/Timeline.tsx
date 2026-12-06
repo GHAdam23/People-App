@@ -45,7 +45,11 @@ export function CakeIcon({ size = 16 }: { size?: number }) {
 export function itemLabel(db: Database, it: TimelineItem): string {
   if (it.tagId) return db.tags.find((t) => t.id === it.tagId)?.name || '(deleted tag)';
   if (it.placeId) return db.places.find((t) => t.id === it.placeId)?.name || '(deleted place)';
-  if (it.eventType) return it.text ? `${it.eventType} — ${it.text}` : it.eventType;
+  if (it.eventType) {
+    const w = it.withId && db.people.find((p) => p.id === it.withId);
+    const base = w ? `${it.eventType} · ${w.id === db.selfId ? 'you' : [w.firstName, w.lastName].filter(Boolean).join(' ')}` : it.eventType;
+    return it.text ? `${base} — ${it.text}` : base;
+  }
   return it.text || '(untitled)';
 }
 

@@ -41,6 +41,8 @@ export interface Person {
   birthday: ISODate; // '' if unknown; '--MM-DD' when year unknown
   placeMet: string;
   favorites: LabeledValue[];
+  /** social media profiles and other web links (label = site name) */
+  links: LabeledValue[];
   customFields: LabeledValue[];
   attachments: Attachment[];
   notes: string;
@@ -121,10 +123,12 @@ export interface TimelineItem {
   endPrecision?: DatePrecision;
   /** dates are a guess ("about 2007") */
   approx?: boolean;
+  /** life events: the other person involved (who they married, the child born…) */
+  withId?: string;
 }
 
 export interface Database {
-  version: 3;
+  version: 4;
   /** the entry that represents the app's user */
   selfId: string;
   people: Person[];

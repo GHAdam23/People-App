@@ -25,6 +25,10 @@ The developer must never see or host the data. Chosen approach (**local-first + 
 
 Why not a hosted cloud database? It would put the data on a server the developer runs, which goes against the brief. A personal cloud-drive file covers backup and multiple devices with zero infrastructure. Possible later step: wrap the same app with Capacitor/Tauri for native phone and desktop file access.
 
+## 2a. Sharing people
+
+**Share people…** (Settings → Your data, right-click a person in the list, or Search results) makes a small `*.people-share.json` with only what you tick: which people; phones/emails/addresses, birthday, photo, web links (on by default), favorites, more details, where you met them, notes, files (off by default); links between the chosen people; and which **timeline lanes** and **tags** go along. Flags and *Last contacted* never go. **Import shared people…** lists each person as *Add as a new entry* (starts as "Have not met"), *Merge into* an existing entry (pre-chosen for a same-name match; only fills in what's missing and adds timeline entries, tags and links) or *Skip*. Tags, locations and custom lanes match by name (a new custom lane is added to that contact only). One undo step, with an "Undo import" toast. `src/share.ts`.
+
 ## 3. Person entry
 
 **You** — the first, mandatory entry at startup is the user's own (`Database.selfId`), since many relationships point to them. Older data without one gets a "Which entry is you?" prompt. Your entry can't be deleted, shows a "This is you" badge, is pinned to the top of the people list, and other entries linked to it show "Your Friend" etc.
@@ -37,11 +41,12 @@ Why not a hosted cloud database? It would put the data on a server the developer
 
 Can be saved with only a first name. Fields:
 - Title (Mr., Mrs., Dr., Professor… with suggestions), first / middle / last name, suffix (Jr., III…), nickname, maiden / former name
-- **Met / Not met yet**: a two-button switch (✓ Met | Not met yet) in the header and in edit mode, so it's clear it can be changed (an entry created from someone else's page starts as "not met"; Quick add has the choice)
+- **Have met / Have not met**: a two-button switch in the header and in edit mode, so it's clear it can be changed (an entry created from someone else's page starts as "not met"; Quick add has the choice)
 - Photo (downscaled to a 480 px JPEG)
 - Phones, emails, addresses (labelled, many of each; tel:/mailto: links)
 - Birthday (with a "year unknown" option); the age is shown next to the birth date. A "birthday in N days" badge appears near the name
-- Place met (not asked for family members: the edit field is hidden unless already filled, the header says "👪 Family", and the sidebar shows "Family · your Aunt" under their name instead of a place)
+- Place met — picked from (and added to) the app's **list of locations**; existing places met were added to it (migration v4). When there's no *First met* life event yet, the header offers "+ put on timeline" (a First met event at that place). Family members don't need one: the sidebar shows "Family · your Aunt" under their name either way, and the header says "👪 Family" when no place is filled in.
+- **Social & web links** (`Person.links`): "+ Add link", paste a URL; the site is recognised (Facebook, Instagram, Reddit, Spotify, LinkedIn, TikTok, YouTube, X…, otherwise the domain) and can be renamed; ↗ opens it. Searchable.
 - Favorites (label + value: food, color …)
 - Custom fields (label + value)
 - File attachments (stored inline as data URLs; warning above 15 MB)
@@ -49,7 +54,7 @@ Can be saved with only a first name. Fields:
 - Flag (⚑, a quick "follow up" marker)
 - `createdAt` and `updatedAt` are tracked automatically and shown at the bottom. `updatedAt` also changes when the person's timeline or links change.
 - Quick actions: Flag, "Contacted today" (moves or creates the *Last contacted* event; "Last contacted …" shows only once there is one; no button for someone who has passed away).
-- **Passed away**: someone with a *Passed away* life event shows "died at 85" instead of a running age (header, birthday field, family tree), a "🕯️ Passed away …" line in the header, no birthday countdown, and no Home birthday reminder. Their age ruler stops at that date, Relationships-lane bars end then, and calendar birthdays after it read "would have turned 90". The timeline editor doesn't prompt for a description of a passing. **Delete** is only offered in edit mode ("Delete this contact…", with confirmation) and in the sidebar's right-click menu. Family view is reached from the Linked people section.
+- **Passed away**: someone with a *Passed away* life event shows "Passed away on Mar 1, 2019 at 89" in the header (no icon) and "passed away at 89" instead of a running age elsewhere (birthday field, family tree), no birthday countdown, and no Home birthday reminder. Their age ruler stops at that date, Relationships-lane bars end then, and calendar birthdays after it read "would have turned 90". The timeline editor doesn't prompt for a description of a passing. **Delete** is only offered in edit mode ("Delete this contact…", with confirmation) and in the sidebar's right-click menu. Family view is reached from the Linked people section.
 
 ## 4. Relationships
 
@@ -65,6 +70,7 @@ Can be saved with only a first name. Fields:
 
 - A user-managed list of **tags** (with colours), **locations** and **life event types**. You can create them in Settings, or on the fly by typing a new name in the timeline editor or Quick add.
 - Defaults: event types *First met, Last contacted, Engagement, Wedding, Marriage, Child's birth, Adoption, Graduation, Divorce, Moved, New job, Retirement, Passed away*. *Marriage* is the same as *Wedding* for anniversaries.
+- **Removing a tag from a person** happens at once (no confirm box); a toast offers "Undo delete Roommate tag" for 8 seconds and puts it back with its dates.
 - **Tags on a person**: the contact's Tags section lists every tag on that person (alphabetically; a tag just added is scrolled into view, lit up for a moment and its "From" date gets the cursor), each with **From / through** date fields (the end date is included, so "through" matches how the bar is drawn). A tag with a date is on the timeline; a tag without one isn't (there is no separate "show on timeline" switch any more). **+ another period** adds a second date range for the same tag (roommate in 2005, again in 2012). A blank "through" means still true. "+ another period" sits under the dates. A tag can't be added twice: typing one the person already has turns **Add** into **Show** (it lights up the existing one) with a note to use "+ another period". Typing a date into "Add a tag…" explains that dates go in the tag's From / through boxes. The date-format help shows only under the date being typed.
 - **Typed dates**: date fields take what you know, nothing more specific than a year is required: `2007`, `06/2007`, `06/15/2007`, two-digit years (`6/15/07`), `Jun 2007` or `2007-06-15`. A leading `~` (or "about", "circa", or a trailing `?`) marks it approximate, for a year (`~2007`) or a month (`~06/2007`). Month or year dates fill to the start or end of that period. A 📅 button opens the browser's date picker. (Stored as tags-lane timeline items with start/end precision; an empty `start` = no dates yet.)
 - **Lists were removed** (round 4) — tags do the same job. Only the **⚑ Flag** toggle remains. Any older custom lists are turned into (undated) tags on load. Search can **tag all results** at once.
@@ -74,6 +80,7 @@ Can be saved with only a first name. Fields:
 
 - Multi-lane, horizontal, day resolution. Each entry has a start date, then either a single day, "through present", or an end date. Each entry also has a tag, location, event type or free text, depending on its lane, an optional **Description** and a note. Life-event dots are a neutral blue.
 - **Life events are always single days** (no end option; older ranged events were converted).
+- **Life events with someone else** (Wedding, Marriage, Engagement, Divorce, Child's birth, Adoption) ask who (optional; quick picks of spouses / children, or find / add someone), stored as `TimelineItem.withId` and shown on the bar ("Wedding · Sarah"). Saving: a wedding / engagement / divorce / adoption is added to the other person's timeline too; the two are linked if they weren't (Husband/Wife/Spouse, Fiancé(e), Ex-spouse, Son/Daughter ↔ Parent) and the link is dated from the event; a divorce ends an existing marriage link; a child's birth fills in the child's birthday when it's missing.
 - **Approximate dates**: any date can be exact, month-only or year-only, and an entry can be marked approximate (shown with "~", dashed and faded).
 - Zoom: Decades / Years / Months / Weeks / Days presets, +/−, **Fit** (the default when a person opens), and Ctrl + scroll around the cursor. **You can't zoom out past Fit** (the whole timeline filling the width); presets that would go further are disabled. Only visible ticks are rendered.
 - **Relationships lane** (built in, drawn from links rather than stored entries): one bar per linked person or pet — "Mary Smith · Spouse · 2007–now", "🐾 Biscuit · Pet · 2019–now". A link shows when it has a "since" date; without one, children and pets start at their birthday and spouses at a Wedding date both share. A bar ends at the link's "through" date or when the other person / pet passed away. Pets are orange, family purple, others grey. Click a bar to change its dates; click empty space in the lane to link someone starting that year. An empty lane is tall enough for its hint text.
@@ -193,6 +200,14 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - [x] "No contact logged" hidden
 - [x] Whole timeline header bands clickable for snap-zoom
 - [x] Clearer date help under tag dates ("year or date" placeholder)
+
+### Phase 2 — revision 3 (Dec 2026)
+- [x] "Have met / Have not met"; "Passed away on (date) at (age)" with no candle icons (also on the calendar); place met editable for family
+- [x] Share selected people (choose fields, lanes and tags) and import them (add / merge / skip)
+- [x] Social & web links section
+- [x] Tag removal without a confirm box, with an Undo toast
+- [x] Life events with someone else link that person (wedding, engagement, divorce, child's birth, adoption)
+- [x] Place met uses and fills the locations list; "+ put on timeline" as a First met event
 
 ### Ideas for next phases
 - [ ] Import from phone contacts (vCard `.vcf`) and export vCard

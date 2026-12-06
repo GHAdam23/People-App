@@ -95,7 +95,7 @@ export const FLAGGED_LIST_ID = 'list-flagged';
 
 export function emptyDatabase(): Database {
   return {
-    version: 3,
+    version: 4,
     selfId: '',
     people: [],
     relationships: [],
@@ -132,6 +132,7 @@ export function newPerson(patch: Partial<Person> = {}): Person {
     birthday: '',
     placeMet: '',
     favorites: [],
+    links: [],
     customFields: [],
     attachments: [],
     notes: '',
@@ -218,7 +219,15 @@ export function normalize(db: Partial<Database>): Database {
       out.eventTypes.splice(i < 0 ? out.eventTypes.length : i + 1, 0, 'Marriage');
     }
   }
+  if ((db.version || 1) < 4) {
+    // v4: places where people were met join the list of locations.
+    const have = new Set(out.places.map((p) => p.name.trim().toLowerCase()));
+    for (const p of out.people) {
+      const n = p.placeMet.trim();
+      if (n && !have.has(n.toLowerCase())) { have.add(n.toLowerCase()); out.places = [...out.places, { id: uid(), name: n }]; }
+    }
+  }
   out.dismissedSuggestions = db.dismissedSuggestions || [];
-  out.version = 3;
+  out.version = 4;
   return out;
 }

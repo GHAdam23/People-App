@@ -7,12 +7,14 @@ import {
 import { normalize } from '../defaults';
 import { mergeDatabases } from '../merge';
 import { sampleDatabase } from '../sample';
+import { isShareFile } from '../share';
 import {
   getDB, linkExistingFile, linkNewFile, reconnectFile, replaceAll, unlinkFile, update, useDB, useSync,
 } from '../store';
 import { download, fmtBytes, fmtStamp, todayISO } from '../util';
 import { peopleToCsv } from './SearchView';
 import { Section } from './ui';
+import { openShareExport, openShareImport } from './ShareDialogs';
 
 function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (v: string) => void }) {
   const [v, setV] = useState('');
@@ -90,6 +92,13 @@ function DataSection() {
         </>
       )}
 
+      <h4>Share people with another People App user</h4>
+      <p className="muted small">Send only the people — and only the details, timeline lanes and tags — you choose. Also in the people list’s right-click menu and on Search results.</p>
+      <div className="row wrap">
+        <button onClick={() => openShareExport()}>Share people…</button>
+        <button onClick={openShareImport}>Import shared people…</button>
+      </div>
+
       <h4>Export &amp; import</h4>
       <div className="row wrap">
         <button onClick={() => download(`people-backup-${todayISO()}.people.json`, JSON.stringify(getDB(), null, 1))}>Export full backup (.json)</button>
@@ -106,7 +115,9 @@ function DataSection() {
           e.target.value = '';
           if (!f) return;
           try {
-            const incoming = normalize(JSON.parse(await f.text()));
+            const raw = JSON.parse(await f.text());
+            if (isShareFile(raw)) { setMsg('That’s a shared-people file — use “Import shared people…” above.'); return; }
+            const incoming = normalize(raw);
             if (mode === 'replace' && !confirm(`Replace all ${db.people.length} people with ${incoming.people.length} from ${f.name}? (You can undo.)`)) return;
             replaceAll(mode === 'merge' ? mergeDatabases(getDB(), incoming) : incoming);
             setMsg(`Imported ${incoming.people.length} people from ${f.name}.`);

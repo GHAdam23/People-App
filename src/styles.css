@@ -626,3 +626,35 @@ hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .met-toggle button { font-size: 0.82rem; padding: 3px 10px; }
 .met-toggle button.on:first-child { color: var(--ok, #2f7d4a); }
 .pl-family { color: var(--accent); }
+
+/* Social & web links */
+.web-links { display: flex; flex-direction: column; gap: 6px; }
+.web-link-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.site-icon { flex: none; width: 24px; height: 24px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 700; }
+.web-link-label { width: 110px; flex: none; }
+.web-link-url { flex: 1; min-width: 0; }
+
+/* Toasts (Undo) */
+.toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 1000; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; max-width: calc(100vw - 24px); }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: 10px; background: #1d2530; color: #f1f4f8; box-shadow: 0 6px 24px rgba(0,0,0,.25); font-size: 0.9rem; animation: toast-in .2s ease-out; }
+.toast .icon { color: #c9d2dd; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-color-scheme: dark) { .toast { background: #e9eef4; color: #121820; } .toast .icon { color: #445; } }
+.event-with .row { gap: 6px; align-items: center; }
+.event-with .person-picker { flex: 1; min-width: 180px; }
+.add-first-met { margin-left: 6px; }
+
+/* Share dialogs */
+.share-grid { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(240px, 1.2fr); gap: 20px; }
+.share-grid h4 { margin: 12px 0 6px; }
+.share-grid h4:first-child { margin-top: 0; }
+.share-people { list-style: none; margin: 6px 0 0; padding: 0; max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.share-people li { padding: 3px 8px; }
+.share-people .check { display: flex; align-items: center; gap: 6px; }
+.check.block { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.share-tags { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.share-import { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.share-import li { display: flex; align-items: center; gap: 10px; }
+.share-import-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.share-import select { max-width: 340px; }
+@media (max-width: 700px) { .share-grid { grid-template-columns: 1fr; } }

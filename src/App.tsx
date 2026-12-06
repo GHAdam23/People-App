@@ -11,7 +11,8 @@ import { PersonPicker } from './components/Relationships';
 import { sampleDatabase } from './sample';
 import { canRedo, canUndo, getDB, reconnectFile, redo, replaceAll, undo, useDB, useSync } from './store';
 import { daysUntilAnniversary, displayName, passedAway } from './util';
-import { Avatar } from './components/ui';
+import { Avatar, Toasts } from './components/ui';
+import { ShareDialogHost } from './components/ShareDialogs';
 
 type Route =
   | { view: 'people'; id?: string; edit?: boolean }
@@ -229,6 +230,8 @@ export function App() {
         {!needsSelf && route.view === 'calendar' && <CalendarView />}
       </main>
 
+      <Toasts />
+      <ShareDialogHost />
       {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}?edit`)} />}
     </div>
   );

@@ -222,3 +222,43 @@ export function LooseDateInput(props: {
     </span>
   );
 }
+
+// ---- toasts: a short message with an optional action (e.g. Undo) --------------
+
+export interface Toast { id: string; text: string; action?: { label: string; run: () => void }; ms?: number }
+let toasts: Toast[] = [];
+const toastListeners = new Set<() => void>();
+const emitToasts = () => toastListeners.forEach((l) => l());
+
+export function showToast(t: Omit<Toast, 'id'>) {
+  const toast = { ...t, id: uid() };
+  toasts = [...toasts.slice(-2), toast];
+  emitToasts();
+  setTimeout(() => dismissToast(toast.id), t.ms ?? 8000);
+}
+export function dismissToast(id: string) {
+  toasts = toasts.filter((t) => t.id !== id);
+  emitToasts();
+}
+
+/** Floating toasts, bottom centre. */
+export function Toasts() {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const l = () => force((n) => n + 1);
+    toastListeners.add(l);
+    return () => { toastListeners.delete(l); };
+  }, []);
+  if (!toasts.length) return null;
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className="toast">
+          <span>{t.text}</span>
+          {t.action && <button className="primary small" onClick={() => { t.action!.run(); dismissToast(t.id); }}>{t.action.label}</button>}
+          <button className="icon" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>×</button>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,8 +1,12 @@
 import { useId, useState } from 'react';
-import { addPlace, addTag, deleteTimelineItem, saveTimelineItem, setEventTypes } from '../actions';
+import { addPlace, addTag, applyEventPartner, deleteTimelineItem, eventPartner, saveTimelineItem, setEventTypes } from '../actions';
+import { kinLinks } from '../kinship';
+import { displayName } from '../util';
+import { PersonPicker } from './Relationships';
+import { Avatar } from './ui';
 import { getDB, useDB } from '../store';
 import type { DatePrecision, TimelineItem } from '../types';
-import { lanesFor, todayISO, uid } from '../util';
+import { lanesFor, uid } from '../util';
 import { LooseDateInput, Modal } from './ui';
 
 export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onClose: () => void }) {
@@ -19,7 +23,7 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
     '';
   const [name, setName] = useState(initialName);
   const [text, setText] = useState(item.text || '');
-  const [start, setStart] = useState(item.start || todayISO());
+  const [start, setStart] = useState(item.start);
   const [startPrecision, setStartPrecision] = useState<DatePrecision>(item.startPrecision || 'day');
   const [endMode, setEndMode] = useState<'single' | 'present' | 'date'>(
     !item.end ? (isEvent || item.id ? 'single' : 'present') : item.end === 'present' ? 'present' : 'date',
@@ -29,6 +33,14 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
   const [approx, setApprox] = useState(!!item.approx);
   const [note, setNote] = useState(item.note);
   const [error, setError] = useState('');
+  const [withId, setWithId] = useState(item.withId || '');
+  const partner = isEvent ? eventPartner(name.trim()) : undefined;
+  const person = db.people.find((p) => p.id === item.personId);
+  const withPerson = db.people.find((p) => p.id === withId);
+  // Quick picks: the people this event is most likely about (spouses for a wedding, children for a birth).
+  const likely = partner ? kinLinks(db, item.personId)
+    .filter((l) => (partner.kin === 'child' ? l.kin === 'child' : ['spouse', 'partner', 'exspouse'].includes(l.kin)))
+    .map((l) => db.people.find((p) => p.id === l.otherId)!).filter(Boolean) : [];
 
   const suggestions =
     lane.kind === 'tags' ? db.tags.map((t) => t.name)
@@ -57,6 +69,7 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
       startPrecision: startPrecision === 'day' ? undefined : startPrecision,
       endPrecision: mode === 'date' && endPrecision !== 'day' ? endPrecision : undefined,
       approx: approx || undefined,
+      withId: partner && withId ? withId : undefined,
     };
     const current = getDB();
     if (lane.kind === 'tags') {
@@ -69,6 +82,7 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
       out.eventType = existing || n;
     }
     saveTimelineItem(out);
+    if (out.withId) applyEventPartner(out);
     onClose();
   };
 
@@ -109,6 +123,23 @@ export function TimelineItemEditor({ item, onClose }: { item: TimelineItem; onCl
             <input value={text} autoFocus={lane.kind === 'custom'} onChange={(e) => setText(e.target.value)}
               placeholder="" onKeyDown={(e) => e.key === 'Enter' && save()} />
           </label>
+        )}
+        {partner && (
+          <div className="field full event-with">
+            <span>{partner.ask.replace('they', item.personId === db.selfId ? 'you' : person?.firstName || 'they')} <span className="muted">(optional — links them{partner.mirror ? ' and adds it to their timeline too' : ''})</span></span>
+            {withPerson ? (
+              <div className="picked">
+                <Avatar person={withPerson} size={24} /> {withPerson.id === db.selfId ? 'You' : displayName(withPerson)}
+                <button className="icon" onClick={() => setWithId('')} aria-label="Clear">×</button>
+              </div>
+            ) : (
+              <div className="row wrap">
+                {likely.map((p) => <button key={p.id} className="small" onClick={() => setWithId(p.id)}><Avatar person={p} size={18} /> {p.firstName || displayName(p)}</button>)}
+                <PersonPicker excludeId={item.personId} onPick={(p) => setWithId(p.id)} allowCreate
+                  familyName={partner.kin === 'child' ? person?.lastName : ''} placeholder="Find or add someone…" />
+              </div>
+            )}
+          </div>
         )}
         <div className="field full">
           <span>{mode === 'single' ? 'Date' : 'Start'}</span>

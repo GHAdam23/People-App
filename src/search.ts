@@ -63,7 +63,7 @@ export function personText(p: Person, db: Database): string {
   const items = db.timeline.filter((t) => t.personId === p.id);
   return [
     p.title, p.firstName, p.middleName, p.lastName, p.suffix, p.formerName, p.nickname, p.species, p.placeMet, p.notes,
-    lv(p.phones), lv(p.emails), lv(p.addresses), lv(p.favorites), lv(p.customFields),
+    lv(p.phones), lv(p.emails), lv(p.addresses), lv(p.favorites), lv(p.customFields), lv(p.links || []),
     p.attachments.map((a) => a.name).join(' '),
     items.map((t) => `${t.text || ''} ${t.note} ${t.eventType || ''}`).join(' '),
   ].join(' ').toLowerCase();
