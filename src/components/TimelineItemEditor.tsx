@@ -124,7 +124,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
         {lane.kind !== 'custom' && (
           <label className="field">
             <span>{nameLabel}</span>
-            <input autoFocus={!initialName} value={name} list={listId} placeholder={`Pick or type a new ${nameLabel.toLowerCase()}`}
+            <input autoFocus={!initialName} value={name} list={listId} placeholder={`Pick or type a ${nameLabel.toLowerCase()}`} title={`Pick from the list or type a new ${nameLabel.toLowerCase()}`}
               onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
             <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
           </label>
@@ -157,7 +157,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
         <div className="field full">
           <span>{mode === 'single' ? 'Date' : 'Start'}</span>
           <LooseDateInput value={start} precision={startPrecision} approx={approx} edge="start" ariaLabel="Start date"
-            placeholder={aroundYear ? `year or date, e.g. ${aroundYear}` : 'year or date'} autoFocus={!item.start && !!initialName}
+            placeholder={aroundYear ? `e.g. ${aroundYear}` : "year or date"} autoFocus={!item.start && !!initialName}
             onCommit={(v) => { setStart(v?.date || ''); setStartPrecision(v?.precision || 'day'); if (v?.approx) setApprox(true); }} />
         </div>
         {!isEvent && (

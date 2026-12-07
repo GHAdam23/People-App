@@ -9,7 +9,7 @@ import { LooseDateInput, Modal } from './ui';
  * earlier legal name… each with when it stopped being used. A name can be kept private
  * (still found by search and duplicate checks, never shown).
  */
-export function PreviousNamesEditor({ person, onChange }: { person: Person; onChange: (names: PreviousName[]) => void }) {
+export function PreviousNamesEditor({ person, onChange, onChangeName }: { person: Person; onChange: (names: PreviousName[]) => void; onChangeName?: () => void }) {
   const names = person.previousNames || [];
   const set = (id: string, patch: Partial<PreviousName>) => onChange(names.map((n) => (n.id === id ? { ...n, ...patch } : n)));
   return (
@@ -36,6 +36,11 @@ export function PreviousNamesEditor({ person, onChange }: { person: Person; onCh
       <button className="link" onClick={() => onChange([...names, { id: uid(), kind: names.some((n) => n.kind === 'birth') ? 'married' : 'birth', firstName: '', lastName: '' }])}>
         + Add a previous name
       </button>
+      {onChangeName && (
+        <button className="link change-name-btn" onClick={onChangeName} title="They now go by a new name: the current one is kept as a previous name">
+          ✎ Update name…
+        </button>
+      )}
     </div>
   );
 }
@@ -109,6 +114,102 @@ export function NameChangeDialog({ ids, date, precision, event, onClose }: {
           </div>
         );
       })}
+    </Modal>
+  );
+}
+
+type Reason = 'married' | 'divorced' | 'legal' | 'other';
+const REASONS: { value: Reason; label: string }[] = [
+  { value: 'married', label: 'Got married' },
+  { value: 'divorced', label: 'Divorced / went back to an earlier name' },
+  { value: 'legal', label: 'Legal name change' },
+  { value: 'other', label: 'Goes by a different name now' },
+];
+
+/**
+ * "Update name": type the name they go by now; the current one moves into Previous names
+ * (with when it stopped being used), so search and duplicate checks still find them by it.
+ * To fix a typo, edit the name fields directly instead.
+ */
+export function ChangeNameDialog({ person, onClose }: { person: Person; onClose: () => void }) {
+  const [first, setFirst] = useState(person.firstName);
+  const [middle, setMiddle] = useState(person.middleName);
+  const [last, setLast] = useState(person.lastName);
+  const [reason, setReason] = useState<Reason>('married');
+  const [when, setWhen] = useState<{ date: ISODate; precision: DatePrecision } | null>(null);
+  const [priv, setPriv] = useState(false);
+  const earlier = sortedPreviousNames(person).filter((n) => n.lastName && n.lastName !== person.lastName).reverse();
+  const changed = first.trim() !== person.firstName || last.trim() !== person.lastName || middle.trim() !== person.middleName;
+  const oldKind: PreviousNameKind = reason === 'married' ? (person.previousNames?.some((n) => n.kind === 'birth') ? 'married' : 'birth')
+    : reason === 'divorced' ? 'married' : reason;
+  const save = () => {
+    if (!changed || !first.trim()) return;
+    update((db) => ({
+      ...db,
+      people: db.people.map((p) => {
+        if (p.id !== person.id) return p;
+        const old: PreviousName = {
+          id: uid(), kind: oldKind,
+          firstName: first.trim() !== p.firstName ? p.firstName : '',
+          lastName: p.lastName,
+          until: when?.date, untilPrecision: when && when.precision !== 'day' ? when.precision : undefined,
+          private: priv || undefined,
+        };
+        // A new middle name alone isn't a different name to search by.
+        const keep = !!(p.firstName || p.lastName) && (first.trim() !== p.firstName || last.trim() !== p.lastName);
+        return {
+          ...p, firstName: first.trim(), middleName: middle.trim(), lastName: last.trim(),
+          previousNames: keep ? [...(p.previousNames || []), old] : p.previousNames,
+          updatedAt: nowStamp(),
+        };
+      }),
+    }));
+    onClose();
+  };
+  return (
+    <Modal title={`Update ${person.firstName || 'their'}’s name`} onClose={onClose} footer={
+      <>
+        <span className="muted small">Just fixing a typo? Edit the name fields directly instead.</span>
+        <span className="spacer" />
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={!changed || !first.trim()} onClick={save}>Update name</button>
+      </>
+    }>
+      <div className="rename-grid" onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && save()}>
+        <label className="field"><span>First name now</span><input value={first} onChange={(e) => setFirst(e.target.value)} /></label>
+        <label className="field"><span>Middle</span><input value={middle} onChange={(e) => setMiddle(e.target.value)} /></label>
+        <label className="field"><span>Last name now</span>
+          <input autoFocus value={last} onFocus={(e) => e.target.select()} onChange={(e) => setLast(e.target.value)} />
+        </label>
+        <label className="field rg-wide"><span>Why the change?</span>
+          <select value={reason} onChange={(e) => {
+            const r = e.target.value as Reason;
+            setReason(r);
+            if (r === 'divorced' && earlier[0] && last === person.lastName) setLast(earlier[0].lastName);
+          }}>
+            {REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+          </select>
+        </label>
+        <div className="field"><span>Changed on <span className="muted">(optional)</span></span>
+          <LooseDateInput value={when?.date || ''} precision={when?.precision} edge="start" placeholder="year or date" ariaLabel="Changed on"
+            onCommit={(v) => setWhen(v ? { date: v.date, precision: v.precision } : null)} />
+        </div>
+        {reason === 'divorced' && earlier.length > 0 && (
+          <div className="row wrap rg-all">
+            {earlier.map((n) => <button key={n.id} className={last === n.lastName ? 'small on' : 'small'} onClick={() => setLast(n.lastName)}>back to {n.lastName}</button>)}
+          </div>
+        )}
+      </div>
+      {changed && (first.trim() !== person.firstName || last.trim() !== person.lastName) && (
+        <p className="small">
+          {displayName(person)} → <strong>{[first.trim(), middle.trim(), last.trim()].filter(Boolean).join(' ')}</strong>.{' '}
+          <span className="muted">“{[person.firstName, person.lastName].filter(Boolean).join(' ')}” is kept under Previous names
+            ({PREVIOUS_NAME_KINDS.find((k) => k.kind === oldKind)?.label.toLowerCase()}), so searching the old name still finds them.</span>
+        </p>
+      )}
+      <label className="check small">
+        <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} /> Keep the old name private (searchable, never shown)
+      </label>
     </Modal>
   );
 }

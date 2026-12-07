@@ -3,7 +3,7 @@ import { addTag, tagPeople } from '../actions';
 import { getDB, useDB } from '../store';
 import { emptyQuery, isEmptyQuery, runQuery, type Query } from '../search';
 import type { Database, Person } from '../types';
-import { displayName, download, fmtDate, previousNamesText, sortKey } from '../util';
+import { displayName, download, fmtDate, passedAway, previousNamesText, sortKey } from '../util';
 import { fmtRange, itemColor, itemLabel } from './Timeline';
 import { Avatar, ChipPicker } from './ui';
 import { openShareExport } from './ShareDialogs';
@@ -154,6 +154,19 @@ export function SearchView({ onOpen, flagged }: { onOpen: (id: string) => void; 
           <div className="total">
             <strong>{hits.length}</strong> {hits.length === 1 ? 'person matches' : 'people match'}
             {!isEmptyQuery(q) && <span className="muted"> of {db.people.length}</span>}
+            {hits.length > 0 && (() => {
+              const others = hits.filter((h) => h.person.id !== db.selfId);
+              const met = others.filter((h) => h.person.met).length;
+              const late = others.filter((h) => !h.person.met && passedAway(db, h.person.id)).length;
+              const unmet = others.length - met - late;
+              return (
+                <div className="met-tally">
+                  <span className="tally met" title="Marked “Have met”">● {met} met</span>
+                  <span className="tally unmet" title="Not met yet">○ {unmet} not met yet</span>
+                  {late > 0 && <span className="tally muted" title="Passed away before you met">{late} passed away before meeting</span>}
+                </div>
+              );
+            })()}
           </div>
           <div className="row wrap">
             <label className="inline">Count by

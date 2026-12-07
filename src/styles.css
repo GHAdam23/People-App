@@ -188,6 +188,11 @@ label.inline { display: inline-flex; gap: 6px; align-items: center; }
 .picker-menu button, .chip-menu button { border: none; justify-content: flex-start; padding: 5px 8px; background: none; }
 .picker-menu button:hover, .chip-menu button:hover { background: var(--accent-soft); }
 .picker-menu .create { color: var(--accent); }
+.picker-menu button.active { background: var(--accent-soft); }
+.picker-menu .pm-name { white-space: nowrap; }
+.picker-menu .pm-sub { margin-left: auto; padding-left: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Inside dialogs the list pushes content down instead of floating, so the dialog's scroll area never hides it. */
+.modal-body .picker-menu { position: static; margin-top: 4px; box-shadow: none; }
 
 .chip-picker { position: relative; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 7px; padding: 3px; background: var(--panel); }
 .chip-picker input { border: none; flex: 1; min-width: 80px; padding: 3px 4px; outline: none; background: none; }
@@ -370,6 +375,7 @@ p.dupes a { display: inline; margin-right: 10px; text-decoration: underline; }
 
 /* sidebar */
 .unmet-mark { color: var(--muted); font-size: 0.9rem; }
+.pl-date { white-space: nowrap; flex: none; }
 .pl-controls .row select { flex: 1; min-width: 0; }
 .context-menu {
   position: fixed; z-index: 60; min-width: 180px; padding: 4px;
@@ -448,7 +454,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .loose-date .cal-btn:hover { opacity: 1; }
 .picker-proxy { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 .loose-hint { position: absolute; top: 100%; left: 0; z-index: 5; font-size: 0.72rem; color: var(--danger); white-space: nowrap; background: var(--panel); padding: 0 4px; }
-.field .loose-date input:not(.picker-proxy) { width: 160px; }
+.field .loose-date input:not(.picker-proxy) { width: 180px; }
 
 /* custom lanes */
 .lane-name { border: none; background: none; padding: 0; font: inherit; color: inherit; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -683,3 +689,19 @@ hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .merge-table td { padding: 4px 10px 4px 0; }
 .merge-name { margin-top: 12px; gap: 8px; align-items: center; }
 .merge-likely { gap: 6px; margin-bottom: 8px; }
+
+.met-tally { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.9rem; margin-top: 4px; }
+.met-tally .met { color: var(--accent); }
+.met-tally .unmet { color: var(--muted); }
+.change-name-btn { margin-left: 16px; }
+.address-input { position: relative; flex: 1; min-width: 0; display: flex; }
+.address-input textarea { flex: 1; width: 100%; }
+.address-menu { left: auto; right: 0; min-width: 280px; max-width: 360px; }
+.address-menu button { text-align: left; gap: 8px; }
+.address-menu button span:first-child { white-space: normal; }
+.rename-grid { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 10px 12px; margin-bottom: 8px; }
+.rename-grid .rg-wide { grid-column: span 2; }
+.rename-grid .rg-all { grid-column: 1 / -1; }
+.rename-grid .loose-date, .rename-grid .loose-date input:not(.picker-proxy) { width: 100%; }
+@media (max-width: 560px) { .rename-grid { grid-template-columns: 1fr; } .rename-grid .rg-wide { grid-column: auto; } }
+.field > .loose-date { align-self: flex-start; }

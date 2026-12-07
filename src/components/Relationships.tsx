@@ -3,7 +3,7 @@ import { acceptSuggestions, addPerson, addRelationship, dismissSuggestion, delet
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
 import { birthStart, guessType, suggestLinks, type SuggestedLink } from '../kinship';
-import { displayName, findDuplicates, previousNamesText, fmtFuzzy, formatLooseDate, type LooseDate, sortKey } from '../util';
+import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, type LooseDate, matchPeople } from '../util';
 import { Avatar, LooseDateInput, Modal } from './ui';
 
 export interface LinkView {
@@ -46,61 +46,66 @@ export function PersonPicker(props: {
   allowCreate?: boolean;
   /** last name to suggest for a new entry typed as a first name only (e.g. a spouse) */
   familyName?: string;
+  autoFocus?: boolean;
 }) {
   const db = useDB();
   const [text, setText] = useState('');
+  const [active, setActive] = useState(0);
   const [newKind, setNewKind] = useState<PersonKind>('person');
-  const matches = useMemo(() => {
-    const words = text.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    return db.people
-      .filter((p) => p.id !== props.excludeId)
-      .filter((p) => {
-        const hay = `${p.firstName} ${p.middleName} ${p.lastName} ${p.nickname} ${previousNamesText(p)}`.toLowerCase();
-        return words.every((w) => hay.includes(w));
-      })
-      .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
-      .slice(0, 8);
-  }, [db.people, text, props.excludeId]);
+  const matches = useMemo(() => matchPeople(db.people, text, props.excludeId), [db.people, text, props.excludeId]);
 
   const [first, ...rest] = text.trim().split(/\s+/);
   const typedLast = rest.join(' ');
   // "Mark" on Linda Duba's page → offer "Mark Duba" as well as plain "Mark".
   const options: { first: string; last: string }[] = [];
-  if (first) {
+  if (first && props.allowCreate) {
     if (!typedLast && props.familyName && newKind === 'person') options.push({ first, last: props.familyName });
     options.push({ first, last: typedLast });
   }
   const dupes = first ? findDuplicates(db.people, first, typedLast || props.familyName || '', props.excludeId) : [];
   const shownIds = new Set(matches.map((m) => m.id));
+  const total = matches.length + options.length;
+  const cur = Math.min(active, Math.max(total - 1, 0));
 
+  const pick = (p: Person) => { props.onPick(p); setText(''); setActive(0); };
   const create = (o: { first: string; last: string }) => {
     // Someone added from another person's page usually hasn't been met yet.
     const p = addPerson({ firstName: o.first, lastName: o.last, kind: newKind, met: false });
-    props.onPick(p);
-    setText('');
+    pick(p);
   };
+  const choose = (i: number) => {
+    if (i < matches.length) pick(matches[i]);
+    else if (options[i - matches.length]) create(options[i - matches.length]);
+  };
+  const family = useMemo(() => new Set(db.relationships.filter((r) => r.fromId === db.selfId || r.toId === db.selfId).map((r) => (r.fromId === db.selfId ? r.toId : r.fromId))), [db]);
+  const sub = (p: Person) => p.kind === 'pet' ? `🐾 ${p.species || 'pet'}`
+    : p.id === db.selfId ? 'you' : p.placeMet || (family.has(p.id) ? 'linked to you' : '') || (p.met ? '' : 'not met yet');
   return (
     <div className="person-picker">
-      <input value={text} placeholder={props.placeholder || 'Type a name…'} onChange={(e) => setText(e.target.value)}
+      <input value={text} placeholder={props.placeholder || 'Type a name…'} autoFocus={props.autoFocus}
+        role="combobox" aria-expanded={!!text.trim()} aria-autocomplete="list"
+        onChange={(e) => { setText(e.target.value); setActive(0); }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            if (matches[0]) { props.onPick(matches[0]); setText(''); } else if (props.allowCreate && options[0]) create(options[0]);
-          }
+          if (e.key === 'ArrowDown' && total) { e.preventDefault(); setActive((cur + 1) % total); }
+          else if (e.key === 'ArrowUp' && total) { e.preventDefault(); setActive((cur - 1 + total) % total); }
+          else if (e.key === 'Escape' && text) { e.stopPropagation(); setText(''); }
+          else if (e.key === 'Enter' && total) { e.preventDefault(); choose(cur); }
         }} />
       {text.trim() && (
-        <div className="picker-menu">
-          {matches.map((p) => (
-            <button key={p.id} onClick={() => { props.onPick(p); setText(''); }}>
-              <Avatar person={p} size={22} /> {displayName(p)}
-              {p.kind === 'pet' && <span className="muted small">🐾 {p.species || 'pet'}</span>}
+        <div className="picker-menu" role="listbox">
+          {matches.length === 0 && <div className="picker-note muted small">No one called “{text.trim()}” yet.</div>}
+          {matches.map((p, i) => (
+            <button key={p.id} role="option" aria-selected={i === cur} className={i === cur ? 'active' : ''}
+              onMouseEnter={() => setActive(i)} onClick={() => pick(p)}>
+              <Avatar person={p} size={22} /> <span className="pm-name">{displayName(p)}</span>
+              {sub(p) && <span className="muted small pm-sub">{sub(p)}</span>}
             </button>
           ))}
           {props.allowCreate && (
             <>
-              {matches.length === 0 && <div className="picker-note muted small">No one called “{text.trim()}” yet.</div>}
-              {options.map((o) => (
-                <button key={`${o.first}|${o.last}`} className="create" onClick={() => create(o)}>
+              {options.map((o, j) => (
+                <button key={`${o.first}|${o.last}`} className={matches.length + j === cur ? 'create active' : 'create'}
+                  onMouseEnter={() => setActive(matches.length + j)} onClick={() => create(o)}>
                   + New {newKind === 'pet' ? 'pet' : 'entry'} “{[o.first, o.last].filter(Boolean).join(' ')}”
                 </button>
               ))}
@@ -111,7 +116,7 @@ export function PersonPicker(props: {
                 <div className="picker-note small">
                   <strong>Possible duplicates:</strong>{' '}
                   {dupes.filter((d) => !shownIds.has(d.person.id)).map((d) => (
-                    <button key={d.person.id} className="link" onClick={() => { props.onPick(d.person); setText(''); }}>
+                    <button key={d.person.id} className="link" onClick={() => pick(d.person)}>
                       {displayName(d.person)} ({d.reason.toLowerCase()})
                     </button>
                   ))}

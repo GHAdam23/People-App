@@ -4,11 +4,12 @@ import { FLAGGED_LIST_ID } from '../defaults';
 import { personText } from '../search';
 import { useDB } from '../store';
 import type { Person } from '../types';
-import { displayName, sortKey } from '../util';
+import { displayName, fmtDate, passedAway, sortKey } from '../util';
 import { Avatar } from './ui';
 import { yourFamily } from './FamilyView';
 import { openShareExport } from './ShareDialogs';
 import { MergeDialog } from './MergeDialog';
+import { ChangeNameDialog } from './Names';
 
 type Sort = 'last' | 'first' | 'added' | 'edited';
 
@@ -30,6 +31,17 @@ function listName(p: Person, sort: Sort) {
   return `${p.lastName}, ${p.firstName}${p.nickname ? ` “${p.nickname}”` : ''}`;
 }
 
+/** Short date for the list: "Dec 7" this year, "Mar 3, 2024" otherwise; time if today. */
+function listDate(iso: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return d.getFullYear() === now.getFullYear() ? fmtDate(local).replace(/,? \d{4}$/, '') : fmtDate(local);
+}
+
 interface Menu { x: number; y: number; person: Person }
 
 export function PeopleList({ selectedId, onSelect, onEdit }: {
@@ -49,6 +61,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   const [show, setShow] = useState<'all' | 'people' | 'pets' | 'unmet' | 'flagged'>('all');
   const [menu, setMenu] = useState<Menu | null>(null);
   const [mergeFrom, setMergeFrom] = useState<Person | null>(null);
+  const [renaming, setRenaming] = useState<Person | null>(null);
   const [confirmDel, setConfirmDel] = useState<Person | null>(null);
 
   const setSort = (s: Sort) => {
@@ -90,7 +103,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
 
   const openMenu = (e: React.MouseEvent, person: Person) => {
     e.preventDefault();
-    setMenu({ x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 180), person });
+    setMenu({ x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 210), person });
   };
 
   const row = (p: Person, header = '') => (
@@ -105,7 +118,12 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
             : family.has(p.id) ? <span className="muted small pl-family">Family{family.get(p.id) ? ` · your ${family.get(p.id)}` : ''}</span>
             : p.placeMet && <span className="muted small">{p.placeMet}</span>}
         </span>
-        {!p.met && p.id !== db.selfId && <span className="unmet-mark" title="Not met yet">○</span>}
+        {(sort === 'added' || sort === 'edited') && p.id !== db.selfId && (
+          <span className="pl-date muted small" title={sort === 'added' ? 'Date added' : 'Last edited'}>
+            {listDate(sort === 'added' ? p.createdAt : p.updatedAt)}
+          </span>
+        )}
+        {!p.met && p.id !== db.selfId && !passedAway(db, p.id) && <span className="unmet-mark" title="Not met yet">○</span>}
         {p.listIds.includes(FLAGGED_LIST_ID) && <span className="flag-mark" title="Flagged">⚑</span>}
       </button>
     </li>
@@ -164,6 +182,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
           <div className="cm-title">{displayName(menu.person)}</div>
           <button onClick={() => { onSelect(menu.person.id); setMenu(null); }}>Open</button>
           <button onClick={() => { onEdit(menu.person.id); setMenu(null); }}>✎ Edit</button>
+          {menu.person.kind !== 'pet' && <button onClick={() => { setRenaming(menu.person); setMenu(null); }}>Update name…</button>}
           <button onClick={() => { openShareExport([menu.person.id]); setMenu(null); }}>Share…</button>
           <button onClick={() => { toggleList(menu.person.id); setMenu(null); }}>
             {menu.person.listIds.includes(FLAGGED_LIST_ID) ? '⚐ Unflag' : '⚑ Flag'}
@@ -175,6 +194,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
           )}
         </div>
       )}
+      {renaming && <ChangeNameDialog person={renaming} onClose={() => setRenaming(null)} />}
       {mergeFrom && <MergeDialog person={mergeFrom} onClose={() => setMergeFrom(null)} onMerged={(id) => onSelect(id)} />}
       {confirmDel && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirmDel(null)}>

@@ -14,6 +14,7 @@ import {
 import { download, fmtBytes, fmtStamp, todayISO } from '../util';
 import { peopleToCsv } from './SearchView';
 import { Section } from './ui';
+import { addressLookupOn, LOOKUP_HOST, setAddressLookup } from './AddressInput';
 import { openShareExport, openShareImport } from './ShareDialogs';
 
 function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (v: string) => void }) {
@@ -169,6 +170,24 @@ function RelationshipTypesSection() {
   );
 }
 
+function AddressLookupSection() {
+  const [on, setOn] = useState(addressLookupOn());
+  return (
+    <Section title="Address lookup">
+      <p className="small">While you type an address, People always suggests addresses you’ve already saved for other people — that never leaves this device.</p>
+      <label className="check">
+        <input type="checkbox" checked={on} onChange={(e) => { setAddressLookup(e.target.checked); setOn(e.target.checked); }} />
+        {' '}Also suggest matching street addresses from the internet as I type
+      </label>
+      <p className="muted small">
+        Uses Photon ({LOOKUP_HOST}), a free public address search built on OpenStreetMap and run by komoot — not by this app’s
+        developer. Only the address text you type is sent (after 5 or more characters), never names or anything else about the person.
+        Off by default; with it off you can still look up a single address from the suggestion list. This setting is per device.
+      </p>
+    </Section>
+  );
+}
+
 export function SettingsView() {
   const db = useDB();
   const usage = (pred: (t: (typeof db.timeline)[number]) => boolean) =>
@@ -271,6 +290,8 @@ export function SettingsView() {
       </div>
 
       <RelationshipTypesSection />
+
+      <AddressLookupSection />
 
       <Section title="Keyboard shortcuts">
         <ul className="shortcuts small">

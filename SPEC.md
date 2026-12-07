@@ -23,6 +23,8 @@ The developer must never see or host the data. Chosen approach (**local-first + 
    - deletions are kept as tombstones (`deleted` map), so a deleted record never comes back.
 3. **Export / import** a full JSON backup (merge or replace), plus a CSV of people. This is the path for phones, where browsers can't keep a linked file.
 
+4. **Address lookup (opt-in, off by default).** Typing an address suggests addresses already saved on other people (never leaves the device). Matching street addresses from the internet come only from **Photon** (`photon.komoot.io`, OpenStreetMap, run by komoot — not the developer) and only when switched on in Settings → Address lookup (per device) or asked for once via "Look up this address online". Only the typed address text is sent, after 5+ characters, without referrer or cookies. (Nominatim was ruled out: its usage policy forbids autocomplete.)
+
 Why not a hosted cloud database? It would put the data on a server the developer runs, which goes against the brief. A personal cloud-drive file covers backup and multiple devices with zero infrastructure. Possible later step: wrap the same app with Capacitor/Tauri for native phone and desktop file access.
 
 ## 2a. Sharing people
@@ -42,10 +44,11 @@ Why not a hosted cloud database? It would put the data on a server the developer
 Can be saved with only a first name. Fields:
 - Title (Mr., Mrs., Dr., Professor… with suggestions), first / middle / last name, suffix (Jr., III…), nickname
 - **Previous names** (`Person.previousNames`, any number): each is a *Birth / maiden name*, *Earlier married name*, *Earlier legal name* or *Other earlier name*, with a first name (blank = same as now), last name and "used until" date. Shown under the name, oldest first: "born Jane Miller · formerly Jane Rollin (until Aug 1, 2025)". A name marked **private** (e.g. a name someone no longer wants used) is never shown or shared but still found by search and the duplicate check. Every previous last name counts in the duplicate check. The old single "maiden / former name" became the first previous name (migration v5).
+- **Update name…** (next to "+ Add a previous name" in edit mode, or right-click in the list): type the name they go by now and why (got married, divorced / back to an earlier name, legal change, goes by a different name); the current name moves into Previous names with the change date (optional, can be kept private). A new middle name alone isn't recorded as a previous name. Typos are fixed in the name fields instead.
 - **Merging entries**: "Merge with another entry…" (edit mode, the "merge" link next to a duplicate warning, or right-click → Merge with…). Possible matches (similar name, same birthday, same first name) are offered, or find any entry. Where both have a different value (name, birthday, photo, place met…) you pick which stays; everything else is combined, and timeline entries, tags, links (a second link to the same person folds into the first), lanes and files move over. The name that's no longer current can be kept as a previous name. One undo step, with an "Undo merge" toast.
 - **Have met / Have not met**: a two-button switch in the header and in edit mode, so it's clear it can be changed (an entry created from someone else's page starts as "not met"; Quick add has the choice)
 - Photo (downscaled to a 480 px JPEG)
-- Phones, emails, addresses (labelled, many of each; tel:/mailto: links)
+- Phones, emails, addresses (labelled, many of each; tel:/mailto: links). Addresses suggest as you type (see §2 item 4).
 - Birthday (with a "year unknown" option); the age is shown next to the birth date. A "birthday in N days" badge appears near the name
 - Place met — picked from (and added to) the app's **list of locations**; existing places met were added to it (migration v4). When there's no *First met* life event yet, the header offers "+ put on timeline" (a First met event at that place). Family members don't need one: the sidebar shows "Family · your Aunt" under their name either way, and the header says "👪 Family" when no place is filled in.
 - **Social & web links** (`Person.links`): "+ Add link", paste a URL (Enter or ✓ to finish); a saved link shows as a link and only becomes editable with its ✎ pencil. The site is recognised (Facebook, Instagram, Reddit, Spotify, LinkedIn, TikTok, YouTube, X…, otherwise the domain) and can be renamed; ↗ opens it. Searchable.
@@ -99,8 +102,9 @@ Can be saved with only a first name. Fields:
 - Free text (all name parts, place met, notes, contact info, favorites, custom fields, attachment names, timeline text).
 - Filters: tags, locations, life events, relationship types, flagged only, birthday month, photo yes/no, met / not met, people / pets.
 - Date range applied to **timeline entries overlapping the range** (e.g. Tag = Neighbor, From 2007, To 2007 → "who did I tag as a neighbor in 2007?"), or to date added, date last edited, or date of birth. Accepts `2007`, `2007-06` or `2007-06-15`.
-- Shows a **total count**, "count by" tag / location / last name, the timeline entries that made each person match, export of the results as CSV, and **Tag all results** (pick or type a tag).
-- The people sidebar has a **search box** (🔍, matches names and any text, like Search): **Sort by** last name, first name, date added or last edited, with a direction toggle (A→Z / Z→A, Newest / Oldest first); both are remembered. Show everyone, people only, pets only, not met yet, or flagged. **Right-click** an entry for Open / Edit / Flag / Family view / Delete.
+- Shows a **total count** with a running tally of **met / not met yet** (people who passed away before you met are counted separately), "count by" tag / location / last name, the timeline entries that made each person match, export of the results as CSV, and **Tag all results** (pick or type a tag).
+- The people sidebar has a **search box** (🔍, matches names and any text, like Search): **Sort by** last name, first name, date added or last edited, with a direction toggle (A→Z / Z→A, Newest / Oldest first); both are remembered. Show everyone, people only, pets only, not met yet, or flagged. **Right-click** an entry for Open / Edit / Update name / Share / Flag / Family view / Merge / Delete. Sorted by date added or last edited, each entry shows that date (a time for today). The ○ "not met yet" mark is hidden for people who have passed away.
+- **Typing a name to pick someone** (link a person, merge entries, "with" on a life event) shows matching people as you type — names starting with the letters first, with where you met them — arrow keys + Enter to pick. Inside dialogs the list pushes the dialog open rather than floating, so it's never hidden. Quick add lists everyone whose name starts the same as you type.
 
 ### Duplicate check
 While adding (Quick add, and creating someone from Linked people), the app checks names in the background. It flags the same name, a one-letter typo, a nickname match or a maiden-name match, and links to the existing entry. Edit mode also warns when a name is changed to match someone else's.
@@ -219,6 +223,15 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - [x] No duplicate locations (or tags) with the same name
 - [x] Any number of previous names (birth / maiden, earlier married, earlier legal; private option)
 - [x] Favorites master list in Settings
+
+### Phase 2 — revision 5 (Dec 2026)
+- [x] Met / not met tally in Search results
+- [x] Predictive list of matching people while typing a name (merge, link, life event "with", Quick add); arrow-key navigation
+- [x] No "not met" circle for people who have passed away
+- [x] Timeline add dialog: date hint no longer cut off ("e.g. 2015")
+- [x] Address suggestions: saved addresses always; online street addresses opt-in (Photon / OpenStreetMap)
+- [x] "Update name…" dialog (current name moves into Previous names)
+- [x] Date added / last edited shown next to each person when sorting by those
 
 ### Ideas for next phases
 - [ ] Import from phone contacts (vCard `.vcf`) and export vCard

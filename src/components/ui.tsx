@@ -71,6 +71,8 @@ export function LabeledList(props: {
   valueType?: string;
   multiline?: boolean;
   linkPrefix?: string;
+  /** custom value editor (e.g. an address box with suggestions) */
+  valueInput?: (value: string, onChange: (v: string) => void) => ReactNode;
 }) {
   const listId = useId();
   const set = (id: string, patch: Partial<LabeledValue>) =>
@@ -84,7 +86,8 @@ export function LabeledList(props: {
         <div className="lv-row" key={x.id}>
           <input className="lv-label" value={x.label} list={listId} placeholder="Label"
             onChange={(e) => set(x.id, { label: e.target.value })} />
-          {props.multiline ? (
+          {props.valueInput ? props.valueInput(x.value, (value) => set(x.id, { value }))
+          : props.multiline ? (
             <textarea className="lv-value" rows={2} value={x.value} placeholder={props.valuePlaceholder}
               onChange={(e) => set(x.id, { value: e.target.value })} />
           ) : (

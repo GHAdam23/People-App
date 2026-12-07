@@ -12,8 +12,9 @@ import {
 } from '../util';
 import { yourFamily } from './FamilyView';
 import { WebLinks } from './WebLinks';
-import { PreviousNamesEditor } from './Names';
+import { ChangeNameDialog, PreviousNamesEditor } from './Names';
 import { MergeDialog } from './MergeDialog';
+import { AddressInput } from './AddressInput';
 import { TimelineItemEditor } from './TimelineItemEditor';
 import { linksFor, Relationships } from './Relationships';
 import { CakeIcon, Timeline } from './Timeline';
@@ -252,6 +253,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const [editing, setEditing] = useState(startEditing);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [merging, setMerging] = useState<string | null>(null); // null = closed; '' = pick the other entry
+  const [renaming, setRenaming] = useState(false);
   const [firstMetDraft, setFirstMetDraft] = useState<TimelineItem | null>(null);
   const firstMet = db.timeline.some((t) => t.personId === person.id && t.eventType === 'First met');
   const set = (patch: Partial<Person>, key = Object.keys(patch).join(',')) => updatePerson(person.id, patch, key);
@@ -346,7 +348,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   <TextField label="Nickname" value={person.nickname} onChange={(v) => set({ nickname: v })} />
                 </div>
               )}
-              {!isPet && <PreviousNamesEditor person={person} onChange={(previousNames) => set({ previousNames }, 'previousNames')} />}
+              {!isPet && <PreviousNamesEditor person={person} onChange={(previousNames) => set({ previousNames }, 'previousNames')} onChangeName={() => setRenaming(true)} />}
               {dupes.length > 0 && (
                 <p className="dupes small">
                   <strong>Possible duplicate:</strong>{' '}
@@ -378,7 +380,8 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   <div>
                     <h4>Address</h4>
                     <LabeledList items={person.addresses} onChange={(addresses) => set({ addresses }, 'addresses')} multiline
-                      labelSuggestions={['Home', 'Work', 'Cabin', 'Other']} valuePlaceholder="Street, city, state" addText="Add address" />
+                      labelSuggestions={['Home', 'Work', 'Cabin', 'Other']} valuePlaceholder="Street, city, state" addText="Add address"
+                      valueInput={(value, onChange) => <AddressInput value={value} onChange={onChange} placeholder="Start typing an address…" />} />
                   </div>
                 </div>
               )}
@@ -469,6 +472,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
         </div>
       </header>
 
+      {renaming && <ChangeNameDialog person={person} onClose={() => setRenaming(false)} />}
       {merging !== null && <MergeDialog person={person} otherId={merging} onClose={() => setMerging(null)} onMerged={(id) => { setEditing(false); onOpen(id); }} />}
       {firstMetDraft && <TimelineItemEditor item={firstMetDraft} onClose={() => setFirstMetDraft(null)} />}
       <Section title="Timeline" id="timeline">

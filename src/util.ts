@@ -122,6 +122,35 @@ export function findDuplicates(people: Person[], first: string, last: string, ex
   return hits.sort((a, b) => Number(b.strong) - Number(a.strong)).slice(0, 6);
 }
 
+/**
+ * People whose names match what's typed so far, best first: every typed word must
+ * start one of their names (first, middle, last, nickname or a previous name);
+ * looser in-the-middle matches come after.
+ */
+export function matchPeople(people: Person[], text: string, excludeId = '', limit = 8): Person[] {
+  const words = text.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const scored: { p: Person; score: number }[] = [];
+  for (const p of people) {
+    if (p.id === excludeId) continue;
+    const names = [p.firstName, p.middleName, p.lastName, p.nickname, previousNamesText(p)]
+      .join(' ').toLowerCase().split(/[\s,()“”"'-]+/).filter(Boolean);
+    const hay = names.join(' ');
+    let score = 0;
+    let ok = true;
+    for (const w of words) {
+      if (names.some((n) => n === w)) score += 3;
+      else if (names.some((n) => n.startsWith(w))) score += 2;
+      else if (hay.includes(w)) score += 0;
+      else { ok = false; break; }
+    }
+    if (ok) scored.push({ p, score });
+  }
+  return scored
+    .sort((a, b) => b.score - a.score || sortKey(a.p).localeCompare(sortKey(b.p)))
+    .slice(0, limit).map((x) => x.p);
+}
+
 /** A previous name written out: "Jane Miller" (first name taken from now when not given). */
 export const previousNameFull = (pn: PreviousName, p: Pick<Person, 'firstName'>) =>
   [pn.firstName || p.firstName, pn.lastName].filter(Boolean).join(' ');
