@@ -97,6 +97,8 @@ export interface SyncInfo {
   lastLocalSave: string;
   error: string;
   persisted: boolean;
+  /** a change is waiting to be written (to this browser or to the linked file) */
+  pending: boolean;
 }
 
 let sync: SyncInfo = {
@@ -106,6 +108,7 @@ let sync: SyncInfo = {
   lastLocalSave: '',
   error: '',
   persisted: false,
+  pending: false,
 };
 const syncListeners = new Set<() => void>();
 function setSync(patch: Partial<SyncInfo>) {
@@ -134,19 +137,38 @@ let fileTimer: number | undefined;
 function scheduleSave() {
   if (!loaded) return;
   clearTimeout(localTimer);
-  localTimer = window.setTimeout(async () => {
-    try {
-      await idbSet('db', state);
-      setSync({ lastLocalSave: nowStamp() });
-    } catch (e) {
-      setSync({ error: `Could not save in this browser: ${(e as Error).message}` });
-    }
-  }, 250);
+  localPending = true;
+  if (!sync.pending) setSync({ pending: true });
+  localTimer = window.setTimeout(saveLocal, 250);
   if (fileHandle && sync.fileStatus === 'linked') {
     clearTimeout(fileTimer);
+    filePending = true;
     fileTimer = window.setTimeout(writeFile, 1200);
   }
 }
+
+let localPending = false;
+let filePending = false;
+const settle = () => { if (sync.pending && !localPending && !filePending) setSync({ pending: false }); };
+
+async function saveLocal() {
+  try {
+    await idbSet('db', state);
+    localPending = false;
+    setSync({ lastLocalSave: nowStamp() });
+  } catch (e) {
+    setSync({ error: `Could not save in this browser: ${(e as Error).message}` });
+  }
+  settle();
+}
+
+/** Write anything still waiting right away (closing the tab, switching away). */
+export function flushSaves() {
+  if (localPending) { clearTimeout(localTimer); void saveLocal(); }
+  if (filePending && fileHandle) { clearTimeout(fileTimer); void writeFile(); }
+}
+/** True while a change hasn't reached this browser's storage or the linked file yet. */
+export const hasUnsavedChanges = () => localPending || filePending;
 
 async function readFile(): Promise<Database | null> {
   const f: File = await fileHandle.getFile();
@@ -169,10 +191,12 @@ async function writeFile() {
     await w.write(JSON.stringify(state));
     await w.close();
     fileSavedAt = state.savedAt;
+    filePending = false;
     setSync({ lastFileWrite: nowStamp(), error: '', fileStatus: 'linked' });
   } catch (e) {
     setSync({ fileStatus: 'error', error: `Could not write ${sync.fileName}: ${(e as Error).message}` });
   }
+  settle();
 }
 
 /** Read the linked file and merge in anything newer from other devices. */
@@ -239,6 +263,7 @@ export async function reconnectFile() {
 
 export async function unlinkFile() {
   fileHandle = null;
+  filePending = false;
   await idbDel('fileHandle');
   setSync({ fileStatus: 'none', fileName: '', lastFileWrite: '' });
 }

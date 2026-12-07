@@ -6,13 +6,28 @@ import { useDB } from '../store';
  *
  * - Always: addresses already saved on other people (family at the same house, a shared office…).
  *   Nothing leaves the device for these.
- * - Only if you turn it on (Settings → Address lookup), or ask for one lookup: matches from
- *   Photon, a free public address search run by komoot (photon.komoot.io), built on
- *   OpenStreetMap. Only the typed address text is sent there — never names or anything else.
+ * - Only if you turn it on (Settings → Address lookup), or ask for one lookup: matches from an
+ *   online address search. Only the typed address text is sent — never names or anything else.
+ *   Providers: Photon (komoot, OpenStreetMap; no account) or Geoapify (OpenStreetMap plus
+ *   OpenAddresses' official address points, so far more house numbers; free key you create).
+ *   The key stays on this device: it isn't saved in your data file or shared.
  */
 
 const PREF_KEY = 'people.addressLookup';
+const PROVIDER_KEY = 'people.addressProvider';
+const GEOAPIFY_KEY = 'people.geoapifyKey';
 export const LOOKUP_HOST = 'photon.komoot.io';
+export const GEOAPIFY_HOST = 'api.geoapify.com';
+export type AddressProvider = 'photon' | 'geoapify';
+
+const ls = (k: string) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
+export const addressProvider = (): AddressProvider => (ls(PROVIDER_KEY) === 'geoapify' && ls(GEOAPIFY_KEY) ? 'geoapify' : 'photon');
+export const savedProvider = (): AddressProvider => (ls(PROVIDER_KEY) === 'geoapify' ? 'geoapify' : 'photon');
+export const setAddressProvider = (p: AddressProvider) => lsSet(PROVIDER_KEY, p);
+export const geoapifyKey = () => ls(GEOAPIFY_KEY);
+export const setGeoapifyKey = (k: string) => lsSet(GEOAPIFY_KEY, k.trim());
+export const providerHost = () => (addressProvider() === 'geoapify' ? GEOAPIFY_HOST : LOOKUP_HOST);
 
 export function addressLookupOn(): boolean {
   try { return localStorage.getItem(PREF_KEY) === '1'; } catch { return false; }
@@ -37,13 +52,39 @@ export function formatPhoton(p: PhotonProps): string {
   return [line1, line2].filter(Boolean).join('\n');
 }
 
+interface GeoapifyResult {
+  housenumber?: string; street?: string; name?: string; city?: string; town?: string; village?: string; suburb?: string;
+  state?: string; state_code?: string; postcode?: string; country?: string; country_code?: string; address_line1?: string; result_type?: string;
+}
+
+/** A Geoapify result, envelope style: "12 Lake Ave" then "Duluth, MN 55802". */
+export function formatGeoapify(r: GeoapifyResult): string {
+  const street = [r.housenumber, r.street].filter(Boolean).join(' ');
+  const line1 = street || r.address_line1 || r.name || '';
+  const city = r.city || r.town || r.village || r.suburb || '';
+  const us = (r.country_code || '').toLowerCase() === 'us';
+  const region = [us ? (r.state_code || r.state) : r.state, r.postcode].filter(Boolean).join(' ');
+  let line2 = [city, region].filter(Boolean).join(', ');
+  if (!us && r.country) line2 = [line2, r.country].filter(Boolean).join(', ');
+  return [line1, line2].filter(Boolean).join('\n');
+}
+
 async function lookup(q: string, signal: AbortSignal): Promise<string[]> {
-  const url = `https://${LOOKUP_HOST}/api/?limit=6&lang=en&q=${encodeURIComponent(q.replace(/\s+/g, ' ').trim())}`;
-  const res = await fetch(url, { signal, referrerPolicy: 'no-referrer', credentials: 'omit' });
-  if (!res.ok) throw new Error(String(res.status));
-  const data = await res.json() as { features?: { properties: PhotonProps }[] };
-  const out = (data.features || []).map((f) => formatPhoton(f.properties)).filter(Boolean);
-  return [...new Set(out)];
+  const text = encodeURIComponent(q.replace(/\s+/g, ' ').trim());
+  const opts: RequestInit = { signal, referrerPolicy: 'no-referrer', credentials: 'omit' };
+  let out: string[];
+  if (addressProvider() === 'geoapify') {
+    const res = await fetch(`https://${GEOAPIFY_HOST}/v1/geocode/autocomplete?text=${text}&format=json&limit=6&lang=en&apiKey=${encodeURIComponent(geoapifyKey())}`, opts);
+    if (!res.ok) throw new Error(res.status === 401 ? 'key' : String(res.status));
+    const data = await res.json() as { results?: GeoapifyResult[] };
+    out = (data.results || []).map(formatGeoapify);
+  } else {
+    const res = await fetch(`https://${LOOKUP_HOST}/api/?limit=6&lang=en&q=${text}`, opts);
+    if (!res.ok) throw new Error(String(res.status));
+    const data = await res.json() as { features?: { properties: PhotonProps }[] };
+    out = (data.features || []).map((f) => formatPhoton(f.properties));
+  }
+  return [...new Set(out.filter(Boolean))];
 }
 
 const oneLine = (s: string) => s.replace(/\s*\n\s*/g, ', ');
@@ -56,7 +97,7 @@ export function AddressInput({ value, onChange, placeholder, className }: {
   const [typed, setTyped] = useState(false); // only suggest after the user types here
   const [active, setActive] = useState(-1);
   const [online, setOnline] = useState<string[]>([]);
-  const [status, setStatus] = useState<'' | 'loading' | 'error'>('');
+  const [status, setStatus] = useState<'' | 'loading' | 'error' | 'key'>('');
   const [askOnce, setAskOnce] = useState(0);
   const auto = addressLookupOn();
   const wrap = useRef<HTMLDivElement>(null);
@@ -88,7 +129,7 @@ export function AddressInput({ value, onChange, placeholder, className }: {
       setStatus('loading');
       lookup(q, ctl.signal)
         .then((xs) => { setOnline(xs.filter((x) => oneLine(x).toLowerCase() !== oneLine(q).toLowerCase())); setStatus(''); })
-        .catch((e) => { if (e.name !== 'AbortError') { setOnline([]); setStatus('error'); } });
+        .catch((e) => { if (e.name !== 'AbortError') { setOnline([]); setStatus(e.message === 'key' ? 'key' : 'error'); } });
     }, 350);
     return () => { clearTimeout(t); ctl.abort(); };
   }, [q, typed, auto, askOnce]);
@@ -124,13 +165,16 @@ export function AddressInput({ value, onChange, placeholder, className }: {
           ))}
           {status === 'loading' && <div className="picker-note muted small">Looking up addresses…</div>}
           {status === 'error' && <div className="picker-note muted small">Couldn’t reach the address lookup (offline?).</div>}
+          {status === 'key' && <div className="picker-note muted small">The Geoapify key in Settings → Address lookup wasn’t accepted.</div>}
           {!auto && q.length >= 5 && !askOnce && (
             <button className="create small" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => setAskOnce((n) => n + 1)}
-              title={`Sends only the address text to ${LOOKUP_HOST} (OpenStreetMap). Turn on automatic lookup in Settings.`}>
+              title={`Sends only the address text to ${providerHost()}. Turn on automatic lookup in Settings.`}>
               🌐 Look up this address online
             </button>
           )}
-          {(auto || askOnce > 0) && online.length > 0 && <div className="picker-note muted small">Addresses © OpenStreetMap contributors, via Photon</div>}
+          {(auto || askOnce > 0) && online.length > 0 && (
+            <div className="picker-note muted small">{addressProvider() === 'geoapify' ? 'Powered by Geoapify · © OpenStreetMap contributors' : 'Addresses © OpenStreetMap contributors, via Photon'}</div>
+          )}
         </div>
       )}
     </div>

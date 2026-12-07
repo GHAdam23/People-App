@@ -3,12 +3,12 @@ import {
   addPersonTag, addPlace, deletePerson, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
 } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
-import { getDB, useDB } from '../store';
+import { getDB, undo, useDB } from '../store';
 import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
   ageText, daysUntilAnniversary, lifeAge, passedAwayText, previousNamesLine, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
   dayNum, fromDayNum,
-  imageToThumb, nowStamp, parseLooseDate, todayISO, uid, type LooseDate,
+  imageToThumb, nowStamp, tagCategories, parseLooseDate, todayISO, uid, type LooseDate,
 } from '../util';
 import { yourFamily } from './FamilyView';
 import { WebLinks } from './WebLinks';
@@ -137,7 +137,7 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
     {focused && (
       <p className="date-hint muted small">
         When did this tag apply? Type as much as you know: a year (<b>2007</b>), a month (<b>6/2007</b>) or a day (<b>6/15/2007</b>).
-        Not sure? Put <b>~</b> in front (<b>~2007</b>). Leave “through” empty if it’s still true.
+        Not sure? Put <b>~</b> in front (<b>~2007</b>). Leave “through” empty if it’s still true. <b>Enter</b> moves on; Enter in an empty box goes to the next tag.
       </p>
     )}
     </div>
@@ -156,19 +156,38 @@ function TagsSection({ person }: { person: Person }) {
   const listId = useId();
   const [text, setText] = useState('');
   const [adding, setAdding] = useState(''); // tagId getting an extra period
+  const cats = tagCategories(db);
+  const [newCat, setNewCat] = useState(''); // category for a brand-new tag
   // The list is alphabetical, so a tag just added may land out of sight: scroll to it,
   // light it up for a moment and put the cursor in its "From" date.
   const [fresh, setFresh] = useState<{ id: string; dup: boolean } | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const addRef = useRef<HTMLInputElement>(null);
+  // Enter walks forward: tag name → From → through → back to "Add a tag…" for the next one.
+  // An empty From box + Enter skips the dates.
+  const onDateEnter = (e: React.KeyboardEvent) => {
+    const el = e.target as HTMLInputElement;
+    if (e.key !== 'Enter' || el.tagName !== 'INPUT' || !el.closest('.tag-period-row')) return;
+    const label = el.getAttribute('aria-label');
+    if (label === 'From' && el.value.trim()) {
+      const to = el.closest('.tag-period-row')!.querySelector<HTMLInputElement>('input[aria-label="To"]');
+      setTimeout(() => to?.focus(), 0);
+    } else {
+      setTimeout(() => addRef.current?.focus(), 0);
+    }
+  };
+  const catIndex = (id?: string) => { const i = cats.findIndex((c) => c.id === id); return i < 0 ? cats.length : i; };
   const items = db.timeline.filter((t) => t.personId === person.id && t.tagId);
   const tagIds = [...new Set(items.map((t) => t.tagId!))];
   const tags = tagIds
     .map((id) => ({ tag: db.tags.find((t) => t.id === id), periods: items.filter((t) => t.tagId === id && t.start) }))
     .filter((x) => x.tag)
-    .sort((a, b) => a.tag!.name.localeCompare(b.tag!.name));
+    // Grouped by category (in lane order), alphabetical within each.
+    .sort((a, b) => catIndex(a.tag!.categoryId) - catIndex(b.tag!.categoryId) || a.tag!.name.localeCompare(b.tag!.name));
 
   const typed = text.trim();
   const existing = typed ? tags.find((x) => x.tag!.name.toLowerCase() === typed.toLowerCase())?.tag : undefined;
+  const known = typed ? db.tags.find((t) => t.name.toLowerCase() === typed.toLowerCase()) : undefined;
   const looksLikeDate = !!typed && !existing && isDateText(typed);
 
   useEffect(() => {
@@ -183,7 +202,7 @@ function TagsSection({ person }: { person: Person }) {
   const add = () => {
     if (!typed || looksLikeDate) return;
     if (existing) { setFresh({ id: existing.id, dup: true }); setText(''); return; }
-    const id = addPersonTag(person.id, typed);
+    const id = addPersonTag(person.id, typed, newCat || undefined);
     setText('');
     if (id) setFresh({ id, dup: false });
   };
@@ -191,9 +210,12 @@ function TagsSection({ person }: { person: Person }) {
   return (
     <div className="tags-section">
       {tags.length === 0 && <p className="muted">No tags yet. Tags with a date appear on the timeline.</p>}
-      <ul className="person-tags" ref={listRef}>
-        {tags.map(({ tag, periods }) => (
+      <ul className="person-tags" ref={listRef} onKeyDown={onDateEnter}>
+        {tags.map(({ tag, periods }, ti) => (
           <li key={tag!.id} data-tag={tag!.id} className={fresh?.id === tag!.id ? 'fresh' : ''}>
+            {cats.length > 0 && (ti === 0 || tags[ti - 1].tag!.categoryId !== tag!.categoryId) && (
+              <div className="tag-cat-head">{cats.find((c) => c.id === tag!.categoryId)?.name || 'Other tags'}</div>
+            )}
             <div className="row">
               <span className="chip" style={{ background: tag!.color }}>{tag!.name}</span>
               {fresh?.id === tag!.id && <span className="muted small fresh-note">{fresh.dup ? 'already on this contact' : 'added'}</span>}
@@ -221,9 +243,17 @@ function TagsSection({ person }: { person: Person }) {
         ))}
       </ul>
       <div className="row">
-        <input value={text} list={listId} placeholder="Add a tag…" aria-invalid={!!existing || looksLikeDate}
+        <input ref={addRef} value={text} list={listId} placeholder="Add a tag…" aria-invalid={!!existing || looksLikeDate}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <datalist id={listId}>{db.tags.filter((t) => !tagIds.includes(t.id)).map((t) => <option key={t.id} value={t.name} />)}</datalist>
+        {cats.length > 0 && (
+          known && !existing
+            ? <span className="muted small nowrap">{cats.find((c) => c.id === known.categoryId)?.name || 'no category'}</span>
+            : <select className="cat-select" value={newCat} onChange={(e) => setNewCat(e.target.value)} aria-label="Category for a new tag" title="Category for a new tag">
+                <option value="">No category</option>
+                {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+        )}
         <button onClick={add} disabled={!typed || looksLikeDate}>{existing ? 'Show' : 'Add'}</button>
       </div>
       {existing && (
@@ -257,6 +287,23 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const [firstMetDraft, setFirstMetDraft] = useState<TimelineItem | null>(null);
   const firstMet = db.timeline.some((t) => t.personId === person.id && t.eventType === 'First met');
   const set = (patch: Partial<Person>, key = Object.keys(patch).join(',')) => updatePerson(person.id, patch, key);
+  const [dragOver, setDragOver] = useState(false);
+  const setPhoto = async (blob: Blob) => {
+    const had = person.photo;
+    set({ photo: await imageToThumb(blob) }, '');
+    showToast({ text: `Photo ${had ? 'replaced' : 'added'} for ${person.firstName || displayName(person)}.`, action: { label: 'Undo', run: () => undo() }, ms: 6000 });
+  };
+  // Paste a copied picture anywhere on the page (Ctrl+V) to make it the photo.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
+      if (!f) return;
+      e.preventDefault();
+      void setPhoto(f);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  });
 
   useEffect(() => setEditing(startEditing), [startEditing]);
   useEffect(() => {
@@ -318,7 +365,22 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   return (
     <div className={`person-view ${editing ? 'editing' : ''}`}>
       <header className="person-header">
-        <button className="photo-btn" onClick={() => photoInput.current?.click()} title="Change photo">
+        <button className={`photo-btn ${dragOver ? 'drag-over' : ''}`} onClick={() => photoInput.current?.click()}
+          title="Change photo — or drag a picture here, or copy one and press Ctrl+V on this page"
+          onDragOver={(e) => { if ([...e.dataTransfer.items].some((i) => i.type.startsWith('image/')) || e.dataTransfer.types.includes('text/uri-list')) { e.preventDefault(); setDragOver(true); } }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={async (e) => {
+            e.preventDefault(); setDragOver(false);
+            const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('image/'));
+            if (f) return setPhoto(f);
+            // An image dragged from another web page arrives as a link; most sites don't allow
+            // reading it, so say how to do it instead of failing silently.
+            const url = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+            if (url) {
+              try { const r = await fetch(url); if (!r.ok) throw new Error(); const b = await r.blob(); if (!b.type.startsWith('image/')) throw new Error(); return setPhoto(b); }
+              catch { showToast({ text: 'That site doesn’t let other apps read its pictures. Right-click the picture → Copy image, then press Ctrl+V here.', ms: 8000 }); }
+            }
+          }}>
           <Avatar person={person} size={96} />
           <span className="photo-hint">{person.photo ? 'Change' : 'Add photo'}</span>
         </button>

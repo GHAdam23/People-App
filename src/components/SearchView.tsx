@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { addTag, tagPeople } from '../actions';
 import { getDB, useDB } from '../store';
-import { emptyQuery, isEmptyQuery, runQuery, type Query } from '../search';
+import { isEmptyQuery, runQuery, type Hit, type Query } from '../search';
+import { resetQuery, setQuery, useQuery } from '../peopleQuery';
 import type { Database, Person } from '../types';
 import { displayName, download, fmtDate, passedAway, previousNamesText, sortKey } from '../util';
 import { fmtRange, itemColor, itemLabel } from './Timeline';
@@ -34,18 +35,29 @@ export function peopleToCsv(db: Database, people: Person[]): string {
   return [head.join(','), ...rows].join('\n');
 }
 
-export function SearchView({ onOpen, flagged }: { onOpen: (id: string) => void; flagged?: boolean }) {
+/** Everyone matching the people list's search box and filters (you included when you match). */
+export function usePeopleResults(): Hit[] {
   const db = useDB();
-  const [q, setQ] = useState<Query>(() => ({ ...emptyQuery(), flagged: !!flagged }));
+  const q = useQuery();
+  return useMemo(() => runQuery(db, q).sort((a, b) => sortKey(a.person).localeCompare(sortKey(b.person))), [db, q]);
+}
+
+/**
+ * Filters for the people list, and what to do with the people who match (counts, met tally,
+ * tag them all, export, share). Shown in the People page's main area when no one is open;
+ * the matching people are the list on the left.
+ */
+export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
+  const db = useDB();
+  const q = useQuery();
   const [groupBy, setGroupBy] = useState<GroupBy>('none');
   const [tagName, setTagName] = useState('');
   const [tagged, setTagged] = useState('');
-  const set = (patch: Partial<Query>) => setQ({ ...q, ...patch });
+  const set = setQuery;
 
-  const hits = useMemo(
-    () => runQuery(db, q).sort((a, b) => sortKey(a.person).localeCompare(sortKey(b.person))),
-    [db, q],
-  );
+  const allHits = usePeopleResults();
+  const hits = useMemo(() => allHits.filter((h) => h.person.id !== db.selfId), [allHits, db.selfId]);
+  const active = !isEmptyQuery(q);
 
   const groups = useMemo(() => {
     if (groupBy === 'none') return [];
@@ -81,10 +93,13 @@ export function SearchView({ onOpen, flagged }: { onOpen: (id: string) => void; 
   return (
     <div className="search-view">
       <div className="search-filters card">
-        <h2>Search</h2>
-        <label className="field">
+        <div className="row"><h2>Filters</h2><span className="spacer" />
+          <button className="small" onClick={() => resetQuery()} disabled={!active}>Clear all</button>
+        </div>
+        <p className="muted small hide-narrow">The people list on the left shows everyone who matches. Type names or any text in its search box.</p>
+        <label className="field narrow-only">
           <span>Name or any text</span>
-          <input type="search" autoFocus value={q.text} onChange={(e) => set({ text: e.target.value })}
+          <input type="search" value={q.text} onChange={(e) => set({ text: e.target.value })}
             placeholder="Name, place met, notes, favorites, phone…" />
         </label>
         <label className="field"><span>Tags</span>
@@ -114,8 +129,8 @@ export function SearchView({ onOpen, flagged }: { onOpen: (id: string) => void; 
             <option value="birthday">Born during…</option>
           </select>
           <div className="row">
-            <input value={q.from} onChange={(e) => set({ from: e.target.value })} placeholder="From: 2007 or 2007-06" list="years" />
-            <input value={q.to} onChange={(e) => set({ to: e.target.value })} placeholder="To: 2007-12-31" list="years" />
+            <input value={q.from} onChange={(e) => set({ from: e.target.value })} placeholder="From, e.g. 2007" list="years" />
+            <input value={q.to} onChange={(e) => set({ to: e.target.value })} placeholder="To, e.g. 2008" list="years" />
           </div>
           <datalist id="years">{yearOptions.map((y) => <option key={y} value={y} />)}</datalist>
           <span className="muted small">Type a year, a year-month, or a full date. One year alone (From 2007, To 2007) covers the whole year.</span>
@@ -146,14 +161,14 @@ export function SearchView({ onOpen, flagged }: { onOpen: (id: string) => void; 
             </select>
           </label>
         </div>
-        <button onClick={() => setQ(emptyQuery())} disabled={isEmptyQuery(q)}>Clear all</button>
+        <a className="button narrow-only" href="#/people">Show {hits.length} {hits.length === 1 ? 'person' : 'people'}</a>
       </div>
 
       <div className="search-results">
         <div className="results-head card">
           <div className="total">
-            <strong>{hits.length}</strong> {hits.length === 1 ? 'person matches' : 'people match'}
-            {!isEmptyQuery(q) && <span className="muted"> of {db.people.length}</span>}
+            <strong>{hits.length}</strong> {active ? (hits.length === 1 ? 'person matches' : 'people match') : (hits.length === 1 ? 'person' : 'people')}
+            {active && <span className="muted"> of {db.people.filter((p) => p.id !== db.selfId).length}</span>}
             {hits.length > 0 && (() => {
               const others = hits.filter((h) => h.person.id !== db.selfId);
               const met = others.filter((h) => h.person.met).length;
@@ -199,8 +214,9 @@ export function SearchView({ onOpen, flagged }: { onOpen: (id: string) => void; 
           )}
         </div>
 
+        {hits.some((h) => h.items.length) && <h3 className="why-head">Matching timeline entries</h3>}
         <ul className="result-list">
-          {hits.map(({ person, items }) => (
+          {hits.filter((h) => h.items.length).map(({ person, items }) => (
             <li key={person.id}>
               <button className="result" onClick={() => onOpen(person.id)}>
                 <Avatar person={person} size={36} />
@@ -224,6 +240,7 @@ export function SearchView({ onOpen, flagged }: { onOpen: (id: string) => void; 
           ))}
         </ul>
         {hits.length === 0 && <p className="muted center">No one matches. Try removing a filter.</p>}
+        {!active && <p className="muted small">Pick tags, locations, life events, dates and more on the left to narrow the list — e.g. Tag <b>Neighbor</b>, From <b>2007</b> To <b>2007</b> finds who you tagged as a neighbor in 2007.</p>}
       </div>
     </div>
   );

@@ -23,6 +23,8 @@ export function PreviousNamesEditor({ person, onChange, onChangeName }: { person
           </select>
           <input value={n.firstName} placeholder={person.firstName || 'First'} aria-label="First name then" title="Leave blank if the first name was the same"
             onChange={(e) => set(n.id, { firstName: e.target.value })} />
+          <input className="pn-middle" value={n.middleName || ''} placeholder="Middle" aria-label="Middle name then" title="Only if the middle name was different"
+            onChange={(e) => set(n.id, { middleName: e.target.value || undefined })} />
           <input value={n.lastName} placeholder="Last name" aria-label="Last name then" onChange={(e) => set(n.id, { lastName: e.target.value })} />
           <span className="muted small">until</span>
           <LooseDateInput value={n.until || ''} precision={n.untilPrecision} edge="end" placeholder="year or date" ariaLabel="Used until"
@@ -140,6 +142,8 @@ export function ChangeNameDialog({ person, onClose }: { person: Person; onClose:
   const [priv, setPriv] = useState(false);
   const earlier = sortedPreviousNames(person).filter((n) => n.lastName && n.lastName !== person.lastName).reverse();
   const changed = first.trim() !== person.firstName || last.trim() !== person.lastName || middle.trim() !== person.middleName;
+  const middleReplaced = !!person.middleName && middle.trim() !== person.middleName;
+  const oldFull = [person.firstName, middleReplaced ? person.middleName : '', person.lastName].filter(Boolean).join(' ');
   const oldKind: PreviousNameKind = reason === 'married' ? (person.previousNames?.some((n) => n.kind === 'birth') ? 'married' : 'birth')
     : reason === 'divorced' ? 'married' : reason;
   const save = () => {
@@ -151,12 +155,13 @@ export function ChangeNameDialog({ person, onClose }: { person: Person; onClose:
         const old: PreviousName = {
           id: uid(), kind: oldKind,
           firstName: first.trim() !== p.firstName ? p.firstName : '',
+          middleName: middleReplaced ? p.middleName : undefined,
           lastName: p.lastName,
           until: when?.date, untilPrecision: when && when.precision !== 'day' ? when.precision : undefined,
           private: priv || undefined,
         };
-        // A new middle name alone isn't a different name to search by.
-        const keep = !!(p.firstName || p.lastName) && (first.trim() !== p.firstName || last.trim() !== p.lastName);
+        // Adding a middle name for the first time isn't a name change; replacing one is.
+        const keep = !!(p.firstName || p.lastName) && (first.trim() !== p.firstName || last.trim() !== p.lastName || middleReplaced);
         return {
           ...p, firstName: first.trim(), middleName: middle.trim(), lastName: last.trim(),
           previousNames: keep ? [...(p.previousNames || []), old] : p.previousNames,
@@ -200,10 +205,10 @@ export function ChangeNameDialog({ person, onClose }: { person: Person; onClose:
           </div>
         )}
       </div>
-      {changed && (first.trim() !== person.firstName || last.trim() !== person.lastName) && (
+      {changed && (first.trim() !== person.firstName || last.trim() !== person.lastName || middleReplaced) && (
         <p className="small">
-          {displayName(person)} → <strong>{[first.trim(), middle.trim(), last.trim()].filter(Boolean).join(' ')}</strong>.{' '}
-          <span className="muted">“{[person.firstName, person.lastName].filter(Boolean).join(' ')}” is kept under Previous names
+          {oldFull} → <strong>{[first.trim(), middle.trim(), last.trim()].filter(Boolean).join(' ')}</strong>.{' '}
+          <span className="muted">“{oldFull}” is kept under Previous names
             ({PREVIOUS_NAME_KINDS.find((k) => k.kind === oldKind)?.label.toLowerCase()}), so searching the old name still finds them.</span>
         </p>
       )}

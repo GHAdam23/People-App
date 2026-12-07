@@ -13,6 +13,8 @@ export interface PreviousName {
   id: string;
   kind: PreviousNameKind;
   firstName: string; // '' = same first name as now
+  /** set when the middle name was different then (blank = not recorded) */
+  middleName?: string;
   lastName: string;
   /** when they stopped using it (a wedding, a court order…) */
   until?: ISODate;
@@ -89,6 +91,9 @@ export interface RelationshipType {
   name: string;
   inverse: string; // what the other person is called from the other side
   family: boolean; // used to build family views
+  /** family by choice, not by blood or marriage (godchild, mentee…): shown in the family view
+   *  in their generation, off to the side and without a line; their own relatives aren't pulled in */
+  chosen?: boolean;
   generation: number; // -1 = the other person is one generation older, +1 younger, 0 same
 }
 
@@ -96,6 +101,8 @@ export interface Tag {
   id: string;
   name: string;
   color: string;
+  /** the tag category (a Lane of kind 'tags') it belongs to; unset = "Other tags" */
+  categoryId?: string;
 }
 
 export interface Place {
@@ -108,7 +115,12 @@ export interface NamedList {
   name: string;
 }
 
-/** 'people' = the Relationships lane, drawn from links (it has no timeline items of its own) */
+/**
+ * 'people' = the Relationships lane, drawn from links (it has no timeline items of its own).
+ * 'tags' = the built-in "Tags" lane (tags with no category) or a **tag category** the user made
+ * (Employment, Schools…): tags in a category are drawn in that category's lane.
+ * 'custom' = free-text lanes from before v6, turned into tag categories on load.
+ */
 export type LaneKind = 'events' | 'tags' | 'locations' | 'people' | 'custom';
 
 export interface Lane {
@@ -145,7 +157,7 @@ export interface TimelineItem {
 }
 
 export interface Database {
-  version: 5;
+  version: 6;
   /** the entry that represents the app's user */
   selfId: string;
   people: Person[];

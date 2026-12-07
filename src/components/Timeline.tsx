@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { addLane, deleteLane, renameLane, setLaneHidden, setLaneScope } from '../actions';
+import { addTagCategory, deleteLane, renameLane, setLaneHidden } from '../actions';
 import { useDB } from '../store';
 import type { Database, Lane, Person, TimelineItem } from '../types';
-import { dayNum, fmtDate, fmtFuzzy, fromDayNum, itemRange, lanesFor, todayISO } from '../util';
+import { dayNum, fmtDate, fmtFuzzy, fromDayNum, itemRange, laneOfItem, tagsLaneName, timelineLanes, todayISO } from '../util';
 import { LinkDialog, LinkForm, relColor, relationshipBars, type LinkView } from './Relationships';
 import { TimelineItemEditor } from './TimelineItemEditor';
 import { Modal } from './ui';
@@ -85,67 +85,59 @@ function tagBarLabel(tagName: string, it: TimelineItem, ppd: number): string {
 /** Is the item drawn on the timeline? (Tags can be on a person without dates.) */
 export const onTimeline = (it: TimelineItem) => !!it.start;
 
-const LANE_IDEAS = ['Jobs', 'Schools', 'Homes', 'Churches', 'Teams', 'Health', 'Travel', 'Hobbies', 'Vehicles'];
+const CATEGORY_IDEAS = ['Employment', 'Schools', 'Homes', 'Churches', 'Teams', 'Clubs', 'Health', 'Travel', 'Hobbies', 'Vehicles', 'Volunteering'];
 
 /**
- * Add a lane, or edit one: rename, choose whether it's on this contact only or on everyone,
- * remove a shared lane from just this contact, or delete it.
+ * Add a tag category (Employment, Schools…) or edit a lane. A category's tags are drawn in
+ * its own lane on every contact who has one. Core lanes (Location, Relationships) can be
+ * removed from one contact's timeline and brought back.
  */
 function LaneDialog({ lane, person, onClose }: { lane?: Lane; person: Person; onClose: () => void }) {
   const db = useDB();
-  const [name, setName] = useState(lane?.name || '');
-  const [scope, setScope] = useState<'one' | 'all'>(lane && !lane.personId ? 'all' : 'one');
+  const [name, setName] = useState(lane ? tagsLaneName(db, lane) : '');
   const who = person.firstName || 'this contact';
   const builtIn = !!lane?.builtIn;
-  // Shared lanes removed from this contact, offered back when adding.
   const removedHere = db.lanes.filter((l) => l.hiddenFor?.includes(person.id));
+  const tagCount = lane ? db.tags.filter((t) => t.categoryId === lane.id).length : 0;
   const save = () => {
     if (!name.trim()) return;
-    if (lane) {
-      if (name.trim() !== lane.name) renameLane(lane.id, name.trim());
-      if (!builtIn && (scope === 'one') !== !!lane.personId) setLaneScope(lane.id, scope === 'one' ? person.id : undefined);
-    } else {
-      const back = removedHere.find((l) => l.name.toLowerCase() === name.trim().toLowerCase());
-      if (back) setLaneHidden(back.id, person.id, false);
-      else addLane(name, scope === 'one' ? person.id : undefined);
-    }
+    if (lane) { if (name.trim() !== tagsLaneName(db, lane)) renameLane(lane.id, name.trim()); }
+    else addTagCategory(name);
     onClose();
   };
-  const shared = lane && !lane.personId;
+  const canHide = lane && (lane.kind === 'locations' || lane.kind === 'people');
   return (
-    <Modal title={lane ? `Lane: ${lane.name}` : 'Add a lane'} onClose={onClose} footer={
+    <Modal title={lane ? (lane.builtIn ? `Lane: ${tagsLaneName(db, lane)}` : `Tag category: ${lane.name}`) : 'New tag category'} onClose={onClose} footer={
       <>
-        {shared && (
+        {canHide && (
           <button onClick={() => { setLaneHidden(lane.id, person.id, true); onClose(); }}
-            title={`Other contacts keep this lane. ${who}’s entries on it are kept and come back if you add the lane again.`}>
+            title={`Other contacts keep this lane. ${who}’s entries on it are kept and come back if you add it again.`}>
             Remove from {who}’s timeline
           </button>
         )}
         {lane && !builtIn && (
-          <button className="danger" onClick={() => { if (confirm(`Delete the lane “${lane.name}” and everything on it${lane.personId ? '' : ' for every contact'}?`)) { deleteLane(lane.id); onClose(); } }}>
-            {shared ? 'Delete for everyone' : 'Delete lane'}
-          </button>
+          <button className="danger" onClick={() => {
+            if (confirm(`Delete the “${lane.name}” category? Its ${tagCount} tag${tagCount === 1 ? '' : 's'} stay, under Other tags.`)) { deleteLane(lane.id); onClose(); }
+          }}>Delete category</button>
         )}
         <span className="spacer" />
         <button onClick={onClose}>Cancel</button>
-        <button className="primary" disabled={!name.trim()} onClick={save}>{lane ? 'Save' : 'Add lane'}</button>
+        <button className="primary" disabled={!name.trim()} onClick={save}>{lane ? 'Save' : 'Add category'}</button>
       </>
     }>
       <div className="form-grid" onKeyDown={(e) => e.key === 'Enter' && save()}>
-        <label className="field full"><span>Lane name</span>
-          <input autoFocus value={name} list="lane-ideas" placeholder="e.g. Jobs" onChange={(e) => setName(e.target.value)} />
-          <datalist id="lane-ideas">{[...removedHere.map((l) => l.name), ...LANE_IDEAS].map((x) => <option key={x} value={x} />)}</datalist>
+        <label className="field full"><span>{lane?.builtIn ? 'Lane name' : 'Category name'}</span>
+          <input autoFocus value={name} list="category-ideas" placeholder="e.g. Employment" onChange={(e) => setName(e.target.value)} />
+          <datalist id="category-ideas">{CATEGORY_IDEAS.filter((x) => !db.lanes.some((l) => l.name === x)).map((x) => <option key={x} value={x} />)}</datalist>
         </label>
-        {!builtIn && (
-          <fieldset className="field full">
-            <span>Show this lane on</span>
-            <div className="radio-row">
-              <label><input type="radio" checked={scope === 'one'} onChange={() => setScope('one')} /> {who}’s timeline only</label>
-              <label><input type="radio" checked={scope === 'all'} onChange={() => setScope('all')} /> Every contact’s timeline</label>
-            </div>
-          </fieldset>
-        )}
       </div>
+      {!builtIn && (
+        <p className="muted small">
+          A tag category groups tags such as <b>Teacher at Hermantown MS</b> or <b>Nurse at St. Luke’s</b> under <b>Employment</b>.
+          Give one of those tags dates and it’s drawn in the category’s own lane, below Life events, Location and Relationships.
+          {lane && ` ${tagCount} tag${tagCount === 1 ? '' : 's'} in this category. Choose a tag’s category under Tags on a contact or in Settings.`}
+        </p>
+      )}
       {!lane && removedHere.length > 0 && (
         <div className="lane-back">
           <span className="muted small">Removed from {who}’s timeline:</span>
@@ -154,8 +146,6 @@ function LaneDialog({ lane, person, onClose }: { lane?: Lane; person: Person; on
           ))}
         </div>
       )}
-      {!builtIn && <p className="muted small">Entries in a custom lane are free text with dates, e.g. “Teacher at Hermantown MS, 2004 – now”.</p>}
-      {shared && <p className="muted small">“Remove from {who}’s timeline” leaves the lane on every other contact.</p>}
     </Modal>
   );
 }
@@ -299,10 +289,10 @@ export function Timeline({ person }: { person: Person }) {
   const width = (maxDay - minDay + 1) * ppd;
   const x = (day: number) => (day - minDay) * ppd;
 
-  const myLanes = lanesFor(db, person.id);
+  const myLanes = timelineLanes(db, person.id);
   const relById = new Map(relBars.map((b) => [b.item.id, b.link]));
   const lanes: LaneLayout[] = myLanes.map((lane) => {
-    const laneItems = lane.kind === 'people' ? relBars.map((b) => b.item) : items.filter((i) => i.laneId === lane.id);
+    const laneItems = lane.kind === 'people' ? relBars.map((b) => b.item) : items.filter((i) => laneOfItem(db, i) === lane.id);
     if (lane.kind === 'tags') {
       // One row (or more, if periods overlap) per tag, labelled with the tag.
       const byTag = new Map<string, TimelineItem[]>();
@@ -322,9 +312,9 @@ export function Timeline({ person }: { person: Person }) {
     const { placed, rows } = pack(laneItems, ppd, minDay, width, (it) => itemLabel(db, it) + (lane.kind === 'people' ? ` · ${rangeLabel(it, ppd)}` : ''));
     return { lane, placed, rows, head: 0, rowLabels: [] };
   });
-  const undatedTagCount = allItems.filter((t) => t.tagId && !onTimeline(t)).length;
   // An empty lane with a hint under its name gets room for the hint (two short lines).
-  const hasHint = (l: LaneLayout) => !l.head && ((l.lane.kind === 'people' && l.placed.length === 0) || (l.lane.kind === 'tags' && undatedTagCount > 0));
+  const undatedIn = (laneId: string) => allItems.some((t) => t.tagId && !onTimeline(t) && laneOfItem(db, t) === laneId);
+  const hasHint = (l: LaneLayout) => !l.head && ((l.lane.kind === 'people' && l.placed.length === 0) || (l.lane.kind === 'tags' && undatedIn(l.lane.id)));
   const laneHeight = (l: LaneLayout) => Math.max(l.head + l.rows * ROW_H + LANE_PAD * 2, hasHint(l) ? 60 : 0);
 
   // Track the visible window so only on-screen ticks are rendered and labels stay in view.
@@ -432,6 +422,7 @@ export function Timeline({ person }: { person: Person }) {
   const newItem = (lane: Lane, _day: number, tagId?: string): TimelineItem => ({
     id: '',
     personId: person.id,
+    // Tag entries are stored on the Tags lane; the editor gets the category to pick tags from.
     laneId: lane.id,
     start: '',
     end: lane.kind === 'events' ? '' : 'present',
@@ -441,7 +432,7 @@ export function Timeline({ person }: { person: Person }) {
   });
 
   const showRels = myLanes.some((l) => l.kind === 'people');
-  const sortedItems = [...items.filter((it) => myLanes.some((l) => l.id === it.laneId)), ...(showRels ? relBars.map((r) => r.item) : [])]
+  const sortedItems = [...items.filter((it) => myLanes.some((l) => l.id === laneOfItem(db, it))), ...(showRels ? relBars.map((r) => r.item) : [])]
     .sort((a, b) => b.start.localeCompare(a.start));
   const [laneDialog, setLaneDialog] = useState<{ lane?: Lane } | null>(null);
   const [openLink, setOpenLink] = useState<LinkView | null>(null);
@@ -471,7 +462,7 @@ export function Timeline({ person }: { person: Person }) {
           </>
         )}
         <span className="spacer" />
-        <button onClick={() => setLaneDialog({})} title="Add a lane (e.g. Jobs) to this contact or to everyone">+ Lane</button>
+        <button onClick={() => setLaneDialog({})} title="Add a tag category (e.g. Employment): its tags get their own lane">+ Tag category</button>
         <button className="primary" onClick={() => setEditing(newItem(myLanes.find((l) => l.kind !== 'people')!, today))}>+ Add to timeline</button>
       </div>
 
@@ -488,7 +479,7 @@ export function Timeline({ person }: { person: Person }) {
               <div key={l.lane.id} className={`tl-lane-label ${l.head ? 'has-rows' : ''}`} style={{ height: laneHeight(l) }}>
                 {l.head ? (
                   <>
-                    <span className="tl-subhead">{l.lane.name}</span>
+                    <button className="tl-subhead lane-name" onClick={() => setLaneDialog({ lane: l.lane })} title="Rename or delete this category">{tagsLaneName(db, l.lane)}</button>
                     {l.rowLabels.map((r, i) => r.label && (
                       <span key={i} className="tl-row-label" style={{ top: l.head + LANE_PAD + i * ROW_H }} title={r.label}>
                         <span className="dot" style={{ background: r.color }} />{r.label}
@@ -497,16 +488,16 @@ export function Timeline({ person }: { person: Person }) {
                   </>
                 ) : (
                   <span>
-                    {l.lane.kind === 'events' || l.lane.kind === 'tags' ? l.lane.name : (
+                    {l.lane.kind === 'events' ? l.lane.name : (
                       <button className="lane-name" onClick={() => setLaneDialog({ lane: l.lane })}
-                        title={l.lane.personId ? 'This contact only — click to rename, share or delete' : 'On every contact — click to rename, or remove from this contact'}>
-                        {l.lane.name}{l.lane.personId && <span className="lane-scope" aria-label="this contact only">•</span>}
+                        title={l.lane.builtIn ? 'Click to rename, or remove from this contact' : 'Tag category — click to rename or delete'}>
+                        {tagsLaneName(db, l.lane)}
                       </button>
                     )}
                     {l.lane.kind === 'people' && l.placed.length === 0 && (
                       <span className="tl-hint">Click in this lane to link someone with a date</span>
                     )}
-                    {l.lane.kind === 'tags' && undatedTagCount > 0 && (
+                    {l.lane.kind === 'tags' && undatedIn(l.lane.id) && (
                       <span className="tl-hint">Give a tag a date (below) to draw it here</span>
                     )}
                   </span>
@@ -628,12 +619,12 @@ export function Timeline({ person }: { person: Person }) {
         <div className="tl-list">
           {sortedItems.length === 0 && <p className="muted">Nothing on the timeline yet.</p>}
           {sortedItems.map((it) => {
-            const lane = myLanes.find((l) => l.id === it.laneId);
+            const lane = myLanes.find((l) => l.id === laneOfItem(db, it));
             return (
               <button key={it.id} className="tl-list-row" onClick={() => { const r = relById.get(it.id); if (r) setOpenLink(r); else setEditing(it); }}>
                 <span className="dot" style={{ background: relById.get(it.id) ? relColor(db, relById.get(it.id)!) : itemColor(db, it, lane) }} />
                 <span className="tl-list-date">{fmtRange(it)}</span>
-                <span className="tl-list-lane muted">{lane?.name}</span>
+                <span className="tl-list-lane muted">{lane && tagsLaneName(db, lane)}</span>
                 <span className="tl-list-label">{itemLabel(db, it)}</span>
                 {it.note && <span className="muted small">{it.note}</span>}
               </button>

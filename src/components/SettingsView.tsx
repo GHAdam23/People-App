@@ -1,7 +1,7 @@
 import { guessType } from '../kinship';
 import { useRef, useState } from 'react';
 import {
-  addLane, addPlace, addTag, deleteLane, deletePlace, deleteTag, moveLane, renameLane,
+  addTagCategory, setTagCategory, addPlace, addTag, deleteLane, deletePlace, deleteTag, moveLane, renameLane,
   setEventTypes, setFavoriteTypes, setRelationshipTypes, updatePlace, updateTag,
 } from '../actions';
 import { normalize } from '../defaults';
@@ -11,10 +11,11 @@ import { isShareFile } from '../share';
 import {
   getDB, linkExistingFile, linkNewFile, reconnectFile, replaceAll, unlinkFile, update, useDB, useSync,
 } from '../store';
-import { download, fmtBytes, fmtStamp, todayISO } from '../util';
+import { download, fmtBytes, fmtStamp, tagCategories, tagsLaneName, todayISO } from '../util';
 import { peopleToCsv } from './SearchView';
 import { Section } from './ui';
-import { addressLookupOn, LOOKUP_HOST, setAddressLookup } from './AddressInput';
+import { getTheme, setTheme, type Theme } from '../theme';
+import { addressLookupOn, GEOAPIFY_HOST, geoapifyKey, LOOKUP_HOST, savedProvider, setAddressLookup, setAddressProvider, setGeoapifyKey, type AddressProvider } from './AddressInput';
 import { openShareExport, openShareImport } from './ShareDialogs';
 
 function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (v: string) => void }) {
@@ -94,10 +95,20 @@ function DataSection() {
       )}
 
       <h4>Share people with another People App user</h4>
-      <p className="muted small">Send only the people — and only the details, timeline lanes and tags — you choose. Also in the people list’s right-click menu and on Search results.</p>
+      <p className="muted small">Send only the people — and only the details, timeline lanes and tags — you choose. Also in the people list’s right-click menu and in the People filters (to share everyone who matches).</p>
       <div className="row wrap">
         <button onClick={() => openShareExport()}>Share people…</button>
-        <button onClick={openShareImport}>Import shared people…</button>
+        <button onClick={() => openShareImport()}>Import shared people…</button>
+      </div>
+
+      <h4>Import contacts from your phone or email</h4>
+      <p className="muted small">
+        A vCard file (<b>.vcf</b>) brings in names, phones, emails, addresses, birthdays and <b>photos</b>. People you already have are matched by name
+        and only get what they’re missing. <b>iPhone:</b> on icloud.com → Contacts, select all, then ⚙ → Export vCard (or share a contact from the Contacts app).
+        <b> Gmail:</b> contacts.google.com → Export → vCard. The file is read on this device only.
+      </p>
+      <div className="row wrap">
+        <button onClick={() => openShareImport(true)}>Import contacts (.vcf)…</button>
       </div>
 
       <h4>Export &amp; import</h4>
@@ -144,16 +155,23 @@ function RelationshipTypesSection() {
     setRelationshipTypes(types.map((t, j) => (j === i ? { ...t, ...patch } : t)));
   return (
     <Section title="Relationship types">
-      <p className="muted small">“Generation” places the other person in the family view: −1 = one generation older (Parent), +1 = younger (Child).</p>
+      <p className="muted small">“Generation” places the other person in the family view: −1 = one generation older (Parent), +1 = younger (Child). <b>Chosen family</b> (godchild, mentee…) shows in that generation, off to the side with a dashed outline and no line, and doesn’t bring in their own relatives.</p>
       <div className="table-wrap">
         <table className="edit-table">
-          <thead><tr><th>Name</th><th>Other side is called</th><th>Family</th><th>Generation</th><th /></tr></thead>
+          <thead><tr><th>Name</th><th>Other side is called</th><th>In family view</th><th>Generation</th><th /></tr></thead>
           <tbody>
             {types.map((t, i) => (
               <tr key={i}>
                 <td><input value={t.name} onChange={(e) => set(i, { name: e.target.value })} /></td>
                 <td><input value={t.inverse} onChange={(e) => set(i, { inverse: e.target.value })} /></td>
-                <td><input type="checkbox" checked={t.family} onChange={(e) => set(i, { family: e.target.checked })} /></td>
+                <td>
+                  <select value={!t.family ? 'no' : t.chosen ? 'chosen' : 'family'} aria-label="In family view"
+                    onChange={(e) => set(i, { family: e.target.value !== 'no', chosen: e.target.value === 'chosen' || undefined })}>
+                    <option value="no">No</option>
+                    <option value="family">Family (lines)</option>
+                    <option value="chosen">Chosen family (no line)</option>
+                  </select>
+                </td>
                 <td>
                   <select value={t.generation} onChange={(e) => set(i, { generation: Number(e.target.value) })}>
                     {[-3, -2, -1, 0, 1, 2, 3].map((g) => <option key={g} value={g}>{g > 0 ? `+${g}` : g}</option>)}
@@ -170,8 +188,24 @@ function RelationshipTypesSection() {
   );
 }
 
+function AppearanceSection() {
+  const [t, setT] = useState<Theme>(getTheme());
+  return (
+    <Section title="Appearance">
+      <div className="seg">
+        {([['system', '◐ Match my computer'], ['light', '☀ Light'], ['dark', '☾ Dark']] as const).map(([v, label]) => (
+          <button key={v} className={t === v ? 'on' : ''} onClick={() => { setTheme(v); setT(v); }}>{label}</button>
+        ))}
+      </div>
+      <p className="muted small">Also on the ◐ button at the top. Saved for this device.</p>
+    </Section>
+  );
+}
+
 function AddressLookupSection() {
   const [on, setOn] = useState(addressLookupOn());
+  const [provider, setProvider] = useState<AddressProvider>(savedProvider());
+  const [key, setKey] = useState(geoapifyKey());
   return (
     <Section title="Address lookup">
       <p className="small">While you type an address, People always suggests addresses you’ve already saved for other people — that never leaves this device.</p>
@@ -179,10 +213,30 @@ function AddressLookupSection() {
         <input type="checkbox" checked={on} onChange={(e) => { setAddressLookup(e.target.checked); setOn(e.target.checked); }} />
         {' '}Also suggest matching street addresses from the internet as I type
       </label>
+      <div className="field">
+        <span>Address search</span>
+        <select value={provider} onChange={(e) => { const p = e.target.value as AddressProvider; setAddressProvider(p); setProvider(p); }}>
+          <option value="photon">Photon (OpenStreetMap) — no account needed</option>
+          <option value="geoapify">Geoapify — many more house numbers, free key</option>
+        </select>
+      </div>
+      {provider === 'geoapify' && (
+        <div className="field">
+          <span>Geoapify API key</span>
+          <input value={key} placeholder="paste your key" spellCheck={false} autoComplete="off"
+            onChange={(e) => { setKey(e.target.value); setGeoapifyKey(e.target.value); }} />
+          <span className="muted small">
+            Free at geoapify.com (sign up → create a project → copy its API key; 3,000 lookups a day free, no card).
+            It adds official county / city address points (OpenAddresses) to OpenStreetMap, so whole streets of houses are usually there.
+            The key stays on this device — it isn’t saved in your data file or shared.{!key && ' Until a key is entered, Photon is used.'}
+          </span>
+        </div>
+      )}
       <p className="muted small">
-        Uses Photon ({LOOKUP_HOST}), a free public address search built on OpenStreetMap and run by komoot — not by this app’s
-        developer. Only the address text you type is sent (after 5 or more characters), never names or anything else about the person.
-        Off by default; with it off you can still look up a single address from the suggestion list. This setting is per device.
+        Only the address text you type is sent (after 5 or more characters) to {provider === 'geoapify' ? GEOAPIFY_HOST : LOOKUP_HOST} — never names or
+        anything else about the person — and never to this app’s developer. Off by default; with it off you can still look up a single address
+        from the suggestion list. These settings are per device. Photon only knows the houses mapped in OpenStreetMap, which can be patchy in
+        some neighborhoods.
       </p>
     </Section>
   );
@@ -199,17 +253,34 @@ export function SettingsView() {
 
       <div className="settings-grid">
         <Section title="Tags">
-          <ul className="edit-list">
-            {db.tags.map((t) => (
-              <li key={t.id}>
-                <input type="color" value={t.color} onChange={(e) => updateTag(t.id, { color: e.target.value })} />
-                <input value={t.name} onChange={(e) => updateTag(t.id, { name: e.target.value })} />
-                <span className="muted small">{usage((x) => x.tagId === t.id)}</span>
-                <button className="icon" title="Delete tag" onClick={() => confirm(`Delete “${t.name}” and remove it from every timeline?`) && deleteTag(t.id)}>×</button>
-              </li>
-            ))}
-          </ul>
-          <AddRow placeholder="e.g. Pickleball Team" onAdd={addTag} />
+          {[...tagCategories(db), undefined].map((cat) => {
+            const tags = db.tags.filter((t) => (cat ? t.categoryId === cat.id : !t.categoryId)).sort((a, b) => a.name.localeCompare(b.name));
+            if (!tags.length && !cat) return null;
+            return (
+              <div key={cat?.id || 'none'} className="tag-group">
+                {tagCategories(db).length > 0 && <h4>{cat ? cat.name : 'Other tags'}</h4>}
+                {cat && !tags.length && <p className="muted small">No tags in this category yet.</p>}
+                <ul className="edit-list">
+                  {tags.map((t) => (
+                    <li key={t.id}>
+                      <input type="color" value={t.color} onChange={(e) => updateTag(t.id, { color: e.target.value })} />
+                      <input value={t.name} onChange={(e) => updateTag(t.id, { name: e.target.value })} />
+                      {tagCategories(db).length > 0 && (
+                        <select className="cat-select" value={t.categoryId || ''} aria-label="Category" title="Tag category"
+                          onChange={(e) => setTagCategory(t.id, e.target.value || undefined)}>
+                          <option value="">No category</option>
+                          {tagCategories(db).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                      )}
+                      <span className="muted small">{usage((x) => x.tagId === t.id)}</span>
+                      <button className="icon" title="Delete tag" onClick={() => confirm(`Delete “${t.name}” and remove it from every timeline?`) && deleteTag(t.id)}>×</button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+          <AddRow placeholder="e.g. Pickleball Team" onAdd={(n) => addTag(n)} />
         </Section>
 
         <Section title="Locations">
@@ -225,22 +296,26 @@ export function SettingsView() {
           <AddRow placeholder="e.g. Duluth, MN" onAdd={addPlace} />
         </Section>
 
-        <Section title="Timeline lanes">
-          <p className="muted small">Lanes on every contact’s timeline, plus lanes added to just one contact (use “+ Lane” on a timeline).</p>
+        <Section title="Timeline lanes & tag categories">
+          <p className="muted small">
+            Life events, Location and Relationships are on every timeline. Each <b>tag category</b> (Employment, Schools…) gets its own lane
+            under them on contacts who have one of its tags; tags with no category go in the last lane. Deleting a category keeps its tags.
+          </p>
           <ul className="edit-list">
             {db.lanes.map((l, i) => (
               <li key={l.id}>
-                <input value={l.name} onChange={(e) => renameLane(l.id, e.target.value)} />
+                <input value={l.id === 'lane-tags' ? tagsLaneName(db, l) : l.name} onChange={(e) => renameLane(l.id, e.target.value)} />
                 <span className="muted small" title={l.hiddenFor?.length ? `Removed from: ${l.hiddenFor.map((id) => db.people.find((p) => p.id === id)?.firstName || '?').join(', ')}` : undefined}>
-                  {l.personId ? `only ${db.people.find((p) => p.id === l.personId)?.firstName || '?'}` : l.hiddenFor?.length ? `everyone but ${l.hiddenFor.length}` : 'everyone'}
+                  {l.kind === 'tags' && !l.builtIn ? `category · ${db.tags.filter((t) => t.categoryId === l.id).length} tags`
+                    : l.hiddenFor?.length ? `everyone but ${l.hiddenFor.length}` : 'everyone'}
                 </span>
                 <button className="icon" disabled={i === 0} onClick={() => moveLane(l.id, -1)} title="Move up">↑</button>
                 <button className="icon" disabled={i === db.lanes.length - 1} onClick={() => moveLane(l.id, 1)} title="Move down">↓</button>
-                {!l.builtIn && <button className="icon" title="Delete lane" onClick={() => confirm(`Delete lane “${l.name}” and everything on it?`) && deleteLane(l.id)}>×</button>}
+                {!l.builtIn && <button className="icon" title="Delete category (its tags are kept)" onClick={() => confirm(`Delete the “${l.name}” category? Its tags are kept, under Other tags.`) && deleteLane(l.id)}>×</button>}
               </li>
             ))}
           </ul>
-          <AddRow placeholder="e.g. Job, School, Church" onAdd={addLane} />
+          <AddRow placeholder="New tag category, e.g. Employment" onAdd={addTagCategory} />
         </Section>
 
         <Section title="Life event types">
@@ -290,6 +365,8 @@ export function SettingsView() {
       </div>
 
       <RelationshipTypesSection />
+
+      <AppearanceSection />
 
       <AddressLookupSection />
 

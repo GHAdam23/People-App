@@ -114,7 +114,8 @@ export const kinInverse = (k: Kin) => INVERSE[k];
 export function guessType(name: string): Omit<RelationshipType, 'name'> {
   const k = parseKin(name);
   if (!k) return { inverse: '', family: false, generation: 0 };
-  return { inverse: kinWord(INVERSE[k.kin], undefined), family: true, generation: GENERATION[k.kin] };
+  const chosen = k.kin === 'godparent' || k.kin === 'godchild' ? { chosen: true } : {};
+  return { inverse: kinWord(INVERSE[k.kin], undefined), family: true, generation: GENERATION[k.kin], ...chosen };
 }
 
 /** Canonical form of a stored relationship word (default or user-made). */

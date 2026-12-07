@@ -73,7 +73,7 @@ export function toggleList(personId: string, listId: string = FLAGGED_LIST_ID) {
 // ---- tags on a person ----------------------------------------------------
 
 /** Put a tag on a person (creating the tag if it's new). Returns the tag's id. */
-export function addPersonTag(personId: string, tagName: string): string {
+export function addPersonTag(personId: string, tagName: string, categoryId?: string): string {
   const name = tagName.trim();
   if (!name) return '';
   let id = '';
@@ -81,7 +81,7 @@ export function addPersonTag(personId: string, tagName: string): string {
     let tags = db.tags;
     let tag = tags.find((t) => t.name.toLowerCase() === name.toLowerCase());
     if (!tag) {
-      tag = { id: uid(), name, color: TAG_COLORS[tags.length % TAG_COLORS.length] };
+      tag = { id: uid(), name, color: TAG_COLORS[tags.length % TAG_COLORS.length], ...(categoryId ? { categoryId } : {}) };
       tags = [...tags, tag];
     }
     const tagId = tag.id;
@@ -317,10 +317,10 @@ export function deleteTimelineItem(id: string) {
 
 // ---- settings: tags, places, lists, lanes, types -------------------------
 
-export function addTag(name: string): Tag {
+export function addTag(name: string, categoryId?: string): Tag {
   const existing = getDB().tags.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
   if (existing) return existing;
-  const t: Tag = { id: uid(), name: name.trim(), color: '' };
+  const t: Tag = { id: uid(), name: name.trim(), color: '', ...(categoryId ? { categoryId } : {}) };
   update((db) => {
     t.color = TAG_COLORS[db.tags.length % TAG_COLORS.length];
     return { ...db, tags: [...db.tags, t] };
@@ -374,11 +374,26 @@ export function tagPeople(personIds: string[], tagId: string) {
   });
 }
 
-/** A custom lane on everyone's timeline, or (with personId) on one contact's only. */
-export function addLane(name: string, personId?: string): Lane {
-  const lane: Lane = { id: uid(), name: name.trim(), kind: 'custom', builtIn: false, ...(personId ? { personId } : {}) };
-  update((db) => ({ ...db, lanes: [...db.lanes, lane] }));
+/** A new tag category (Employment, Schools…): its tags get their own lane on the timeline. */
+export function addTagCategory(name: string): Lane {
+  const n = name.trim();
+  const existing = getDB().lanes.find((l) => l.kind === 'tags' && l.name.trim().toLowerCase() === n.toLowerCase());
+  if (existing) return existing;
+  const lane: Lane = { id: uid(), name: n, kind: 'tags', builtIn: false };
+  update((db) => {
+    // New categories go just above the general Tags lane.
+    const lanes = [...db.lanes];
+    const i = lanes.findIndex((l) => l.id === 'lane-tags');
+    lanes.splice(i < 0 ? lanes.length : i, 0, lane);
+    return { ...db, lanes };
+  });
   return lane;
+}
+export function setTagCategory(tagId: string, categoryId: string | undefined) {
+  update((db) => ({
+    ...db,
+    tags: db.tags.map((t) => (t.id !== tagId ? t : categoryId ? { ...t, categoryId } : (({ categoryId: _c, ...rest }) => rest)(t))),
+  }));
 }
 export function setLaneScope(id: string, personId: string | undefined) {
   update((db) => ({
@@ -415,6 +430,7 @@ export function moveLane(id: string, dir: -1 | 1) {
     return { ...db, lanes };
   });
 }
+/** Delete a lane. For a tag category, its tags stay (they move to "Other tags"). */
 export function deleteLane(id: string) {
   update((db) => {
     const items = db.timeline.filter((t) => t.laneId === id).map((t) => t.id);
@@ -422,6 +438,7 @@ export function deleteLane(id: string) {
       ...db,
       lanes: db.lanes.filter((l) => l.id !== id),
       timeline: db.timeline.filter((t) => t.laneId !== id),
+      tags: db.tags.map((t) => (t.categoryId === id ? (({ categoryId: _c, ...rest }) => rest)(t) : t)),
       deleted: markDeleted(db, [id, ...items]),
     };
   });

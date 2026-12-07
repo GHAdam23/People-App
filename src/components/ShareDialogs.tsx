@@ -5,6 +5,7 @@ import {
 } from '../share';
 import { displayName, download, lanesFor, sortKey, todayISO } from '../util';
 import { Avatar, Modal, showToast } from './ui';
+import { isVCard, parseVCards, vcardShareFile } from '../vcard';
 
 // Open the dialogs from anywhere (sidebar menu, Search, Settings); App renders them.
 type ShareRequest = { kind: 'export'; ids: string[] } | { kind: 'import'; file: ShareFile; name: string };
@@ -12,16 +13,24 @@ const listeners = new Set<(r: ShareRequest) => void>();
 export const onShareRequest = (l: (r: ShareRequest) => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 export const openShareExport = (ids: string[] = []) => listeners.forEach((l) => l({ kind: 'export', ids }));
 
-/** Let the user pick a .people-share.json file, then show the import dialog. */
-export function openShareImport() {
+/** Let the user pick a .people-share.json (or a .vcf contacts file), then show the import dialog. */
+export function openShareImport(vcard = false) {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.json,application/json';
+  input.accept = vcard ? '.vcf,.vcard,text/vcard,text/x-vcard' : '.json,application/json,.vcf,.vcard,text/vcard';
   input.onchange = async () => {
     const f = input.files?.[0];
     if (!f) return;
     try {
-      const data = JSON.parse(await f.text());
+      const text = await f.text();
+      if (isVCard(text)) {
+        const { people, skippedPhotoLinks } = await parseVCards(text);
+        if (!people.length) { showToast({ text: `No contacts found in ${f.name}.` }); return; }
+        if (skippedPhotoLinks) showToast({ text: `${skippedPhotoLinks} photo${skippedPhotoLinks === 1 ? ' is a web link' : 's are web links'} in this file and can’t be imported — paste or drag those photos onto the contact instead.`, ms: 9000 });
+        listeners.forEach((l) => l({ kind: 'import', file: vcardShareFile(people), name: f.name }));
+        return;
+      }
+      const data = JSON.parse(text);
       if (!isShareFile(data)) {
         showToast({ text: `${f.name} isn’t a shared-people file. A full backup is imported in Settings → Your data.` });
         return;
@@ -155,13 +164,18 @@ export function ShareExportDialog({ initialIds = [], onClose }: { initialIds?: s
 export function ShareImportDialog({ file, fileName, onClose }: { file: ShareFile; fileName: string; onClose: () => void }) {
   const db = useDB();
   const [actions, setActions] = useState<Record<string, ImportAction>>(() => defaultActions(db, file));
+  const vcard = file.source === 'vcard';
+  const [replacePhotos, setReplacePhotos] = useState(false);
+  const [onlyMatches, setOnlyMatches] = useState(false);
+  const matchIds = useMemo(() => new Set(Object.entries(defaultActions(db, file)).filter(([, a]) => a.kind === 'merge').map(([id]) => id)), [db, file]);
+  const setAllNew = (kind: 'new' | 'skip') => setActions(Object.fromEntries(Object.entries(actions).map(([id, a]) => [id, a.kind === 'merge' ? a : { kind }])));
   const sorted = useMemo(() => [...db.people].sort((a, b) => sortKey(a).localeCompare(sortKey(b))), [db.people]);
   const counts = (id: string) => ({
     items: file.timeline.filter((t) => t.personId === id).length,
   });
   const run = () => {
     let res = { added: 0, merged: 0 };
-    update((cur) => { const r = importShare(cur, file, actions); res = r; return r.db; });
+    update((cur) => { const r = importShare(cur, file, actions, { replacePhotos }); res = r; return r.db; });
     onClose();
     showToast({
       text: `Imported from ${fileName}: ${res.added} added${res.merged ? `, ${res.merged} merged` : ''}.`,
@@ -171,20 +185,35 @@ export function ShareImportDialog({ file, fileName, onClose }: { file: ShareFile
   };
   const n = Object.values(actions).filter((a) => a.kind !== 'skip').length;
   return (
-    <Modal title="Import shared people" wide onClose={onClose} footer={
+    <Modal title={vcard ? `Import contacts (${file.people.length})` : 'Import shared people'} wide onClose={onClose} footer={
       <>
         <span className="spacer" />
         <button onClick={onClose}>Cancel</button>
         <button className="primary" disabled={!n} onClick={run}>Import {n}</button>
       </>
     }>
-      <p className="muted small">
-        From <strong>{fileName}</strong>{file.exportedAt && `, shared ${new Date(file.exportedAt).toLocaleDateString()}`}.
-        Nothing you already have is overwritten: merging only fills in what’s missing and adds their timeline entries, tags and links.
-        New entries start as “Have not met”.
-      </p>
+      {vcard ? (
+        <>
+          <p className="muted small">
+            From <strong>{fileName}</strong>. Contacts with the same name as someone here are merged into them: missing phones, emails,
+            addresses, birthday and photo are filled in; nothing you have is overwritten. Everyone else can be added as new entries or skipped.
+          </p>
+          <div className="row wrap">
+            <button className="small" onClick={() => setAllNew('new')}>Add all the others as new</button>
+            <button className="small" onClick={() => setAllNew('skip')}>Only update people I already have</button>
+            <label className="check small"><input type="checkbox" checked={replacePhotos} onChange={(e) => setReplacePhotos(e.target.checked)} /> Use the contact’s photo even if the entry already has one</label>
+            <label className="check small"><input type="checkbox" checked={onlyMatches} onChange={(e) => setOnlyMatches(e.target.checked)} /> Show matches only ({matchIds.size})</label>
+          </div>
+        </>
+      ) : (
+        <p className="muted small">
+          From <strong>{fileName}</strong>{file.exportedAt && `, shared ${new Date(file.exportedAt).toLocaleDateString()}`}.
+          Nothing you already have is overwritten: merging only fills in what’s missing and adds their timeline entries, tags and links.
+          New entries start as “Have not met”.
+        </p>
+      )}
       <ul className="share-import">
-        {file.people.map((p) => {
+        {file.people.filter((p) => !onlyMatches || matchIds.has(p.id)).map((p) => {
           const a = actions[p.id] || { kind: 'new' };
           const value = a.kind === 'merge' ? `merge:${a.targetId}` : a.kind;
           const c = counts(p.id);
@@ -193,7 +222,8 @@ export function ShareImportDialog({ file, fileName, onClose }: { file: ShareFile
               <Avatar person={p} size={30} />
               <span className="share-import-name">
                 <strong>{displayName(p)}</strong>
-                <span className="muted small">{[p.kind === 'pet' && (p.species || 'Pet'), c.items && `${c.items} timeline entr${c.items === 1 ? 'y' : 'ies'}`].filter(Boolean).join(' · ') || ' '}</span>
+                <span className="muted small">{[p.kind === 'pet' && (p.species || 'Pet'), c.items && `${c.items} timeline entr${c.items === 1 ? 'y' : 'ies'}`,
+                  vcard && p.photo && 'photo', vcard && p.phones[0]?.value, vcard && p.emails[0]?.value].filter(Boolean).join(' · ') || ' '}</span>
               </span>
               <select value={value} onChange={(e) => {
                 const v = e.target.value;

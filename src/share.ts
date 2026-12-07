@@ -1,5 +1,6 @@
 import type { Database, Lane, LabeledValue, Person, Place, Relationship, RelationshipType, Tag, TimelineItem } from './types';
 import { findDuplicates, nowStamp, uid } from './util';
+import { TAG_COLORS } from './defaults';
 
 /**
  * Sharing selected people between People App users: a small JSON file holding only the
@@ -35,6 +36,8 @@ export interface ShareFile {
   format: typeof SHARE_FORMAT;
   version: 1;
   exportedAt: string;
+  /** 'vcard' = contacts read from a .vcf file (your own address book, so new entries count as met) */
+  source?: 'vcard';
   people: Person[];
   relationships: Relationship[];
   tags: Tag[];
@@ -82,7 +85,9 @@ export function buildShare(db: Database, o: ShareOptions): ShareFile {
     relationships,
     tags: db.tags.filter((t) => timeline.some((i) => i.tagId === t.id)),
     places: db.places.filter((p) => timeline.some((i) => i.placeId === p.id)),
-    lanes: db.lanes.filter((l) => timeline.some((i) => i.laneId === l.id)).map((l) => ({ ...l, hiddenFor: undefined })),
+    // the lanes used, plus the categories of the tags that go along
+    lanes: db.lanes.filter((l) => timeline.some((i) => i.laneId === l.id) || db.tags.some((t) => t.categoryId === l.id && timeline.some((i) => i.tagId === t.id)))
+      .map((l) => ({ ...l, hiddenFor: undefined })),
     timeline,
     relationshipTypes: db.relationshipTypes.filter((t) => usedTypes.has(t.name.toLowerCase())),
     eventTypes: [...new Set(timeline.map((t) => t.eventType).filter((e): e is string => !!e))],
@@ -129,7 +134,7 @@ function mergePerson(mine: Person, theirs: Person): Person {
 }
 
 /** Add a share file's people to the database, as new entries or merged into existing ones. */
-export function importShare(db: Database, file: ShareFile, actions: Record<string, ImportAction>): { db: Database; added: number; merged: number } {
+export function importShare(db: Database, file: ShareFile, actions: Record<string, ImportAction>, opts: { replacePhotos?: boolean } = {}): { db: Database; added: number; merged: number } {
   const t = nowStamp();
   const idMap = new Map<string, string>();
   const people = [...db.people];
@@ -141,12 +146,13 @@ export function importShare(db: Database, file: ShareFile, actions: Record<strin
       const i = people.findIndex((x) => x.id === a.targetId);
       if (i < 0) continue;
       people[i] = mergePerson(people[i], p);
+      if (opts.replacePhotos && p.photo) people[i] = { ...people[i], photo: p.photo };
       idMap.set(p.id, a.targetId);
       merged++;
     } else {
       const id = uid();
       // Someone else's contact: you may not have met them yourself.
-      people.push({ ...p, id, met: false, listIds: [], links: p.links || [], createdAt: t, updatedAt: t,
+      people.push({ ...p, id, met: file.source === 'vcard' ? p.met : false, listIds: [], links: p.links || [], createdAt: t, updatedAt: t,
         phones: p.phones.map((x) => ({ ...x, id: uid() })), emails: p.emails.map((x) => ({ ...x, id: uid() })),
         addresses: p.addresses.map((x) => ({ ...x, id: uid() })), favorites: p.favorites.map((x) => ({ ...x, id: uid() })),
         customFields: p.customFields.map((x) => ({ ...x, id: uid() })) });
@@ -155,13 +161,54 @@ export function importShare(db: Database, file: ShareFile, actions: Record<strin
     }
   }
 
-  // Tags and places match by name; new ones are created.
+  // Tag categories match by name (new ones are added above "Other tags"); so do tags and
+  // places. A free-text entry from an older app's custom lane becomes a tag in that category.
+  let lanes = [...db.lanes];
+  const catMap = new Map<string, string>();
+  const categoryFor = (laneId?: string): string | undefined => {
+    if (!laneId) return undefined;
+    const theirs = file.lanes.find((l) => l.id === laneId);
+    if (!theirs || theirs.builtIn || (theirs.kind !== 'tags' && theirs.kind !== 'custom')) return undefined;
+    let id = catMap.get(laneId);
+    if (id) return id;
+    const mine = lanes.find((l) => l.kind === 'tags' && !l.builtIn && l.name.toLowerCase() === theirs.name.toLowerCase());
+    if (mine) id = mine.id;
+    else {
+      const lane: Lane = { id: uid(), name: theirs.name, kind: 'tags', builtIn: false };
+      const i = lanes.findIndex((l) => l.id === 'lane-tags');
+      lanes = [...lanes.slice(0, i < 0 ? lanes.length : i), lane, ...lanes.slice(i < 0 ? lanes.length : i)];
+      id = lane.id;
+    }
+    catMap.set(laneId, id);
+    return id;
+  };
   const tags = [...db.tags];
   const tagMap = new Map<string, string>();
+  const tagNamed = (name: string, theirCat?: string) => {
+    let mine = tags.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!mine) {
+      const categoryId = categoryFor(theirCat);
+      mine = { id: uid(), name, color: TAG_COLORS[tags.length % TAG_COLORS.length], ...(categoryId ? { categoryId } : {}) };
+      tags.push(mine);
+    }
+    return mine;
+  };
   for (const tg of file.tags) {
     let mine = tags.find((x) => x.name.toLowerCase() === tg.name.toLowerCase());
-    if (!mine) { mine = { ...tg, id: uid() }; tags.push(mine); }
+    if (!mine) {
+      const categoryId = categoryFor(tg.categoryId);
+      mine = { ...tg, id: uid(), ...(categoryId ? { categoryId } : { categoryId: undefined }) };
+      if (!mine.categoryId) delete mine.categoryId;
+      tags.push(mine);
+    }
     tagMap.set(tg.id, mine.id);
+  }
+  // Older share files: entries in custom lanes become tags.
+  for (const it of file.timeline) {
+    const theirs = file.lanes.find((l) => l.id === it.laneId);
+    if (theirs?.kind !== 'custom' || it.tagId) continue;
+    const tag = tagNamed((it.text || '').trim() || theirs.name, theirs.id);
+    tagMap.set(`custom:${it.id}`, tag.id);
   }
   const places = [...db.places];
   const placeMap = new Map<string, string>();
@@ -171,17 +218,11 @@ export function importShare(db: Database, file: ShareFile, actions: Record<strin
     placeMap.set(pl.id, mine.id);
   }
 
-  // Lanes: built-ins are the same everywhere; a custom lane matches one of the same name the
-  // person already has, otherwise it's added to that contact only (not to all your contacts).
-  let lanes = [...db.lanes];
-  const laneFor = (laneId: string, personId: string): string | null => {
+  // Lanes: built-ins are the same everywhere; tag entries always go on the Tags lane.
+  const laneFor = (laneId: string, _personId: string): string | null => {
     const theirs = file.lanes.find((l) => l.id === laneId);
-    if (!theirs || theirs.builtIn) return lanes.some((l) => l.id === laneId) ? laneId : null;
-    const mine = lanes.find((l) => l.name.toLowerCase() === theirs.name.toLowerCase() && (!l.personId || l.personId === personId) && l.kind === theirs.kind);
-    if (mine) return mine.id;
-    const lane: Lane = { id: uid(), name: theirs.name, kind: theirs.kind, builtIn: false, personId };
-    lanes = [...lanes, lane];
-    return lane.id;
+    if (theirs && (theirs.kind === 'tags' || theirs.kind === 'custom')) return 'lane-tags';
+    return lanes.some((l) => l.id === laneId) ? laneId : null;
   };
 
   const timeline = [...db.timeline];
@@ -194,7 +235,8 @@ export function importShare(db: Database, file: ShareFile, actions: Record<strin
     if (!laneId) continue;
     const next: TimelineItem = {
       ...it, id: uid(), personId, laneId,
-      tagId: it.tagId ? tagMap.get(it.tagId) : undefined,
+      tagId: it.tagId ? tagMap.get(it.tagId) : tagMap.get(`custom:${it.id}`),
+      text: tagMap.has(`custom:${it.id}`) ? undefined : it.text,
       placeId: it.placeId ? placeMap.get(it.placeId) : undefined,
       withId: it.withId ? idMap.get(it.withId) : undefined,
     };

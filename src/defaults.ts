@@ -73,8 +73,15 @@ export const DEFAULT_RELATIONSHIP_TYPES: RelationshipType[] = [
   { name: 'Employee', inverse: 'Boss', family: false, generation: 0 },
   { name: 'Classmate', inverse: 'Classmate', family: false, generation: 0 },
   { name: 'Teammate', inverse: 'Teammate', family: false, generation: 0 },
-  { name: 'Mentor', inverse: 'Mentee', family: false, generation: 0 },
-  { name: 'Mentee', inverse: 'Mentor', family: false, generation: 0 },
+  { name: 'Mentor', inverse: 'Mentee', family: true, chosen: true, generation: -1 },
+  { name: 'Mentee', inverse: 'Mentor', family: true, chosen: true, generation: 1 },
+  { name: 'Godparent', inverse: 'Godchild', family: true, chosen: true, generation: -1 },
+  { name: 'Godmother', inverse: 'Godchild', family: true, chosen: true, generation: -1 },
+  { name: 'Godfather', inverse: 'Godchild', family: true, chosen: true, generation: -1 },
+  { name: 'Godchild', inverse: 'Godparent', family: true, chosen: true, generation: 1 },
+  { name: 'Goddaughter', inverse: 'Godparent', family: true, chosen: true, generation: 1 },
+  { name: 'Godson', inverse: 'Godparent', family: true, chosen: true, generation: 1 },
+  { name: 'Chosen family', inverse: 'Chosen family', family: true, chosen: true, generation: 0 },
   { name: 'Roommate', inverse: 'Roommate', family: false, generation: 0 },
   { name: 'Best friend', inverse: 'Best friend', family: false, generation: 0 },
 ];
@@ -85,11 +92,12 @@ export const DEFAULT_FAVORITE_TYPES = [
   'Holiday', 'Season', 'Animal', 'Store', 'Scent', 'Quote',
 ];
 
+/** Built-in lanes; tag categories go between Relationships and the general Tags lane. */
 export const DEFAULT_LANES: Lane[] = [
   { id: 'lane-events', name: 'Life events', kind: 'events', builtIn: true },
-  { id: 'lane-tags', name: 'Tags', kind: 'tags', builtIn: true },
   { id: 'lane-locations', name: 'Location', kind: 'locations', builtIn: true },
   { id: 'lane-people', name: 'Relationships', kind: 'people', builtIn: true },
+  { id: 'lane-tags', name: 'Tags', kind: 'tags', builtIn: true },
 ];
 
 export const TAG_COLORS = [
@@ -101,7 +109,7 @@ export const FLAGGED_LIST_ID = 'list-flagged';
 
 export function emptyDatabase(): Database {
   return {
-    version: 5,
+    version: 6,
     selfId: '',
     people: [],
     relationships: [],
@@ -195,6 +203,8 @@ export function normalize(db: Partial<Database>): Database {
     return x;
   });
   out.lanes = out.lanes.filter((l) => !l.personId || out.people.some((p) => p.id === l.personId));
+  // A tag whose category was deleted (e.g. on another device) goes back to "Tags".
+  out.tags = out.tags.map((t) => (t.categoryId && !out.lanes.some((l) => l.id === t.categoryId) ? (({ categoryId: _c, ...rest }) => rest)(t) : t));
   // A lane can't be removed from one contact if it's one of the core lanes.
   out.lanes = out.lanes.map((l) => (l.hiddenFor && (l.kind === 'events' || l.kind === 'tags') ? { ...l, hiddenFor: undefined } : l));
   if ((db.version || 1) < 2) {
@@ -244,8 +254,41 @@ export function normalize(db: Partial<Database>): Database {
     const first = parts.join(' ');
     return { ...p, formerName: '', previousNames: [...p.previousNames, { id: `pn-${p.id}`, kind: 'birth', firstName: first === p.firstName ? '' : first, lastName: last }] };
   });
+  if ((db.version || 1) < 6) {
+    // v6: custom lanes become tag categories. Each entry's text becomes a tag in that
+    // category (with the same dates), and the core lanes go first, general Tags last.
+    let tags = [...out.tags];
+    let timeline = out.timeline;
+    for (const l of out.lanes.filter((x) => x.kind === 'custom')) {
+      timeline = timeline.map((t) => {
+        if (t.laneId !== l.id) return t;
+        const name = (t.text || '').trim() || l.name;
+        let tag = tags.find((x) => x.name.trim().toLowerCase() === name.toLowerCase());
+        if (!tag) { tag = { id: `tag-${t.id}`, name, color: TAG_COLORS[tags.length % TAG_COLORS.length], categoryId: l.id }; tags.push(tag); }
+        else if (!tag.categoryId) { const c = { ...tag, categoryId: l.id }; tags = tags.map((x) => (x.id === c.id ? c : x)); tag = c; }
+        return { ...t, laneId: 'lane-tags', tagId: tag.id, text: undefined };
+      });
+    }
+    out.tags = tags;
+    out.timeline = timeline;
+    const cats = out.lanes.filter((x) => !x.builtIn).map((x): Lane => ({ id: x.id, name: x.name, kind: 'tags', builtIn: false }));
+    const core = (id: string) => out.lanes.find((x) => x.id === id) || DEFAULT_LANES.find((x) => x.id === id)!;
+    out.lanes = [core('lane-events'), core('lane-locations'), core('lane-people'), ...cats, core('lane-tags')];
+  }
+  if ((db.version || 1) < 6) {
+    // v6: godparents, mentors and "chosen family" join the family view without a line.
+    const defaults = new Map(DEFAULT_RELATIONSHIP_TYPES.map((t) => [t.name.toLowerCase(), t]));
+    out.relationshipTypes = out.relationshipTypes.map((t) => {
+      const d = defaults.get(t.name.toLowerCase());
+      if (d?.chosen) return { ...t, family: true, chosen: true, generation: t.generation || d.generation };
+      const k = parseKin(t.name)?.kin;
+      return k === 'godparent' || k === 'godchild' ? { ...t, family: true, chosen: true } : t;
+    });
+    const names = new Set(out.relationshipTypes.map((t) => t.name.toLowerCase()));
+    for (const d of DEFAULT_RELATIONSHIP_TYPES) if (d.chosen && !names.has(d.name.toLowerCase())) out.relationshipTypes.push({ ...d });
+  }
   out.dismissedSuggestions = db.dismissedSuggestions || [];
-  out.version = 5;
+  out.version = 6;
   return dedupeNamed(out);
 }
 

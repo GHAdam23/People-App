@@ -7,7 +7,7 @@ import { Avatar } from './ui';
 import { NameChangeDialog } from './Names';
 import { getDB, useDB } from '../store';
 import type { DatePrecision, TimelineItem } from '../types';
-import { lanesFor, uid } from '../util';
+import { laneOfItem, lanesFor, tagsLaneName, uid } from '../util';
 import { LooseDateInput, Modal } from './ui';
 
 /**
@@ -17,8 +17,9 @@ import { LooseDateInput, Modal } from './ui';
 export function TimelineItemEditor({ item, onClose, aroundYear }: { item: TimelineItem; onClose: () => void; aroundYear?: string }) {
   const db = useDB();
   const listId = useId();
-  const [laneId, setLaneId] = useState(item.laneId);
-  const lanes = lanesFor(db, item.personId).filter((l) => l.kind !== 'people');
+  // A tag entry is edited under its category's lane (stored on the general Tags lane).
+  const [laneId, setLaneId] = useState(item.tagId ? laneOfItem(db, item) : item.laneId);
+  const lanes = lanesFor(db, item.personId).filter((l) => l.kind !== 'people' && l.kind !== 'custom');
   const lane = lanes.find((l) => l.id === laneId) || lanes[0];
   const isEvent = lane.kind === 'events';
   const initialName =
@@ -49,25 +50,26 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
     .map((l) => db.people.find((p) => p.id === l.otherId)!).filter(Boolean) : [];
 
   const suggestions =
-    lane.kind === 'tags' ? db.tags.map((t) => t.name)
+    lane.kind === 'tags' ? db.tags.filter((t) => (lane.builtIn ? !t.categoryId : t.categoryId === lane.id)).map((t) => t.name)
     : lane.kind === 'locations' ? db.places.map((p) => p.name)
     : isEvent ? db.eventTypes
     : [];
 
-  const nameLabel = lane.kind === 'tags' ? 'Tag' : lane.kind === 'locations' ? 'Location' : isEvent ? 'Event' : '';
+  const nameLabel = lane.kind === 'tags' ? (lane.builtIn ? 'Tag' : lane.name) : lane.kind === 'locations' ? 'Location' : isEvent ? 'Event' : '';
+  const existingTag = lane.kind === 'tags' ? db.tags.find((t) => t.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
+  const otherCat = existingTag && (existingTag.categoryId || 'lane-tags') !== lane.id ? db.lanes.find((l) => l.id === (existingTag.categoryId || 'lane-tags')) : undefined;
   const mode = isEvent ? 'single' : endMode; // life events are always a single day
 
   const save = () => {
     if (!start) return setError('A date is required — a year is enough (2007, 06/2007 or 06/15/2007).');
     if (mode === 'date' && (!end || end < start)) return setError('The end date must be on or after the start date.');
     const n = name.trim();
-    if (lane.kind !== 'custom' && !n) return setError(`Choose or type a ${nameLabel.toLowerCase()}.`);
-    if (lane.kind === 'custom' && !text.trim()) return setError('Type what happened.');
+    if (!n) return setError(`Choose or type a ${lane.kind === 'tags' ? 'tag' : nameLabel.toLowerCase()}.`);
 
     const out: TimelineItem = {
       id: item.id || uid(),
       personId: item.personId,
-      laneId: lane.id,
+      laneId: lane.kind === 'tags' ? 'lane-tags' : lane.id,
       start,
       end: mode === 'single' ? '' : mode === 'present' ? 'present' : end,
       note: note.trim(),
@@ -79,7 +81,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
     };
     const current = getDB();
     if (lane.kind === 'tags') {
-      out.tagId = (current.tags.find((t) => t.name.toLowerCase() === n.toLowerCase()) || addTag(n)).id;
+      out.tagId = (current.tags.find((t) => t.name.toLowerCase() === n.toLowerCase()) || addTag(n, lane.builtIn ? undefined : lane.id)).id;
     } else if (lane.kind === 'locations') {
       out.placeId = (current.places.find((p) => p.name.toLowerCase() === n.toLowerCase()) || addPlace(n)).id;
     } else if (isEvent) {
@@ -118,22 +120,23 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
         <label className="field">
           <span>Lane</span>
           <select value={laneId} onChange={(e) => { setLaneId(e.target.value); setName(''); }}>
-            {lanes.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            {lanes.map((l) => <option key={l.id} value={l.id}>{l.kind === 'tags' && !l.builtIn ? `${l.name} (tag category)` : tagsLaneName(db, l)}</option>)}
           </select>
         </label>
-        {lane.kind !== 'custom' && (
+        {(
           <label className="field">
-            <span>{nameLabel}</span>
+            <span>{lane.kind === 'tags' && !lane.builtIn ? `${nameLabel} tag` : nameLabel}</span>
             <input autoFocus={!initialName} value={name} list={listId} placeholder={`Pick or type a ${nameLabel.toLowerCase()}`} title={`Pick from the list or type a new ${nameLabel.toLowerCase()}`}
               onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
             <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
+            {otherCat && <span className="muted small">“{existingTag!.name}” is in {tagsLaneName(db, otherCat)}, so it’s drawn there.</span>}
           </label>
         )}
         {/* No prompt for details on a passing; a description can still be kept if one was written. */}
         {!(isEvent && /^passed away$/i.test(name.trim()) && !text) && (
           <label className="field full">
-            <span>{lane.kind === 'custom' ? 'What' : 'Description (optional)'}</span>
-            <input value={text} autoFocus={lane.kind === 'custom'} onChange={(e) => setText(e.target.value)}
+            <span>Description (optional)</span>
+            <input value={text} onChange={(e) => setText(e.target.value)}
               placeholder="" onKeyDown={(e) => e.key === 'Enter' && save()} />
           </label>
         )}

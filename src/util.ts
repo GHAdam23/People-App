@@ -1,4 +1,4 @@
-import type { DatePrecision, ISODate, Lane, Person, PreviousName, PreviousNameKind, TimelineItem } from './types';
+import type { DatePrecision, ISODate, Lane, Person, PreviousName, PreviousNameKind, Tag, TimelineItem } from './types';
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -153,7 +153,7 @@ export function matchPeople(people: Person[], text: string, excludeId = '', limi
 
 /** A previous name written out: "Jane Miller" (first name taken from now when not given). */
 export const previousNameFull = (pn: PreviousName, p: Pick<Person, 'firstName'>) =>
-  [pn.firstName || p.firstName, pn.lastName].filter(Boolean).join(' ');
+  [pn.firstName || p.firstName, pn.middleName, pn.lastName].filter(Boolean).join(' ');
 
 export const PREVIOUS_NAME_KINDS: { kind: PreviousNameKind; label: string; word: string }[] = [
   { kind: 'birth', label: 'Birth / maiden name', word: 'born' },
@@ -361,6 +361,29 @@ export function formatLooseDate(d: ISODate, precision: DatePrecision = 'day', ap
   return approx ? `~${s}` : s;
 }
 
-/** Lanes on one contact's timeline: shared lanes (unless removed from them) plus their own. */
+/** Lanes that can be picked for one contact: the core lanes (unless removed from them) and every tag category. */
 export const lanesFor = (db: { lanes: Lane[] }, personId: string): Lane[] =>
   db.lanes.filter((l) => (!l.personId || l.personId === personId) && !l.hiddenFor?.includes(personId));
+
+/** The lane a timeline entry is drawn in: a tag goes to its category's lane (or the general Tags lane). */
+export function laneOfItem(db: { lanes: Lane[]; tags: Tag[] }, it: TimelineItem): string {
+  if (!it.tagId) return it.laneId;
+  const cat = db.tags.find((t) => t.id === it.tagId)?.categoryId;
+  return cat && db.lanes.some((l) => l.id === cat) ? cat : 'lane-tags';
+}
+
+/**
+ * Lanes drawn on one contact's timeline: Life events, Location and Relationships, then each
+ * tag category they have a tag in, then "Tags" (when they have tags with no category, or no tags yet).
+ */
+export function timelineLanes(db: { lanes: Lane[]; tags: Tag[]; timeline: TimelineItem[] }, personId: string): Lane[] {
+  const used = new Set(db.timeline.filter((t) => t.personId === personId && t.tagId).map((t) => laneOfItem(db, t)));
+  return lanesFor(db, personId).filter((l) => l.kind !== 'tags' || used.has(l.id) || (l.id === 'lane-tags' && used.size === 0));
+}
+
+/** Tag categories in their lane order. */
+export const tagCategories = (db: { lanes: Lane[] }): Lane[] => db.lanes.filter((l) => l.kind === 'tags' && !l.builtIn);
+
+/** Name shown for the general Tags lane: "Other tags" once there are categories. */
+export const tagsLaneName = (db: { lanes: Lane[] }, lane: Lane): string =>
+  lane.id === 'lane-tags' && tagCategories(db).length ? 'Other tags' : lane.name;
