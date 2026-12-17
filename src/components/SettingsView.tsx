@@ -12,6 +12,7 @@ import {
 import { download, fmtBytes, fmtStamp, todayISO } from '../util';
 import { peopleToCsv } from './SearchView';
 import { Section } from './ui';
+import { disableDrive, driveAvailable, enableDrive, signIn, syncNow, useDrive } from '../drive';
 
 function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (v: string) => void }) {
   const [v, setV] = useState('');
@@ -20,6 +21,62 @@ function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (v: string
     <div className="row">
       <input value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} />
       <button onClick={go} disabled={!v.trim()}>Add</button>
+    </div>
+  );
+}
+
+/** Google Drive sync: works on phones and computers. */
+function DriveBox() {
+  const d = useDrive();
+  const db = useDB();
+  if (!driveAvailable) {
+    return (
+      <>
+        <h4>Google Drive sync</h4>
+        <p className="muted small">Not set up for this copy of the app yet (it needs a Google client ID — see SETUP.md in the project).</p>
+      </>
+    );
+  }
+  const others = db.people.filter((p) => p.id !== db.selfId).length;
+  return (
+    <div className={`drive-box ${d.status}`}>
+      <h4>Google Drive sync <span className="muted small">— phones and computers</span></h4>
+      {d.status === 'off' ? (
+        <>
+          <p className="muted small">
+            Keep one copy of your data in <strong>your own Google Drive</strong> and every device you turn this on for stays in step —
+            iPhone, Android and computers. The app can only see the one file it creates there.
+          </p>
+          <button className="primary" onClick={enableDrive}>Sync with Google Drive…</button>
+          {d.error && <p className="error small">{d.error}</p>}
+          <p className="muted small">
+            {others === 0
+              ? 'Already using the app on another device? Turn this on here too and your people come across.'
+              : 'If Drive already has data from another device, the two are merged — nothing is lost.'}
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="small">
+            <span className={`drive-dot ${d.status}`} />{' '}
+            {{
+              syncing: 'Syncing…',
+              synced: `Synced${d.lastSync ? ` ${fmtStamp(d.lastSync)}` : ''}`,
+              signin: 'Google needs you to sign in again before it can sync.',
+              offline: 'Offline — changes will sync when you’re back online.',
+              error: d.error || 'Something went wrong.',
+              off: '',
+            }[d.status]}
+          </p>
+          <div className="row wrap">
+            {d.status === 'signin' ? <button className="primary" onClick={() => signIn(false)}>Sign in to Google</button>
+              : <button onClick={() => syncNow()} disabled={d.status === 'syncing'}>Sync now</button>}
+            {d.fileId && <a className="button" href={`https://drive.google.com/file/d/${d.fileId}/view`} target="_blank" rel="noreferrer">Open in Drive</a>}
+            <button onClick={() => confirm('Stop syncing this device with Google Drive? Your data stays here and the file stays in your Drive.') && disableDrive()}>Turn off</button>
+          </div>
+          <p className="muted small">Syncs a few seconds after each change, when you come back to the app, and every couple of minutes while it’s open.</p>
+        </>
+      )}
     </div>
   );
 }
@@ -41,8 +98,8 @@ function DataSection() {
   return (
     <Section title="Your data" id="data">
       <p>
-        Everything is stored <strong>on this device</strong> (in this browser’s private storage). Nothing is sent to any server —
-        there is no account and the developer never sees your data.
+        Everything is stored <strong>on this device</strong> (in this browser’s private storage), and — only if you turn it on —
+        in <strong>your own Google Drive</strong>. There is no account with us and no server of ours; the developer never sees your data.
       </p>
       <p className="muted small">
         {db.people.length} people · {db.timeline.length} timeline entries · {fmtBytes(size)}
@@ -50,7 +107,9 @@ function DataSection() {
         {sync.persisted ? ' · storage is marked persistent' : ' · the browser may clear storage if the disk gets full — link a file or export backups'}
       </p>
 
-      <h4>Sync &amp; backup file</h4>
+      <DriveBox />
+
+      <h4>Sync &amp; backup file (computers)</h4>
       {sync.fileStatus === 'unsupported' ? (
         <p className="muted">This browser can’t keep a linked file (use Chrome or Edge on a computer). Use Export / Import below instead.</p>
       ) : (

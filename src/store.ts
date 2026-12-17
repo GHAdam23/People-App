@@ -77,6 +77,32 @@ export function redo() {
   scheduleSave();
 }
 
+/** Be told about every change (used by Google Drive sync). */
+export function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+/**
+ * Bring in a copy from elsewhere (Google Drive). Merges it into what's here, or — when this
+ * device has nothing but your own entry yet (a new phone) — takes the other copy as is.
+ * Not undoable (it isn't the user's edit). Returns the result.
+ */
+export function applyRemote(remote: Database): Database {
+  const others = state.people.filter((p) => p.id !== state.selfId).length;
+  state = others === 0 && remote.people.length > 0 ? remote : mergeDatabases(state, remote);
+  emit();
+  idbSet('db', state).catch(() => {});
+  return state;
+}
+
+/** Mark the current data as just saved (after a merge that has to be written back). */
+export function touchSavedAt() {
+  state = { ...state, savedAt: nowStamp() };
+  idbSet('db', state).catch(() => {});
+  return state;
+}
+
 export const canUndo = () => undoStack.length > 0;
 export const canRedo = () => redoStack.length > 0;
 

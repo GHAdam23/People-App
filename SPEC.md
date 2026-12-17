@@ -25,6 +25,15 @@ The developer must never see or host the data. Chosen approach (**local-first + 
 
 Why not a hosted cloud database? It would put the data on a server the developer runs, which goes against the brief. A personal cloud-drive file covers backup and multiple devices with zero infrastructure. Possible later step: wrap the same app with Capacitor/Tauri for native phone and desktop file access.
 
+### Google Drive sync (round 5)
+
+Works on phones and computers, unlike the linked file (Chrome/Edge on computers only).
+- One JSON file, *People App data.json*, in the user's own Google Drive (found by an `appProperties` marker, so it can be renamed or moved). Scope `drive.file`: the app sees only files it created.
+- Sign-in is Google's **redirect** flow (`response_type=token`), not a pop-up, so it works in an iPhone home-screen app. The token (1 hour) is kept in localStorage; when it has run out, the app renews it on start-up or when coming back after 5+ minutes away with a silent `prompt=none` round trip; if Google needs the user, the top bar shows **Sign in to sync**.
+- Sync = read the file's `version`; if it changed, download and merge (same merge as the linked file), then upload if this device has anything Drive lacks (resumable upload, so photos/attachments are fine). Runs 3 s after edits, on returning to the app, when going to the background, when back online, and every 90 s while visible.
+- A device with nothing but its own "you" entry takes the Drive copy as is (no duplicate "you" on a new phone). The welcome screen offers **Sync with Google Drive** for this.
+- Only offered when the app is built with `VITE_GOOGLE_CLIENT_ID` (GitHub Actions variable `GOOGLE_CLIENT_ID`). Setup steps: SETUP.md.
+
 ## 3. Person entry
 
 **You** — the first, mandatory entry at startup is the user's own (`Database.selfId`), since many relationships point to them. Older data without one gets a "Which entry is you?" prompt. Your entry can't be deleted, shows a "This is you" badge, is pinned to the top of the people list, and other entries linked to it show "Your Friend" etc.
@@ -170,6 +179,11 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - [x] Remove a shared lane from one contact (kept for everyone else)
 - [x] Relationships lane: links with dates, children and pets from birth, pets through passing; add links from the timeline
 - [x] Lists removed (Flag stays; Search "Tag all results"; old lists become tags)
+
+### Round 5 — done (Dec 2026)
+- [x] Phone icons (PNG, maskable, iPhone home-screen icon) and install meta tags
+- [x] GitHub Pages publishing workflow (needs Pages switched on — SETUP.md)
+- [x] Google Drive sync for phones and computers (needs a Google client ID — SETUP.md)
 
 ### Ideas for next phases
 - [ ] Import from phone contacts (vCard `.vcf`) and export vCard

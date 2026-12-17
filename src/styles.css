@@ -582,3 +582,13 @@ hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .person-tags .tag-period-row > .muted:first-child { display: none; }
 .person-tags .tag-period-row .loose-date { max-width: 140px; }
 .another-period { margin-left: 0; }
+
+/* ---- Google Drive sync ---- */
+.drive-box { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+.drive-box h4 { margin-top: 0; }
+.drive-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); vertical-align: middle; }
+.drive-dot.synced { background: #3a9d5d; }
+.drive-dot.syncing { background: var(--accent); }
+.drive-dot.signin, .drive-dot.offline { background: #d9822b; }
+.drive-dot.error { background: var(--danger); }
+.drive-onboard { margin-top: 14px; }

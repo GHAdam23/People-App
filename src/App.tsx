@@ -12,6 +12,7 @@ import { sampleDatabase } from './sample';
 import { canRedo, canUndo, getDB, reconnectFile, redo, replaceAll, undo, useDB, useSync } from './store';
 import { daysUntilAnniversary, displayName } from './util';
 import { Avatar } from './components/ui';
+import { driveAvailable, enableDrive, signIn, useDrive } from './drive';
 
 type Route =
   | { view: 'people'; id?: string; edit?: boolean }
@@ -36,6 +37,13 @@ const go = (hash: string) => { location.hash = hash; };
 
 function SyncBadge() {
   const s = useSync();
+  const d = useDrive();
+  if (d.status !== 'off') {
+    if (d.status === 'signin') return <button className="sync warn" onClick={() => signIn(false)} title="Sign in to Google again to keep syncing">●<span className="sync-label"> Sign in to sync</span></button>;
+    const label = { syncing: 'Syncing…', synced: 'Google Drive', offline: 'Offline', error: 'Sync problem' }[d.status];
+    return <a className={`sync ${d.status === 'synced' || d.status === 'syncing' ? 'ok' : d.status === 'error' ? 'err' : 'warn'}`} href="#/settings"
+      title={d.status === 'error' ? d.error : 'Synced with your Google Drive'}>●<span className="sync-label"> {label}</span></a>;
+  }
   if (s.fileStatus === 'linked') return <a className="sync ok" href="#/settings" title={`Saving to ${s.fileName}`}>●<span className="sync-label"> Synced to file</span></a>;
   if (s.fileStatus === 'needs-permission')
     return <button className="sync warn" onClick={() => reconnectFile()} title={`Click to let the app keep writing ${s.fileName}`}>●<span className="sync-label"> Reconnect file</span></button>;
@@ -82,7 +90,13 @@ function Onboarding() {
           <div className="field"><span>&nbsp;</span><button className="primary" disabled={!f.firstName.trim()} onClick={create}>Continue</button></div>
         </div>
       )}
-      <p className="muted small">Your data stays on your devices. No account, no server.</p>
+      {driveAvailable && db.people.length === 0 && (
+        <p className="small drive-onboard">
+          Already using People App on another device?{' '}
+          <button className="link" onClick={enableDrive}>Sync with Google Drive</button> to bring your people here.
+        </p>
+      )}
+      <p className="muted small">Your data stays on your devices{driveAvailable ? ' and, if you choose, your own Google Drive' : ''}. No account with us, no server.</p>
     </div>
   );
 }
@@ -97,7 +111,7 @@ function Welcome({ onQuickAdd }: { onQuickAdd: () => void }) {
       <div className="row wrap">
         <button className="primary" onClick={onQuickAdd}>+ Add someone</button>
         <button onClick={() => replaceAll(sampleDatabase(getDB()))}>Load sample people</button>
-        <a className="button" href="#/settings">Set up a sync file</a>
+        <a className="button" href="#/settings">{driveAvailable ? 'Set up sync' : 'Set up a sync file'}</a>
       </div>
     </div>
   );
