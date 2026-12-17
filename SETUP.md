@@ -42,10 +42,14 @@ created, nothing else in the Drive. Google needs to know the app exists:
 3. **Google Auth Platform** (also called *OAuth consent screen*) → **Get started**:
    - App name **People App**, your email as support and contact email.
    - Audience: **External**.
+   - **Branding:** app home page `https://ghadam23.github.io/People-App/`, privacy policy
+     `https://ghadam23.github.io/People-App/privacy.html`, authorized domain `ghadam23.github.io`.
+     **Leave the logo empty** — uploading a logo is what sends the app to Google for review.
 4. **Data access** → **Add or remove scopes** → tick **`.../auth/drive.file`** → Update → Save.
-5. **Audience** → **Publish app** (to "In production"). `drive.file` is a non-sensitive permission,
-   so Google doesn't review the app. (Alternatively leave it in *Testing* and add each person's
-   Gmail address as a test user.)
+5. **Audience:** simplest is to stay in **Testing** and add your Gmail address (and anyone else's who
+   will use it, up to 100) under **Test users**. Google shows a "Google hasn't verified this app"
+   screen at sign-in — choose **Continue**. Or **Publish app** (to "In production") with no logo:
+   `drive.file` is a non-sensitive permission, so no review is needed.
 6. **Clients** → **Create client** → type **Web application**, name "People App":
    - **Authorized JavaScript origins:** `https://ghadam23.github.io`
      (add `http://localhost:5173` too, to try it on a computer with `npm run dev`)

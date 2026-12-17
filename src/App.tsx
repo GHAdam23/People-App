@@ -96,7 +96,7 @@ function Onboarding() {
           <button className="link" onClick={enableDrive}>Sync with Google Drive</button> to bring your people here.
         </p>
       )}
-      <p className="muted small">Your data stays on your devices{driveAvailable ? ' and, if you choose, your own Google Drive' : ''}. No account with us, no server.</p>
+      <p className="muted small">Your data stays on your devices{driveAvailable ? ' and, if you choose, your own Google Drive' : ''}. No account with us, no server. <a href="./privacy.html">Privacy policy</a></p>
     </div>
   );
 }

@@ -302,6 +302,7 @@ export function SettingsView() {
           <li><kbd>Ctrl</kbd> + scroll on a timeline to zoom</li>
         </ul>
       </Section>
+      <p className="muted small"><a href="./privacy.html">Privacy policy</a></p>
     </div>
   );
 }
