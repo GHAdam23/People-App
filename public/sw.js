@@ -1,5 +1,5 @@
 // Offline cache: network first, falling back to the last cached copy.
-const CACHE = 'people-v1';
+const CACHE = 'people-v2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
