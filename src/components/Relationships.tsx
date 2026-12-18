@@ -2,7 +2,8 @@ import { useId, useMemo, useState } from 'react';
 import { addPerson, addRelationship, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
-import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, type LooseDate, sortKey } from '../util';
+import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type LooseDate, siblingGroup, sortKey } from '../util';
+import { BirthOrderDialog } from './BirthOrder';
 import { Avatar, LooseDateInput, Modal } from './ui';
 
 export interface LinkView {
@@ -352,7 +353,10 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
   const db = useDB();
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<LinkView | null>(null);
+  const [ordering, setOrdering] = useState(false);
   const links = linksFor(db, person.id);
+  const siblings = person.kind === 'pet' ? [] : siblingGroup(db, person.id);
+  const sibIds = new Set(siblings.map((p) => p.id));
 
   return (
     <div className="relationships">
@@ -361,6 +365,7 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
         {links.map((l) => {
           const { rel, other, label } = l;
           const when = relDatesText(rel);
+          const older = sibIds.has(other.id) && other.id !== person.id ? isOlder(other, person) : null;
           return (
             <li key={rel.id}>
               <button className="link-person" onClick={() => onOpen(other.id)}>
@@ -369,7 +374,8 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
                 {!other.met && <span className="badge muted">not met</span>}
               </button>
               <button className="rel-label" onClick={() => setOpen(l)} title="Dates / remove">
-                {label}{when && <span className="rel-when">{when}</span>}
+                <span>{label}{older !== null && <span className="rel-age"> · {older ? 'older' : 'younger'}</span>}</span>
+                {when && <span className="rel-when">{when}</span>}
               </button>
               <button className="icon" title="Remove link (both directions)" onClick={() => deleteRelationship(rel.id)}>×</button>
             </li>
@@ -381,6 +387,12 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
       ) : (
         <button className="link" onClick={() => setAdding(true)}>+ Link to another person or pet</button>
       )}
+      {siblings.length > 1 && (
+        <button className="link small birth-order-link" onClick={() => setOrdering(true)}>
+          Birth order of {siblings.length} siblings…
+        </button>
+      )}
+      {ordering && <BirthOrderDialog personId={person.id} onClose={() => setOrdering(false)} />}
       {open && <LinkDialog person={person} link={open} onClose={() => setOpen(null)} onOpen={onOpen} />}
     </div>
   );

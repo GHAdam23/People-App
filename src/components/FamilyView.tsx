@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDB } from '../store';
 import type { Database, Person } from '../types';
-import { ageOn, displayName } from '../util';
+import { ageOn, birthPosition, displayName, siblingGroup, sortByBirth } from '../util';
+import { BirthOrderDialog } from './BirthOrder';
 import { linksFor } from './Relationships';
 import { Avatar } from './ui';
 
@@ -104,8 +105,15 @@ function FamilyTree({ focusId }: { focusId: string }) {
     edges.filter((e) => e.kind === 'partner').forEach((e) => { partnerOf.set(e.a, e.b); partnerOf.set(e.b, e.a); });
     return [...byGen.entries()].sort((a, b) => a[0] - b[0]).map(([g, ids]) => {
       const ordered: string[] = [];
-      const name = (id: string) => displayName(db.people.find((p) => p.id === id)!);
-      for (const id of ids.sort((a, b) => (a === focusId ? -1 : b === focusId ? 1 : name(a).localeCompare(name(b))))) {
+      // Brothers and sisters stand together, oldest on the left; then families keep their partners alongside.
+      const byId = new Map(db.people.map((p) => [p.id, p]));
+      const parentKey = (id: string) => edges.filter((e) => e.kind === 'parent' && e.b === id).map((e) => e.a).sort().join('|') || `solo:${id}`;
+      const groups = new Map<string, string[]>();
+      for (const id of ids) groups.set(parentKey(id), [...(groups.get(parentKey(id)) || []), id]);
+      const sortedIds = [...groups.values()]
+        .sort((a, b) => (a.includes(focusId) ? -1 : b.includes(focusId) ? 1 : 0))
+        .flatMap((g) => sortByBirth(g.map((id) => byId.get(id)!).filter(Boolean)).map((p) => p.id));
+      for (const id of sortedIds) {
         if (ordered.includes(id)) continue;
         ordered.push(id);
         const partner = partnerOf.get(id);
@@ -193,6 +201,7 @@ function FamilyTree({ focusId }: { focusId: string }) {
               const p = db.people.find((x) => x.id === id);
               if (!p) return null;
               const age = ageOn(p.birthday);
+              const pos = p.kind === 'pet' ? null : birthPosition(siblingGroup(db, id), p);
               return (
                 <button key={id} data-pid={id} className={`family-card ${id === focusId ? 'focus' : ''} ${p.kind === 'pet' ? 'pet' : ''}`} onClick={() => (location.hash = `#/families/${id}`)}
                   onDoubleClick={() => (location.hash = `#/person/${id}`)} title="Click to centre · double-click to open">
@@ -203,7 +212,7 @@ function FamilyTree({ focusId }: { focusId: string }) {
                       {[
                         id === focusId ? 'Selected' : p.kind === 'pet' ? `${p.species || 'Pet'}${ownersOf(id).length ? ` of ${ownersOf(id).join(' & ')}` : ''}`
                           : linkLabels.get(id) && `${focusName}’s ${linkLabels.get(id)}`,
-                        age !== null && `age ${age}`]
+                        age !== null && `age ${age}`, pos]
                         .filter(Boolean).join(' · ') || '\u00a0'}
                     </span>
                   </span>
@@ -233,6 +242,7 @@ export function FamilyView({ focusId }: { focusId?: string }) {
   const db = useDB();
   const groups = useMemo(() => familyGroups(db), [db]);
   const focus = focusId ? db.people.find((p) => p.id === focusId) : undefined;
+  const [ordering, setOrdering] = useState(false);
   return (
     <div className="family-view">
       <aside className="family-index card">
@@ -255,8 +265,10 @@ export function FamilyView({ focusId }: { focusId?: string }) {
             <div className="row">
               <h2>{focus.id === db.selfId ? 'Your family' : `Family of ${displayName(focus)}`}</h2>
               <span className="spacer" />
+              {siblingGroup(db, focus.id).length > 1 && <button onClick={() => setOrdering(true)}>Birth order…</button>}
               <a className="button" href={`#/person/${focus.id}`}>Open {focus.firstName || 'person'}</a>
             </div>
+            {ordering && <BirthOrderDialog personId={focus.id} onClose={() => setOrdering(false)} />}
             <p className="muted small">Click anyone to centre the tree on them · double-click to open their page.</p>
             <FamilyTree focusId={focus.id} />
           </>

@@ -12,6 +12,7 @@ import { sampleDatabase } from './sample';
 import { canRedo, canUndo, getDB, reconnectFile, redo, replaceAll, undo, useDB, useSync } from './store';
 import { daysUntilAnniversary, displayName } from './util';
 import { Avatar } from './components/ui';
+import { ReachOut } from './components/Reminders';
 import { driveAvailable, enableDrive, signIn, useDrive } from './drive';
 
 type Route =
@@ -127,6 +128,9 @@ function Upcoming() {
   const recent = [...db.people].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6);
   return (
     <div className="home">
+      <section className="card">
+        <ReachOut />
+      </section>
       <section className="card">
         <h3>Upcoming birthdays</h3>
         {soon.length === 0 ? <p className="muted">None in the next three weeks.</p> : (

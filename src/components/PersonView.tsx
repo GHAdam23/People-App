@@ -7,7 +7,7 @@ import { useDB } from '../store';
 import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
   ageOn, daysUntilAnniversary, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
-  dayNum, fromDayNum,
+  birthPosition, dayNum, fromDayNum, dueText, dueToReachOut, KEEP_IN_TOUCH, siblingGroup,
   imageToThumb, nowStamp, todayISO, uid, type LooseDate,
 } from '../util';
 import { linksFor, Relationships } from './Relationships';
@@ -190,6 +190,9 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
     .filter((t) => t.personId === person.id && t.eventType === 'Last contacted')
     .sort((a, b) => b.start.localeCompare(a.start))[0];
 
+  const birthPos = isPet ? null : birthPosition(siblingGroup(db, person.id), person);
+  const due = person.keepInTouch ? dueToReachOut({ people: [person], timeline: db.timeline }, 0)[0] : undefined;
+
   const markContacted = () => {
     saveTimelineItem(
       lastContacted
@@ -334,13 +337,15 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
           <div className="badges">
             {isSelf && <span className="badge you">This is you</span>}
             {toSelf.map((l) => <span key={l} className="badge">Your {l}</span>)}
+            {birthPos && <span className="badge">{birthPos.charAt(0).toUpperCase() + birthPos.slice(1)} siblings</span>}
             {bdayIn !== null && bdayIn <= 30 && (
               <span className="badge"><CakeIcon size={14} /> {bdayIn === 0 ? 'Birthday today!' : `Birthday in ${bdayIn} day${bdayIn === 1 ? '' : 's'}`}</span>
             )}
             {anniversaries.map((a) => (
               <span key={a.t.id} className="badge">💍 {a.t.eventType} anniversary ({a.years}) {a.days === 0 ? 'today' : `in ${a.days} days`}</span>
             ))}
-            {!isSelf && <span className="muted small">{lastContacted ? `Last contacted ${fmtDate(lastContacted.start)}` : 'No contact logged'}</span>}
+            {due && <span className="badge due">🔔 Reach out · {dueText(due.dueIn)}</span>}
+            {!isSelf && lastContacted && <span className="muted small">Last contacted {fmtDate(lastContacted.start)}</span>}
           </div>
           <div className="row wrap">
             <button className={editing ? 'primary' : ''} onClick={() => setEditing(!editing)} title="Edit name, contact info and details (E)">
@@ -350,6 +355,16 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               {flagged ? '⚑ Flagged' : '⚐ Flag'}
             </button>
             {!isSelf && <button onClick={markContacted}>✓ Contacted today</button>}
+            {!isSelf && (
+              <label className="keep-touch" title="Get a reminder on the home screen when it’s been this long since you were in touch">
+                <span aria-hidden="true">🔔</span>
+                <select aria-label="Keep in touch" value={person.keepInTouch || 0}
+                  onChange={(e) => set({ keepInTouch: Number(e.target.value) || undefined }, '')}>
+                  <option value={0}>No reminders</option>
+                  {KEEP_IN_TOUCH.map((k) => <option key={k.days} value={k.days}>Reach out {k.label.toLowerCase()}</option>)}
+                </select>
+              </label>
+            )}
             {editing && person.photo && <button onClick={() => set({ photo: '' }, '')}>Remove photo</button>}
           </div>
           {/* Delete lives in edit mode only (and the sidebar's right-click menu). */}

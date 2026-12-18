@@ -45,6 +45,10 @@ export interface Person {
   attachments: Attachment[];
   notes: string;
   listIds: string[];
+  /** remind me to reach out every N days (unset = no reminders, e.g. acquaintances) */
+  keepInTouch?: number;
+  /** position among siblings, 1 = oldest; for when birthdays aren't known */
+  birthOrder?: number;
   createdAt: string; // ISO timestamp
   updatedAt: string; // ISO timestamp
 }

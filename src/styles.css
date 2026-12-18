@@ -592,3 +592,44 @@ hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .drive-dot.signin, .drive-dot.offline { background: #d9822b; }
 .drive-dot.error { background: var(--danger); }
 .drive-onboard { margin-top: 14px; }
+
+/* ---- Round 6: phones ---- */
+@media (max-width: 760px) {
+  /* The title block is a size container (for the edit grids), so it must be given its width. */
+  .person-header .person-title { align-self: stretch; width: 100%; }
+  .person-view.editing .person-header .person-title { text-align: left; }
+  .person-header .photo-btn .avatar { width: 80px !important; height: 80px !important; font-size: 1.8rem !important; }
+  .person-title h1 { font-size: 1.5rem; }
+  .info-line { gap: 6px 14px; }
+}
+/* timeline gestures */
+.tl-scroll { touch-action: pan-x pan-y; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; cursor: grab; }
+.tl-scroll.dragging { cursor: grabbing; user-select: none; }
+.tl-scroll .tl-item { cursor: pointer; }
+.show-touch { display: none; }
+@media (hover: none) and (pointer: coarse) { .show-touch { display: inline; } }
+@media (max-width: 760px) {
+  .timeline .tl-presets { display: none; }
+}
+/* keep in touch */
+.keep-touch { display: inline-flex; align-items: center; gap: 4px; }
+.keep-touch select { font-size: 0.85rem; padding: 4px 6px; max-width: 15em; }
+.badge.due { background: #fdecc8; color: #7a4b00; }
+@media (prefers-color-scheme: dark) { .badge.due { background: #4a3510; color: #f5d08a; } }
+.reach-list li { display: flex; align-items: center; gap: 8px; }
+.reach-list li a { flex: 1; min-width: 0; }
+.reach-list .overdue { color: #b45309; }
+.pl-reminders { display: none; }
+@media (max-width: 760px) {
+  .pl-reminders { display: block; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .reach-strip .mini-list { margin: 0; }
+}
+/* birth order */
+.birth-order { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.birth-order li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.bo-num { width: 1.4em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bo-name { flex: 1; min-width: 0; }
+.birth-order .icon { font-size: 1.1rem; min-width: 36px; min-height: 36px; }
+.warn-text { color: #b45309; }
+.rel-age { font-size: 0.72rem; color: var(--muted); }
+.birth-order-link { display: block; margin-top: 8px; }

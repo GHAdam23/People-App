@@ -370,6 +370,75 @@ export function Timeline({ person }: { person: Person }) {
     setPpd(Math.min(80, Math.max(minPpd, next)));
   };
 
+  // Touch: one finger scrolls (native, with momentum); two fingers pinch-zoom around their midpoint.
+  // Mouse: drag the empty canvas to scroll. Both re-attach each render so they see the current zoom.
+  const pinch = useRef<{ dist: number; ppd: number; day: number } | null>(null);
+  const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
+  useEffect(() => {
+    if (!scrollEl) return;
+    const clampPpd = (v: number) => Math.min(80, Math.max(minPpd, v));
+    const two = (e: TouchEvent) => {
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const rect = scrollEl.getBoundingClientRect();
+      return { dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, mid: (a.clientX + b.clientX) / 2 - rect.left };
+    };
+    const tStart = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      e.preventDefault();
+      const { dist, mid } = two(e);
+      pinch.current = { dist, ppd, day: minDay + (scrollEl.scrollLeft + mid) / ppd };
+    };
+    const tMove = (e: TouchEvent) => {
+      const g = pinch.current;
+      if (!g || e.touches.length !== 2) return;
+      e.preventDefault();
+      const { dist, mid } = two(e);
+      const next = clampPpd(g.ppd * (dist / g.dist));
+      if (Math.abs(next - ppd) / ppd < 0.002) {
+        scrollEl.scrollLeft = (g.day - minDay) * ppd - mid; // only the fingers moved: pan
+      } else {
+        pendingAnchor.current = { day: g.day, px: mid };
+        setPpd(next);
+      }
+    };
+    const tEnd = (e: TouchEvent) => { if (e.touches.length < 2) pinch.current = null; };
+    const noGesture = (e: Event) => e.preventDefault(); // Safari's own page zoom
+    const pDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || (e.target as HTMLElement).closest('.tl-item, button')) return;
+      drag.current = { x: e.clientX, left: scrollEl.scrollLeft, moved: false };
+    };
+    const pMove = (e: PointerEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      if (Math.abs(e.clientX - d.x) > 4) { d.moved = true; scrollEl.classList.add('dragging'); }
+      if (d.moved) scrollEl.scrollLeft = d.left - (e.clientX - d.x);
+    };
+    const pUp = () => { scrollEl.classList.remove('dragging'); setTimeout(() => { drag.current = null; }, 0); };
+    const click = (e: MouseEvent) => { if (drag.current?.moved) { e.stopPropagation(); e.preventDefault(); } };
+    scrollEl.addEventListener('touchstart', tStart, { passive: false });
+    scrollEl.addEventListener('touchmove', tMove, { passive: false });
+    scrollEl.addEventListener('touchend', tEnd);
+    scrollEl.addEventListener('touchcancel', tEnd);
+    scrollEl.addEventListener('gesturestart', noGesture);
+    scrollEl.addEventListener('gesturechange', noGesture);
+    scrollEl.addEventListener('pointerdown', pDown);
+    window.addEventListener('pointermove', pMove);
+    window.addEventListener('pointerup', pUp);
+    scrollEl.addEventListener('click', click, true);
+    return () => {
+      scrollEl.removeEventListener('touchstart', tStart);
+      scrollEl.removeEventListener('touchmove', tMove);
+      scrollEl.removeEventListener('touchend', tEnd);
+      scrollEl.removeEventListener('touchcancel', tEnd);
+      scrollEl.removeEventListener('gesturestart', noGesture);
+      scrollEl.removeEventListener('gesturechange', noGesture);
+      scrollEl.removeEventListener('pointerdown', pDown);
+      window.removeEventListener('pointermove', pMove);
+      window.removeEventListener('pointerup', pUp);
+      scrollEl.removeEventListener('click', click, true);
+    };
+  });
+
   useEffect(() => {
     if (!scrollEl) return;
     const onWheel = (e: WheelEvent) => {
@@ -432,7 +501,7 @@ export function Timeline({ person }: { person: Person }) {
         </div>
         {view === 'lanes' && (
           <>
-            <div className="seg">
+            <div className="seg tl-presets">
               {ZOOMS.map((z) => (
                 <button key={z.name} className={Math.abs(Math.log(ppd / z.ppd)) < 0.4 ? 'on' : ''} onClick={() => zoomTo(z.ppd)}
                   disabled={z.ppd < minPpd * 0.9} title={z.ppd < minPpd * 0.9 ? 'The whole timeline already fits' : undefined}>
@@ -443,7 +512,8 @@ export function Timeline({ person }: { person: Person }) {
             <button onClick={() => zoomTo(ppd * 0.6)} title="Zoom out" disabled={!canZoomOut}>−</button>
             <button onClick={() => zoomTo(ppd * 1.6)} title="Zoom in">+</button>
             <button onClick={fit}>Fit</button>
-            <span className="muted small hide-narrow">Ctrl + scroll to zoom · click a lane to add</span>
+            <span className="muted small hide-narrow">Ctrl + scroll to zoom · drag to move · click a lane to add</span>
+            <span className="muted small show-touch">Pinch to zoom · tap a lane to add</span>
           </>
         )}
         <span className="spacer" />

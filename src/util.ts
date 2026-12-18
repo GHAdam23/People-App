@@ -275,3 +275,111 @@ export function formatLooseDate(d: ISODate, precision: DatePrecision = 'day', ap
 /** Lanes on one contact's timeline: shared lanes (unless removed from them) plus their own. */
 export const lanesFor = (db: { lanes: Lane[] }, personId: string): Lane[] =>
   db.lanes.filter((l) => (!l.personId || l.personId === personId) && !l.hiddenFor?.includes(personId));
+
+// ---- siblings & birth order ----------------------------------------------
+
+type RelDB = { people: Person[]; relationships: { fromId: string; toId: string; type: string }[]; relationshipTypes: { name: string; family: boolean; generation: number }[] };
+
+const NOT_PARENT = /aunt|uncle|niece|nephew|step|in-law|god/i;
+const SIBLING = /brother|sister|sibling/i;
+
+/** Parent/child and sibling links, read from the relationship types. */
+function familyLinks(db: RelDB) {
+  const types = new Map(db.relationshipTypes.map((t) => [t.name.toLowerCase(), t]));
+  const parents = new Map<string, Set<string>>(); // child → parents
+  const children = new Map<string, Set<string>>(); // parent → children
+  const sibs = new Map<string, Set<string>>();
+  const add = (m: Map<string, Set<string>>, k: string, v: string) => { if (!m.has(k)) m.set(k, new Set()); m.get(k)!.add(v); };
+  for (const r of db.relationships) {
+    const t = types.get(r.type.toLowerCase());
+    if (!t?.family || NOT_PARENT.test(t.name)) continue;
+    // "to is from's <type>"; generation -1 = `to` is one generation older
+    if (t.generation === -1) { add(parents, r.fromId, r.toId); add(children, r.toId, r.fromId); }
+    else if (t.generation === 1) { add(parents, r.toId, r.fromId); add(children, r.fromId, r.toId); }
+    else if (t.generation === 0 && SIBLING.test(t.name)) { add(sibs, r.fromId, r.toId); add(sibs, r.toId, r.fromId); }
+  }
+  return { parents, children, sibs };
+}
+
+/** Everyone who is a brother or sister of this person (shared parent or a sibling link), including them. */
+export function siblingGroup(db: RelDB, personId: string): Person[] {
+  const { parents, children, sibs } = familyLinks(db);
+  const group = new Set([personId]);
+  const queue = [personId];
+  while (queue.length) {
+    const id = queue.shift()!;
+    const next = [...(sibs.get(id) || [])];
+    for (const p of parents.get(id) || []) next.push(...(children.get(p) || []));
+    for (const n of next) if (!group.has(n)) { group.add(n); queue.push(n); }
+  }
+  const byId = new Map(db.people.map((p) => [p.id, p]));
+  return [...group].map((id) => byId.get(id)!).filter((p) => p && p.kind !== 'pet');
+}
+
+const birthYearKnown = (p: Person) => !!p.birthday && !p.birthday.startsWith('--');
+
+/** Oldest first: a set birth order wins; people without one follow, by birthday, then name. */
+export function sortByBirth(ps: Person[]): Person[] {
+  const ranked = ps.filter((p) => p.birthOrder).sort((a, b) => a.birthOrder! - b.birthOrder!);
+  const rest = ps.filter((p) => !p.birthOrder).sort((a, b) =>
+    birthYearKnown(a) && birthYearKnown(b) ? a.birthday.localeCompare(b.birthday)
+    : birthYearKnown(a) ? -1 : birthYearKnown(b) ? 1 : displayName(a).localeCompare(displayName(b)));
+  if (!ranked.length) return rest;
+  return [...ranked, ...rest];
+}
+
+/** Is `a` older than `b`? null = not known (no birth order and no birth years for both). */
+export function isOlder(a: Person, b: Person): boolean | null {
+  if (a.birthOrder && b.birthOrder) return a.birthOrder < b.birthOrder;
+  if (birthYearKnown(a) && birthYearKnown(b) && a.birthday !== b.birthday) return a.birthday < b.birthday;
+  return null;
+}
+
+/** Position words for one person in their sibling group: "oldest of 3", "2nd of 4", "youngest". null if not known. */
+export function birthPosition(group: Person[], p: Person): string | null {
+  if (group.length < 2) return null;
+  const sorted = sortByBirth(group);
+  // Only when this person's place is known against every sibling.
+  if (sorted.some((q) => q.id !== p.id && isOlder(p, q) === null)) return null;
+  const i = sorted.findIndex((q) => q.id === p.id);
+  const n = sorted.length;
+  if (i === 0) return `oldest of ${n}`;
+  if (i === n - 1) return `youngest of ${n}`;
+  const ord = (k: number) => `${k}${['th', 'st', 'nd', 'rd'][(k % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][k % 100] || 'th'}`;
+  return `${ord(i + 1)} of ${n}`;
+}
+
+// ---- keep in touch --------------------------------------------------------
+
+export const KEEP_IN_TOUCH: { days: number; label: string }[] = [
+  { days: 14, label: 'Every 2 weeks' },
+  { days: 30, label: 'Every month' },
+  { days: 91, label: 'Every 3 months' },
+  { days: 182, label: 'Every 6 months' },
+  { days: 365, label: 'Every year' },
+];
+
+/** People who asked for "keep in touch" and are due (or overdue) for a call, most overdue first. */
+export function dueToReachOut(db: { people: Person[]; timeline: TimelineItem[] }, withinDays = 3) {
+  const t0 = dayNum(todayISO());
+  const last = new Map<string, string>();
+  for (const t of db.timeline) {
+    if (t.eventType !== 'Last contacted' || !t.start) continue;
+    if ((last.get(t.personId) || '') < t.start) last.set(t.personId, t.start);
+  }
+  return db.people
+    .filter((p) => p.keepInTouch)
+    .map((p) => {
+      const since = last.get(p.id) || p.createdAt.slice(0, 10);
+      return { person: p, lastContact: last.get(p.id) || '', dueIn: dayNum(since) + p.keepInTouch! - t0 };
+    })
+    .filter((x) => x.dueIn <= withinDays)
+    .sort((a, b) => a.dueIn - b.dueIn);
+}
+
+export function dueText(dueIn: number): string {
+  if (dueIn > 0) return `due in ${dueIn} day${dueIn === 1 ? '' : 's'}`;
+  if (dueIn === 0) return 'due today';
+  const d = -dueIn;
+  return d < 14 ? `${d} day${d === 1 ? '' : 's'} overdue` : d < 60 ? `${Math.round(d / 7)} weeks overdue` : `${Math.round(d / 30)} months overdue`;
+}

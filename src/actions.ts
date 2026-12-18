@@ -140,6 +140,22 @@ export function setRelationshipDates(id: string, dates: Pick<Relationship, 'star
   });
 }
 
+/** Siblings oldest → youngest (birth order without birthdays). Empty list or clear = forget the order. */
+export function setBirthOrder(orderedIds: string[], clear = false) {
+  update((db) => {
+    const t = nowStamp();
+    return {
+      ...db,
+      people: db.people.map((p) => {
+        const i = orderedIds.indexOf(p.id);
+        if (i < 0) return p;
+        if (clear) { const { birthOrder: _b, ...rest } = p; return { ...rest, updatedAt: t }; }
+        return p.birthOrder === i + 1 ? p : { ...p, birthOrder: i + 1, updatedAt: t };
+      }),
+    };
+  });
+}
+
 /** Removes the link in both directions. */
 export function deleteRelationship(id: string) {
   update((db) => {

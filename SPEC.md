@@ -185,6 +185,12 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - [x] GitHub Pages publishing workflow (needs Pages switched on — SETUP.md)
 - [x] Google Drive sync for phones and computers (needs a Google client ID — SETUP.md)
 
+### Round 6 — done (Dec 2026)
+- [x] Phone layout: person header uses the full width (fields were squeezed to a few pixels when editing)
+- [x] Timeline on phones: two-finger pinch to zoom (anchored under the fingers), one-finger drag to scroll; mouse drag-to-scroll on desktop; zoom presets hidden on phones
+- [x] Keep-in-touch reminders are opt-in per person ("No reminders" by default; every 2 weeks / month / 3 months / 6 months / year). Due people show on Home ("Time to reach out"), in a strip above the phone people list, and as a badge on their page; "✓ Done" logs Last contacted today. Decision: opt-in cadence instead of an "acquaintance" checkbox, so marginal contacts never generate reminders.
+- [x] Birth order without birthdays: siblings (shared parents or Brother/Sister/Sibling links) can be put in order oldest→youngest ("Birth order…" in Relationships and Families). Shows "Oldest of 3 siblings" badges, "· older / · younger" on sibling links, and orders family rows. Manual order wins over birthdays (a warning shows if they disagree).
+
 ### Ideas for next phases
 - [ ] Import from phone contacts (vCard `.vcf`) and export vCard
 - [ ] Reminders / notifications for birthdays and anniversaries (the .ics export covers most of this for now)

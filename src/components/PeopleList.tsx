@@ -6,6 +6,7 @@ import { useDB } from '../store';
 import type { Person } from '../types';
 import { displayName, sortKey } from '../util';
 import { Avatar } from './ui';
+import { ReachOut } from './Reminders';
 
 type Sort = 'last' | 'first' | 'added' | 'edited';
 
@@ -142,6 +143,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
         </div>
         <div className="muted small">{people.length} of {total} shown</div>
       </div>
+      {!filter && <div className="pl-reminders"><ReachOut compact /></div>}
       <ul>
         {self && !filter && show === 'all' && row(self)}
         {people.map((p) => {
