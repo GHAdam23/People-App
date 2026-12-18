@@ -71,6 +71,8 @@ export function LabeledList(props: {
   valueType?: string;
   multiline?: boolean;
   linkPrefix?: string;
+  /** custom value editor (e.g. an address box with suggestions) */
+  valueInput?: (value: string, onChange: (v: string) => void) => ReactNode;
 }) {
   const listId = useId();
   const set = (id: string, patch: Partial<LabeledValue>) =>
@@ -84,7 +86,8 @@ export function LabeledList(props: {
         <div className="lv-row" key={x.id}>
           <input className="lv-label" value={x.label} list={listId} placeholder="Label"
             onChange={(e) => set(x.id, { label: e.target.value })} />
-          {props.multiline ? (
+          {props.valueInput ? props.valueInput(x.value, (value) => set(x.id, { value }))
+          : props.multiline ? (
             <textarea className="lv-value" rows={2} value={x.value} placeholder={props.valuePlaceholder}
               onChange={(e) => set(x.id, { value: e.target.value })} />
           ) : (
@@ -206,7 +209,7 @@ export function LooseDateInput(props: {
   return (
     <span className={`loose-date ${bad ? 'bad' : ''}`}>
       <input value={text} placeholder={props.placeholder ?? 'mm/dd/yyyy'} autoFocus={props.autoFocus} aria-label={props.ariaLabel}
-        aria-invalid={bad} title={bad ? 'Try 2007, 06/2007 or 06/15/2007' : 'A year is enough: 2007, 06/2007 or 06/15/2007 (~2007 = about)'}
+        aria-invalid={bad} title={bad ? 'Try 2007, 06/2007 or 06/15/2007' : 'A year is enough: 2007, 06/2007 or 06/15/2007 (~2007 or ~06/2007 = about)'}
         onChange={(e) => { setText(e.target.value); setBad(false); }}
         onBlur={() => commit()}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} />
@@ -220,5 +223,45 @@ export function LooseDateInput(props: {
         onChange={(e) => { if (e.target.value) { const t = formatLooseDate(e.target.value); setText(t); commit(t); } }} />
       {bad && <span className="loose-hint">Try 2007, 06/2007 or 06/15/2007</span>}
     </span>
+  );
+}
+
+// ---- toasts: a short message with an optional action (e.g. Undo) --------------
+
+export interface Toast { id: string; text: string; action?: { label: string; run: () => void }; ms?: number }
+let toasts: Toast[] = [];
+const toastListeners = new Set<() => void>();
+const emitToasts = () => toastListeners.forEach((l) => l());
+
+export function showToast(t: Omit<Toast, 'id'>) {
+  const toast = { ...t, id: uid() };
+  toasts = [...toasts.slice(-2), toast];
+  emitToasts();
+  setTimeout(() => dismissToast(toast.id), t.ms ?? 8000);
+}
+export function dismissToast(id: string) {
+  toasts = toasts.filter((t) => t.id !== id);
+  emitToasts();
+}
+
+/** Floating toasts, bottom centre. */
+export function Toasts() {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const l = () => force((n) => n + 1);
+    toastListeners.add(l);
+    return () => { toastListeners.delete(l); };
+  }, []);
+  if (!toasts.length) return null;
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className="toast">
+          <span>{t.text}</span>
+          {t.action && <button className="primary small" onClick={() => { t.action!.run(); dismissToast(t.id); }}>{t.action.label}</button>}
+          <button className="icon" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>×</button>
+        </div>
+      ))}
+    </div>
   );
 }

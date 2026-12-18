@@ -4,20 +4,22 @@ import { FamilyView } from './components/FamilyView';
 import { PeopleList } from './components/PeopleList';
 import { PersonView } from './components/PersonView';
 import { QuickAdd } from './components/QuickAdd';
-import { SearchView } from './components/SearchView';
+import { PeopleFilters } from './components/SearchView';
+import { Dashboard } from './components/Dashboard';
+import { resetQuery, setQuery } from './peopleQuery';
 import { SettingsView } from './components/SettingsView';
 import { addPerson, setSelf } from './actions';
 import { PersonPicker } from './components/Relationships';
 import { sampleDatabase } from './sample';
-import { canRedo, canUndo, getDB, reconnectFile, redo, replaceAll, undo, useDB, useSync } from './store';
-import { daysUntilAnniversary, displayName } from './util';
-import { Avatar } from './components/ui';
-import { ReachOut } from './components/Reminders';
 import { driveAvailable, enableDrive, signIn, useDrive } from './drive';
+import { canRedo, canUndo, flushSaves, getDB, hasUnsavedChanges, reconnectFile, redo, replaceAll, undo, useDB, useSync } from './store';
+import { getTheme, setTheme, type Theme } from './theme';
+import { Toasts } from './components/ui';
+import { ShareDialogHost } from './components/ShareDialogs';
 
 type Route =
-  | { view: 'people'; id?: string; edit?: boolean }
-  | { view: 'search'; flagged?: boolean }
+  | { view: 'dashboard' }
+  | { view: 'people'; id?: string; edit?: boolean; filters?: boolean }
   | { view: 'families'; id?: string }
   | { view: 'calendar' }
   | { view: 'settings' };
@@ -27,14 +29,24 @@ function parseHash(): Route {
   const [path, query = ''] = h.split('?');
   const [a, b] = path.split('/');
   if (a === 'person') return { view: 'people', id: b, edit: new URLSearchParams(query).has('edit') };
-  if (a === 'search') { const ps = new URLSearchParams(query); return { view: 'search', flagged: ps.has('flagged') || ps.get('list') === 'list-flagged' }; }
+  if (a === 'people') return { view: 'people', filters: new URLSearchParams(query).has('filters') };
+  // Old Search links: the filters now live on the People page.
+  if (a === 'search') {
+    const ps = new URLSearchParams(query);
+    resetQuery();
+    if (ps.has('flagged') || ps.get('list') === 'list-flagged') setQuery({ flagged: true });
+    history.replaceState(null, '', '#/people?filters');
+    return { view: 'people', filters: true };
+  }
   if (a === 'families') return { view: 'families', id: b };
   if (a === 'settings') return { view: 'settings' };
   if (a === 'calendar') return { view: 'calendar' };
-  return { view: 'people' };
+  return { view: 'dashboard' };
 }
 
 const go = (hash: string) => { location.hash = hash; };
+
+const clock = (iso: string) => iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
 
 function SyncBadge() {
   const s = useSync();
@@ -45,11 +57,36 @@ function SyncBadge() {
     return <a className={`sync ${d.status === 'synced' || d.status === 'syncing' ? 'ok' : d.status === 'error' ? 'err' : 'warn'}`} href="#/settings"
       title={d.status === 'error' ? d.error : 'Synced with your Google Drive'}>●<span className="sync-label"> {label}</span></a>;
   }
-  if (s.fileStatus === 'linked') return <a className="sync ok" href="#/settings" title={`Saving to ${s.fileName}`}>●<span className="sync-label"> Synced to file</span></a>;
+  // Saving… while a change is on its way; then ✓ Saved and the time of the last write.
+  if (s.fileStatus === 'linked') {
+    return s.pending
+      ? <a className="sync saving" href="#/settings" title={`Writing to ${s.fileName}…`}>◌<span className="sync-label"> Saving…</span></a>
+      : <a className="sync ok" href="#/settings"
+          title={`Saved to ${s.fileName}${s.lastFileWrite ? ` at ${new Date(s.lastFileWrite).toLocaleTimeString()}` : ''}. Your cloud drive app (iCloud, OneDrive…) uploads it from there, usually within a minute.`}>
+          ✓<span className="sync-label"> Saved {clock(s.lastFileWrite)}</span>
+        </a>;
+  }
   if (s.fileStatus === 'needs-permission')
     return <button className="sync warn" onClick={() => reconnectFile()} title={`Click to let the app keep writing ${s.fileName}`}>●<span className="sync-label"> Reconnect file</span></button>;
   if (s.fileStatus === 'error') return <a className="sync err" href="#/settings" title={s.error}>●<span className="sync-label"> Sync problem</span></a>;
-  return <a className="sync" href="#/settings" title="Saved in this browser only. Link a file in Settings to back up and sync.">●<span className="sync-label"> This device only</span></a>;
+  return <a className="sync" href="#/settings" title={`Saved in this browser only${s.lastLocalSave ? ` (last at ${new Date(s.lastLocalSave).toLocaleTimeString()})` : ''}. Link a file in Settings to back up and sync.`}>
+    {s.pending ? '◌' : '●'}<span className="sync-label"> {s.pending ? 'Saving…' : 'This device only'}</span>
+  </a>;
+}
+
+function ThemeButton() {
+  const [t, setT] = useState<Theme>(getTheme());
+  const next: Record<Theme, Theme> = { system: 'light', light: 'dark', dark: 'system' };
+  // Sun, moon, or a half-filled circle for "match my computer".
+  const icon = t === 'light'
+    ? <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor" /><g stroke="currentColor" strokeWidth="2" strokeLinecap="round">{[0, 45, 90, 135, 180, 225, 270, 315].map((a) => <line key={a} x1="12" y1="2.5" x2="12" y2="5" transform={`rotate(${a} 12 12)`} />)}</g></svg>
+    : t === 'dark'
+      ? <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor" /></svg>
+      : <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" /></svg>;
+  return (
+    <button className="sync theme-btn" title={`Theme: ${t === 'system' ? 'follows your computer' : t} — click for ${next[t] === 'system' ? 'your computer’s setting' : next[t]}`}
+      onClick={() => { setTheme(next[t]); setT(next[t]); }}>{icon}</button>
+  );
 }
 
 /** First run: the user's own entry comes first, since many links point to them. */
@@ -118,51 +155,6 @@ function Welcome({ onQuickAdd }: { onQuickAdd: () => void }) {
   );
 }
 
-function Upcoming() {
-  const db = useDB();
-  const soon = db.people
-    .map((p) => ({ p, days: daysUntilAnniversary(p.birthday) }))
-    .filter((x): x is { p: (typeof db.people)[number]; days: number } => x.days !== null && x.days <= 21)
-    .sort((a, b) => a.days - b.days);
-  const flagged = db.people.filter((p) => p.listIds.includes('list-flagged'));
-  const recent = [...db.people].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6);
-  return (
-    <div className="home">
-      <section className="card">
-        <ReachOut />
-      </section>
-      <section className="card">
-        <h3>Upcoming birthdays</h3>
-        {soon.length === 0 ? <p className="muted">None in the next three weeks.</p> : (
-          <ul className="mini-list">
-            {soon.map(({ p, days }) => (
-              <li key={p.id}><a href={`#/person/${p.id}`}><Avatar person={p} size={24} /> {displayName(p)}</a>
-                <span className="muted small">{days === 0 ? 'today 🎂' : `in ${days} day${days === 1 ? '' : 's'}`}</span></li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section className="card">
-        <h3>Flagged ({flagged.length})</h3>
-        {flagged.length === 0 ? <p className="muted">Flag people you want to come back to.</p> : (
-          <ul className="mini-list">
-            {flagged.slice(0, 8).map((p) => (
-              <li key={p.id}><a href={`#/person/${p.id}`}><Avatar person={p} size={24} /> {displayName(p)}</a></li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section className="card">
-        <h3>Recently edited</h3>
-        <ul className="mini-list">
-          {recent.map((p) => (
-            <li key={p.id}><a href={`#/person/${p.id}`}><Avatar person={p} size={24} /> {displayName(p)}</a></li>
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
-}
 
 export function App() {
   const db = useDB();
@@ -174,6 +166,20 @@ export function App() {
     const on = () => setRoute(parseHash());
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
+  }, []);
+
+  // Write pending changes right away when leaving, and warn if any couldn't finish yet.
+  useEffect(() => {
+    const before = (e: BeforeUnloadEvent) => {
+      if (!hasUnsavedChanges()) return;
+      flushSaves();
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    const hide = () => { if (document.visibilityState === 'hidden') flushSaves(); };
+    window.addEventListener('beforeunload', before);
+    document.addEventListener('visibilitychange', hide);
+    return () => { window.removeEventListener('beforeunload', before); document.removeEventListener('visibilitychange', hide); };
   }, []);
 
   useEffect(() => {
@@ -188,8 +194,15 @@ export function App() {
         e.preventDefault();
         redo();
       } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (e.key === 'n') { e.preventDefault(); setQuickAdd(true); }
-        if (e.key === '/') { e.preventDefault(); go('#/search'); }
+        // Q (or N) quick add · F (or /) search
+        const k = e.key.toLowerCase();
+        if (k === 'q' || k === 'n') { e.preventDefault(); setQuickAdd(true); }
+        if (k === 'f' || k === '/') {
+          // Focus the people list's search box (opening the People page if needed).
+          e.preventDefault();
+          if (!location.hash.startsWith('#/person') && !location.hash.startsWith('#/people')) go('#/people');
+          setTimeout(() => document.getElementById('people-search')?.focus(), 50);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -201,24 +214,26 @@ export function App() {
   const othersCount = db.people.filter((p) => p.id !== db.selfId).length;
 
   return (
-    <div className={`app view-${route.view} ${person ? 'has-person' : ''}`}>
+    <div className={`app view-${route.view} ${person ? 'has-person' : ''} ${route.view === 'people' && route.filters ? 'filters-open' : ''}`}>
       <header className="topbar">
         <a className="brand" href="#/"><img src="./icon.svg" alt="" /> People App</a>
         <nav>
-          <a className={route.view === 'people' ? 'on' : ''} href={person ? `#/person/${person.id}` : '#/'}>People</a>
-          <a className={route.view === 'search' ? 'on' : ''} href="#/search">Search</a>
+          <a className={route.view === 'dashboard' ? 'on' : ''} href="#/">Dashboard</a>
+          <a className={route.view === 'people' ? 'on' : ''} href={person ? `#/person/${person.id}` : '#/people'}>People</a>
           <a className={route.view === 'families' ? 'on' : ''} href="#/families">Families</a>
           <a className={route.view === 'calendar' ? 'on' : ''} href="#/calendar">Calendar</a>
           <a className={route.view === 'settings' ? 'on' : ''} href="#/settings">Settings</a>
         </nav>
         <span className="spacer" />
         <SyncBadge />
+        <ThemeButton />
         <button className="icon hide-narrow" onClick={undo} disabled={!canUndo()} title="Undo (Ctrl+Z)">↶</button>
         <button className="icon hide-narrow" onClick={redo} disabled={!canRedo()} title="Redo (Ctrl+Shift+Z)">↷</button>
-        {!needsSelf && <button className="primary" onClick={() => setQuickAdd(true)} title="Quick add (N)">+ Quick add</button>}
+        {!needsSelf && <button className="primary" onClick={() => setQuickAdd(true)} title="Quick add (Q)">+ Quick add</button>}
       </header>
 
       <main>
+        {!needsSelf && route.view === 'dashboard' && (othersCount === 0 ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : <Dashboard onQuickAdd={() => setQuickAdd(true)} />)}
         {needsSelf ? <Onboarding /> : route.view === 'people' && (
           othersCount === 0 && !person ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : (
             <div className="people-layout">
@@ -226,24 +241,25 @@ export function App() {
               <div className="people-main">
                 {person ? (
                   <>
-                    <a className="back-link" href="#/">← All people</a>
-                    <PersonView key={person.id} person={person} startEditing={!!route.edit} onOpen={(id) => go(`#/person/${id}`)} onClosed={() => go('#/')} />
+                    <a className="back-link" href="#/people">← All people</a>
+                    <PersonView key={person.id} person={person} startEditing={!!route.edit} onOpen={(id) => go(`#/person/${id}`)} onClosed={() => go('#/people')} />
                   </>
                 ) : route.id ? (
                   <p className="muted">That person no longer exists.</p>
                 ) : (
-                  <Upcoming />
+                  <PeopleFilters onOpen={(id) => go(`#/person/${id}`)} />
                 )}
               </div>
             </div>
           )
         )}
-        {!needsSelf && route.view === 'search' && <SearchView key={route.flagged ? 'f' : ''} flagged={route.flagged} onOpen={(id) => go(`#/person/${id}`)} />}
         {!needsSelf && route.view === 'families' && <FamilyView focusId={route.id} />}
         {route.view === 'settings' && <SettingsView />}
         {!needsSelf && route.view === 'calendar' && <CalendarView />}
       </main>
 
+      <Toasts />
+      <ShareDialogHost />
       {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}?edit`)} />}
     </div>
   );

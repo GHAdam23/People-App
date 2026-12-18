@@ -1,27 +1,32 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  addPersonTag, deletePerson, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
+  addPersonTag, addPlace, deletePerson, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
 } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
-import { useDB } from '../store';
+import { getDB, undo, useDB } from '../store';
 import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
-  ageOn, daysUntilAnniversary, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
-  birthPosition, dayNum, fromDayNum, dueText, dueToReachOut, KEEP_IN_TOUCH, siblingGroup,
-  imageToThumb, nowStamp, todayISO, uid, type LooseDate,
+  ageText, daysUntilAnniversary, lifeAge, passedAwayText, previousNamesLine, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
+  dayNum, fromDayNum, birthPosition, dueText, dueToReachOut, KEEP_IN_TOUCH, siblingGroup,
+  imageToThumb, nowStamp, tagCategories, parseLooseDate, todayISO, uid, type LooseDate,
 } from '../util';
+import { yourFamily } from './FamilyView';
+import { WebLinks } from './WebLinks';
+import { ChangeNameDialog, PreviousNamesEditor } from './Names';
+import { MergeDialog } from './MergeDialog';
+import { AddressInput } from './AddressInput';
+import { TimelineItemEditor } from './TimelineItemEditor';
 import { linksFor, Relationships } from './Relationships';
 import { CakeIcon, Timeline } from './Timeline';
-import { Avatar, LabeledList, LooseDateInput, Section, TextField } from './ui';
+import { Avatar, LabeledList, LooseDateInput, Section, showToast, TextField } from './ui';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TITLES = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Mx.', 'Dr.', 'Prof.', 'Professor', 'Rev.', 'Pastor', 'Fr.', 'Sr.', 'Hon.', 'Judge', 'Coach', 'Capt.', 'Sgt.'];
 const SUFFIXES = ['Jr.', 'Sr.', 'II', 'III', 'IV', 'PhD', 'MD', 'DDS', 'Esq.', 'RN'];
 
-function BirthdayField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function BirthdayField({ value, onChange, ageLabel }: { value: string; onChange: (v: string) => void; ageLabel: string }) {
   const noYear = value.startsWith('--');
   const [m, d] = noYear ? value.slice(2).split('-').map(Number) : [0, 0];
-  const age = ageOn(value);
   return (
     <div className="field">
       <span>Birthday</span>
@@ -38,7 +43,7 @@ function BirthdayField({ value, onChange }: { value: string; onChange: (v: strin
         ) : (
           <input type="date" value={value} onChange={(e) => onChange(e.target.value)} />
         )}
-        {age !== null && <span className="age-chip">age {age}</span>}
+        {ageLabel && <span className="age-chip">{ageLabel}</span>}
       </div>
       <label className="check small">
         <input type="checkbox" checked={noYear} onChange={(e) => {
@@ -46,6 +51,33 @@ function BirthdayField({ value, onChange }: { value: string; onChange: (v: strin
           else onChange('');
         }} /> Year unknown
       </label>
+    </div>
+  );
+}
+
+/** Place met: picks from (and adds to) the app's list of locations. */
+function PlaceMetField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const db = useDB();
+  const listId = useId();
+  const remember = () => {
+    const v = value.trim();
+    if (v && !getDB().places.some((p) => p.name.toLowerCase() === v.toLowerCase())) addPlace(v);
+  };
+  return (
+    <label className="field">
+      <span>Place met</span>
+      <input value={value} list={listId} placeholder="e.g. Hermantown pickleball courts" onChange={(e) => onChange(e.target.value)} onBlur={remember} />
+      <datalist id={listId}>{db.places.map((p) => <option key={p.id} value={p.name} />)}</datalist>
+    </label>
+  );
+}
+
+/** Met / Not met yet as two clear options, so it's obvious it can be changed and what it means. */
+function MetToggle({ met, onChange }: { met: boolean; onChange: (met: boolean) => void }) {
+  return (
+    <div className="seg met-toggle" role="radiogroup" aria-label="Have you met in person?" title="Have you met in person? Click to change.">
+      <button role="radio" aria-checked={met} className={met ? 'on' : ''} onClick={() => onChange(true)}>{met && '✓ '}Have met</button>
+      <button role="radio" aria-checked={!met} className={!met ? 'on' : ''} onClick={() => onChange(false)}>{!met && '✓ '}Have not met</button>
     </div>
   );
 }
@@ -62,6 +94,7 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
 }) {
   const [draftStart, setDraftStart] = useState<LooseDate | null>(null);
   const [draftEnd, setDraftEnd] = useState<LooseDate | null>(null);
+  const [focused, setFocused] = useState(false);
   const start = item?.start || draftStart?.date || '';
 
   const save = (s: LooseDate | null, e: LooseDate | null | 'keep') => {
@@ -80,10 +113,12 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
   };
 
   return (
+    <div className="tag-period-wrap" onFocus={() => setFocused(true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setFocused(false); }}>
     <div className="tag-period-row">
       <span className="muted small">From</span>
       <LooseDateInput value={start} precision={item?.startPrecision || draftStart?.precision} approx={item?.approx}
-        edge="start" placeholder="mm/dd/yyyy" autoFocus={autoFocus} ariaLabel="From"
+        edge="start" placeholder="year or date" autoFocus={autoFocus} ariaLabel="From"
         onCommit={(v) => {
           if (!v) { if (item) deleteTimelineItem(item.id); return; }
           if (item) save(v, 'keep');
@@ -99,7 +134,21 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
         <button className="icon" title="Cancel" onClick={onDone}>×</button>
       ) : <span className="icon-space" />}
     </div>
+    {focused && (
+      <p className="date-hint muted small">
+        When did this tag apply? Type as much as you know: a year (<b>2007</b>), a month (<b>6/2007</b>) or a day (<b>6/15/2007</b>).
+        Not sure? Put <b>~</b> in front (<b>~2007</b>). Leave “through” empty if it’s still true. <b>Enter</b> moves on; Enter in an empty box goes to the next tag.
+      </p>
+    )}
+    </div>
   );
+}
+
+/** "2007", "6/15/2007", "2005-2011", "~2007 – now": text that is a date (range), not a tag name. */
+function isDateText(t: string): boolean {
+  if (parseLooseDate(t)) return true;
+  const parts = t.split(/\s*(?:–|—|-|\bto\b|\bthrough\b)\s*/i).filter(Boolean);
+  return parts.length === 2 && !!parseLooseDate(parts[0]) && (!!parseLooseDate(parts[1]) || /^(now|present)$/i.test(parts[1]));
 }
 
 function TagsSection({ person }: { person: Person }) {
@@ -107,32 +156,86 @@ function TagsSection({ person }: { person: Person }) {
   const listId = useId();
   const [text, setText] = useState('');
   const [adding, setAdding] = useState(''); // tagId getting an extra period
+  const cats = tagCategories(db);
+  const [newCat, setNewCat] = useState(''); // category for a brand-new tag
+  // The list is alphabetical, so a tag just added may land out of sight: scroll to it,
+  // light it up for a moment and put the cursor in its "From" date.
+  const [fresh, setFresh] = useState<{ id: string; dup: boolean } | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const addRef = useRef<HTMLInputElement>(null);
+  // Enter walks forward: tag name → From → through → back to "Add a tag…" for the next one.
+  // An empty From box + Enter skips the dates.
+  const onDateEnter = (e: React.KeyboardEvent) => {
+    const el = e.target as HTMLInputElement;
+    if (e.key !== 'Enter' || el.tagName !== 'INPUT' || !el.closest('.tag-period-row')) return;
+    const label = el.getAttribute('aria-label');
+    if (label === 'From' && el.value.trim()) {
+      const to = el.closest('.tag-period-row')!.querySelector<HTMLInputElement>('input[aria-label="To"]');
+      setTimeout(() => to?.focus(), 0);
+    } else {
+      setTimeout(() => addRef.current?.focus(), 0);
+    }
+  };
+  const catIndex = (id?: string) => { const i = cats.findIndex((c) => c.id === id); return i < 0 ? cats.length : i; };
   const items = db.timeline.filter((t) => t.personId === person.id && t.tagId);
   const tagIds = [...new Set(items.map((t) => t.tagId!))];
   const tags = tagIds
     .map((id) => ({ tag: db.tags.find((t) => t.id === id), periods: items.filter((t) => t.tagId === id && t.start) }))
     .filter((x) => x.tag)
-    .sort((a, b) => a.tag!.name.localeCompare(b.tag!.name));
+    // Grouped by category (in lane order), alphabetical within each.
+    .sort((a, b) => catIndex(a.tag!.categoryId) - catIndex(b.tag!.categoryId) || a.tag!.name.localeCompare(b.tag!.name));
 
-  const add = () => { addPersonTag(person.id, text); setText(''); };
+  const typed = text.trim();
+  const existing = typed ? tags.find((x) => x.tag!.name.toLowerCase() === typed.toLowerCase())?.tag : undefined;
+  const known = typed ? db.tags.find((t) => t.name.toLowerCase() === typed.toLowerCase()) : undefined;
+  const looksLikeDate = !!typed && !existing && isDateText(typed);
+
+  useEffect(() => {
+    if (!fresh) return;
+    const li = listRef.current?.querySelector<HTMLElement>(`[data-tag="${fresh.id}"]`);
+    if (!li) return;
+    li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const t = setTimeout(() => setFresh(null), 2600);
+    return () => clearTimeout(t);
+  }, [fresh]);
+
+  const add = () => {
+    if (!typed || looksLikeDate) return;
+    if (existing) { setFresh({ id: existing.id, dup: true }); setText(''); return; }
+    const id = addPersonTag(person.id, typed, newCat || undefined);
+    setText('');
+    if (id) setFresh({ id, dup: false });
+  };
 
   return (
     <div className="tags-section">
       {tags.length === 0 && <p className="muted">No tags yet. Tags with a date appear on the timeline.</p>}
-      <ul className="person-tags">
-        {tags.map(({ tag, periods }) => (
-          <li key={tag!.id}>
+      <ul className="person-tags" ref={listRef} onKeyDown={onDateEnter}>
+        {tags.map(({ tag, periods }, ti) => (
+          <li key={tag!.id} data-tag={tag!.id} className={fresh?.id === tag!.id ? 'fresh' : ''}>
+            {cats.length > 0 && (ti === 0 || tags[ti - 1].tag!.categoryId !== tag!.categoryId) && (
+              <div className="tag-cat-head">{cats.find((c) => c.id === tag!.categoryId)?.name || 'Other tags'}</div>
+            )}
             <div className="row">
               <span className="chip" style={{ background: tag!.color }}>{tag!.name}</span>
+              {fresh?.id === tag!.id && <span className="muted small fresh-note">{fresh.dup ? 'already on this contact' : 'added'}</span>}
               <span className="spacer" />
               <button className="icon" title={`Remove ${tag!.name} from ${person.firstName || 'this contact'}`}
-                onClick={() => confirm(`Remove the tag “${tag!.name}” (and its dates) from ${displayName(person)}?`) && removePersonTag(person.id, tag!.id)}>×</button>
+                onClick={() => {
+                  // Remove straight away; a toast offers Undo for a few seconds.
+                  const removed = removePersonTag(person.id, tag!.id);
+                  showToast({
+                    text: `Deleted the “${tag!.name}” tag from ${person.firstName || displayName(person)}.`,
+                    action: { label: `Undo delete ${tag!.name} tag`, run: () => restoreTimelineItems(removed) },
+                    ms: 8000,
+                  });
+                }}>×</button>
             </div>
             {/* One keyed list, so a draft that gets saved stays the same component (keeps focus). */}
             {[...(periods.length ? periods : [undefined]), ...(adding === tag!.id ? [null] : [])].map((p, i) =>
               p === null
                 ? <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} autoFocus onDone={() => setAdding('')} />
-                : <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} item={p} />)}
+                : <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} item={p} autoFocus={fresh?.id === tag!.id && !fresh.dup && !p} />)}
             {periods.length > 0 && adding !== tag!.id && (
               <button className="link small another-period" onClick={() => setAdding(tag!.id)}>+ another period</button>
             )}
@@ -140,11 +243,25 @@ function TagsSection({ person }: { person: Person }) {
         ))}
       </ul>
       <div className="row">
-        <input value={text} list={listId} placeholder="Add a tag…" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <input ref={addRef} value={text} list={listId} placeholder="Add a tag…" aria-invalid={!!existing || looksLikeDate}
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <datalist id={listId}>{db.tags.filter((t) => !tagIds.includes(t.id)).map((t) => <option key={t.id} value={t.name} />)}</datalist>
-        <button onClick={add} disabled={!text.trim()}>Add</button>
+        {cats.length > 0 && (
+          known && !existing
+            ? <span className="muted small nowrap">{cats.find((c) => c.id === known.categoryId)?.name || 'no category'}</span>
+            : <select className="cat-select" value={newCat} onChange={(e) => setNewCat(e.target.value)} aria-label="Category for a new tag" title="Category for a new tag">
+                <option value="">No category</option>
+                {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+        )}
+        <button onClick={add} disabled={!typed || looksLikeDate}>{existing ? 'Show' : 'Add'}</button>
       </div>
-      <p className="muted small">Dates: 2007, 06/2007 or 06/15/2007 · ~2007 = about · blank “through” = still true.</p>
+      {existing && (
+        <p className="small tag-warning">{person.firstName || 'This contact'} already has “{existing.name}”. To add another time span, use “+ another period” under it.</p>
+      )}
+      {looksLikeDate && (
+        <p className="small tag-warning">That looks like a date. Add the tag by name first (e.g. Roommate), then type the dates in its From / through boxes.</p>
+      )}
     </div>
   );
 }
@@ -165,7 +282,28 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const fileInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(startEditing);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [merging, setMerging] = useState<string | null>(null); // null = closed; '' = pick the other entry
+  const [renaming, setRenaming] = useState(false);
+  const [firstMetDraft, setFirstMetDraft] = useState<TimelineItem | null>(null);
+  const firstMet = db.timeline.some((t) => t.personId === person.id && t.eventType === 'First met');
   const set = (patch: Partial<Person>, key = Object.keys(patch).join(',')) => updatePerson(person.id, patch, key);
+  const [dragOver, setDragOver] = useState(false);
+  const setPhoto = async (blob: Blob) => {
+    const had = person.photo;
+    set({ photo: await imageToThumb(blob) }, '');
+    showToast({ text: `Photo ${had ? 'replaced' : 'added'} for ${person.firstName || displayName(person)}.`, action: { label: 'Undo', run: () => undo() }, ms: 6000 });
+  };
+  // Paste a copied picture anywhere on the page (Ctrl+V) to make it the photo.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
+      if (!f) return;
+      e.preventDefault();
+      void setPhoto(f);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  });
 
   useEffect(() => setEditing(startEditing), [startEditing]);
   useEffect(() => {
@@ -181,8 +319,10 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const isSelf = person.id === db.selfId;
   const isPet = person.kind === 'pet';
   const flagged = person.listIds.includes(FLAGGED_LIST_ID);
-  const age = ageOn(person.birthday);
-  const bdayIn = daysUntilAnniversary(person.birthday);
+  const { died } = lifeAge(db, person);
+  const ageLabel = ageText(db, person);
+  const bdayIn = died ? null : daysUntilAnniversary(person.birthday);
+  const inYourFamily = !isPet && yourFamily(db).has(person.id);
   const toSelf = !isSelf && db.selfId ? linksFor(db, db.selfId).filter((l) => l.other.id === person.id).map((l) => l.label) : [];
   const dupes = editing && !isPet ? findDuplicates(db.people, person.firstName, person.lastName, person.id).filter((d) => d.strong) : [];
 
@@ -212,7 +352,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   };
 
   const anniversaries = db.timeline
-    .filter((t) => t.personId === person.id && t.laneId === 'lane-events' && ['Wedding', 'Engagement'].includes(t.eventType || '') && t.start)
+    .filter((t) => t.personId === person.id && t.laneId === 'lane-events' && ['Wedding', 'Marriage', 'Engagement'].includes(t.eventType || '') && t.start)
     .map((t) => {
       const days = daysUntilAnniversary(t.start)!;
       // the year of the coming anniversary, minus the year it happened
@@ -228,7 +368,22 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   return (
     <div className={`person-view ${editing ? 'editing' : ''}`}>
       <header className="person-header">
-        <button className="photo-btn" onClick={() => photoInput.current?.click()} title="Change photo">
+        <button className={`photo-btn ${dragOver ? 'drag-over' : ''}`} onClick={() => photoInput.current?.click()}
+          title="Change photo — or drag a picture here, or copy one and press Ctrl+V on this page"
+          onDragOver={(e) => { if ([...e.dataTransfer.items].some((i) => i.type.startsWith('image/')) || e.dataTransfer.types.includes('text/uri-list')) { e.preventDefault(); setDragOver(true); } }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={async (e) => {
+            e.preventDefault(); setDragOver(false);
+            const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('image/'));
+            if (f) return setPhoto(f);
+            // An image dragged from another web page arrives as a link; most sites don't allow
+            // reading it, so say how to do it instead of failing silently.
+            const url = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+            if (url) {
+              try { const r = await fetch(url); if (!r.ok) throw new Error(); const b = await r.blob(); if (!b.type.startsWith('image/')) throw new Error(); return setPhoto(b); }
+              catch { showToast({ text: 'That site doesn’t let other apps read its pictures. Right-click the picture → Copy image, then press Ctrl+V here.', ms: 8000 }); }
+            }
+          }}>
           <Avatar person={person} size={96} />
           <span className="photo-hint">{person.photo ? 'Change' : 'Add photo'}</span>
         </button>
@@ -256,24 +411,24 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   <TextField label="Last" value={person.lastName} onChange={(v) => set({ lastName: v })} />
                   <TextField label="Suffix" value={person.suffix} onChange={(v) => set({ suffix: v })} list="suffixes" placeholder="Jr.…" />
                   <TextField label="Nickname" value={person.nickname} onChange={(v) => set({ nickname: v })} />
-                  <TextField label="Maiden / former name" value={person.formerName} onChange={(v) => set({ formerName: v })} />
                 </div>
               )}
+              {!isPet && <PreviousNamesEditor person={person} onChange={(previousNames) => set({ previousNames }, 'previousNames')} onChangeName={() => setRenaming(true)} />}
               {dupes.length > 0 && (
                 <p className="dupes small">
                   <strong>Possible duplicate:</strong>{' '}
-                  {dupes.map((d) => <a key={d.person.id} href={`#/person/${d.person.id}`}>{displayName(d.person)} ({d.reason.toLowerCase()})</a>)}
+                  {dupes.map((d) => (
+                    <span key={d.person.id}>
+                      <a href={`#/person/${d.person.id}`}>{displayName(d.person)} ({d.reason.toLowerCase()})</a>{' '}
+                      <button className="link small" onClick={() => setMerging(d.person.id)}>merge</button>
+                    </span>
+                  ))}
                 </p>
               )}
               <div className="form-grid details">
-                <BirthdayField value={person.birthday} onChange={(v) => set({ birthday: v })} />
-                {!isSelf && <TextField label="Place met" value={person.placeMet} onChange={(v) => set({ placeMet: v })} placeholder="e.g. Hermantown pickleball courts" />}
-                {!isSelf && (
-                  <label className="check met-check">
-                    <input type="checkbox" checked={person.met} onChange={(e) => set({ met: e.target.checked }, '')} />
-                    I’ve met {isPet ? 'them' : 'this person'}
-                  </label>
-                )}
+                <BirthdayField value={person.birthday} onChange={(v) => set({ birthday: v })} ageLabel={ageLabel} />
+                {!isSelf && <PlaceMetField value={person.placeMet} onChange={(v) => set({ placeMet: v })} />}
+                {!isSelf && <div className="field"><span>Met in person?</span><MetToggle met={person.met} onChange={(met) => set({ met }, '')} /></div>}
               </div>
               {!isPet && (
                 <div className="contact-edit">
@@ -290,7 +445,8 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   <div>
                     <h4>Address</h4>
                     <LabeledList items={person.addresses} onChange={(addresses) => set({ addresses }, 'addresses')} multiline
-                      labelSuggestions={['Home', 'Work', 'Cabin', 'Other']} valuePlaceholder="Street, city, state" addText="Add address" />
+                      labelSuggestions={['Home', 'Work', 'Cabin', 'Other']} valuePlaceholder="Street, city, state" addText="Add address"
+                      valueInput={(value, onChange) => <AddressInput value={value} onChange={onChange} placeholder="Start typing an address…" />} />
                   </div>
                 </div>
               )}
@@ -298,12 +454,12 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
           ) : (
             <>
               <h1>{fullName(person)}</h1>
-              {(isPet || person.nickname || person.formerName) && (
+              {(isPet || person.nickname || previousNamesLine(person)) && (
                 <div className="muted subtitle">
                   {[
                     isPet && `🐾 ${person.species || 'Pet'}`,
                     person.nickname && `“${person.nickname}”`,
-                    person.formerName && `formerly ${person.formerName}`,
+                    previousNamesLine(person),
                   ].filter(Boolean).join(' · ')}
                 </div>
               )}
@@ -322,15 +478,21 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               </div>
               <div className="info-line">
                 <InfoItem icon="🎂" title="Birthday">
-                  {person.birthday ? <>{fmtDate(person.birthday)}{age !== null && <span className="age-chip">age {age}</span>}</> : <span className="muted">Birthday unknown</span>}
+                  {person.birthday ? <>{fmtDate(person.birthday)}{!died && ageLabel && <span className="age-chip">{ageLabel}</span>}</> : <span className="muted">Birthday unknown</span>}
                 </InfoItem>
-                {!isSelf && person.placeMet && <InfoItem icon="🤝" title="Place met">Met at {person.placeMet}</InfoItem>}
-                {!isSelf && (
-                  <label className="check info-item" title="Have you met in person?">
-                    <input type="checkbox" checked={person.met} onChange={(e) => set({ met: e.target.checked }, '')} />
-                    {person.met ? 'Met' : 'Not met yet'}
-                  </label>
+                {died && <span className="info-item passed">{passedAwayText(db, person)}</span>}
+                {!isSelf && inYourFamily && !person.placeMet && <InfoItem icon="👪" title="Family">Family</InfoItem>}
+                {!isSelf && person.placeMet && (
+                  <InfoItem icon="🤝" title="Place met">Met at {person.placeMet}
+                    {!firstMet && (
+                      <button className="link small add-first-met" title="Add a “First met” life event at this place to the timeline"
+                        onClick={() => setFirstMetDraft({ id: '', personId: person.id, laneId: 'lane-events', start: '', end: '', eventType: 'First met', text: person.placeMet, note: '' })}>
+                        + put on timeline
+                      </button>
+                    )}
+                  </InfoItem>
                 )}
+                {!isSelf && <MetToggle met={person.met} onChange={(met) => set({ met }, '')} />}
               </div>
             </>
           )}
@@ -342,9 +504,9 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               <span className="badge"><CakeIcon size={14} /> {bdayIn === 0 ? 'Birthday today!' : `Birthday in ${bdayIn} day${bdayIn === 1 ? '' : 's'}`}</span>
             )}
             {anniversaries.map((a) => (
-              <span key={a.t.id} className="badge">💍 {a.t.eventType} anniversary ({a.years}) {a.days === 0 ? 'today' : `in ${a.days} days`}</span>
+              <span key={a.t.id} className="badge">💍 {a.t.eventType === 'Marriage' ? 'Wedding' : a.t.eventType} anniversary ({a.years}) {a.days === 0 ? 'today' : `in ${a.days} days`}</span>
             ))}
-            {due && <span className="badge due">🔔 Reach out · {dueText(due.dueIn)}</span>}
+            {due && !died && <span className="badge due">🔔 Reach out · {dueText(due.dueIn)}</span>}
             {!isSelf && lastContacted && <span className="muted small">Last contacted {fmtDate(lastContacted.start)}</span>}
           </div>
           <div className="row wrap">
@@ -354,8 +516,8 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             <button className={flagged ? 'flag on' : 'flag'} onClick={() => toggleList(person.id)}>
               {flagged ? '⚑ Flagged' : '⚐ Flag'}
             </button>
-            {!isSelf && <button onClick={markContacted}>✓ Contacted today</button>}
-            {!isSelf && (
+            {!isSelf && !died && <button onClick={markContacted}>✓ Contacted today</button>}
+            {!isSelf && !died && (
               <label className="keep-touch" title="Get a reminder on the home screen when it’s been this long since you were in touch">
                 <span aria-hidden="true">🔔</span>
                 <select aria-label="Keep in touch" value={person.keepInTouch || 0}
@@ -368,9 +530,12 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             {editing && person.photo && <button onClick={() => set({ photo: '' }, '')}>Remove photo</button>}
           </div>
           {/* Delete lives in edit mode only (and the sidebar's right-click menu). */}
-          {editing && !isSelf && (
+          {editing && (
             <div className="row wrap delete-row">
-              {confirmDelete ? (
+              <button className="link small" onClick={() => setMerging('')} title="Two entries for the same person (e.g. under a maiden and a married name)? Combine them.">
+                Merge with another entry…
+              </button>
+              {isSelf ? null : confirmDelete ? (
                 <>
                   <span className="small">Delete {person.firstName || 'this entry'}, their timeline and links?</span>
                   <button className="danger" onClick={() => { deletePerson(person.id); onClosed(); }}>Delete</button>
@@ -384,6 +549,9 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
         </div>
       </header>
 
+      {renaming && <ChangeNameDialog person={person} onClose={() => setRenaming(false)} />}
+      {merging !== null && <MergeDialog person={person} otherId={merging} onClose={() => setMerging(null)} onMerged={(id) => { setEditing(false); onOpen(id); }} />}
+      {firstMetDraft && <TimelineItemEditor item={firstMetDraft} onClose={() => setFirstMetDraft(null)} />}
       <Section title="Timeline" id="timeline">
         <Timeline person={person} />
       </Section>
@@ -397,9 +565,13 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
           <Relationships person={person} onOpen={onOpen} />
         </Section>
 
+        <Section title="Social & web links">
+          <WebLinks items={person.links} onChange={(links) => set({ links }, 'links')} />
+        </Section>
+
         <Section title="Favorites">
           <LabeledList items={person.favorites} onChange={(favorites) => set({ favorites }, 'favorites')}
-            labelSuggestions={isPet ? ['Treat', 'Toy', 'Food'] : ['Food', 'Color', 'Drink', 'Restaurant', 'Music', 'Movie', 'Book', 'Sports team', 'Hobby', 'Flower', 'Candy']}
+            labelSuggestions={isPet ? ['Treat', 'Toy', 'Food', 'Activity', 'Place'] : db.favoriteTypes}
             valuePlaceholder="e.g. Walleye" addText="Add favorite" />
         </Section>
 

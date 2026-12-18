@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { deletePerson, toggleList } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
-import { personText } from '../search';
 import { useDB } from '../store';
 import type { Person } from '../types';
-import { displayName, sortKey } from '../util';
+import { displayName, fmtDate, passedAway, sortKey } from '../util';
 import { Avatar } from './ui';
 import { ReachOut } from './Reminders';
+import { yourFamily } from './FamilyView';
+import { openShareExport } from './ShareDialogs';
+import { MergeDialog } from './MergeDialog';
+import { usePeopleResults } from './SearchView';
+import { filterCount, resetQuery, setQuery, useQuery } from '../peopleQuery';
+import { ChangeNameDialog } from './Names';
 
 type Sort = 'last' | 'first' | 'added' | 'edited';
 
@@ -28,6 +33,17 @@ function listName(p: Person, sort: Sort) {
   return `${p.lastName}, ${p.firstName}${p.nickname ? ` “${p.nickname}”` : ''}`;
 }
 
+/** Short date for the list: "Dec 7" this year, "Mar 3, 2024" otherwise; time if today. */
+function listDate(iso: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return d.getFullYear() === now.getFullYear() ? fmtDate(local).replace(/,? \d{4}$/, '') : fmtDate(local);
+}
+
 interface Menu { x: number; y: number; person: Person }
 
 export function PeopleList({ selectedId, onSelect, onEdit }: {
@@ -36,15 +52,20 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   onEdit: (id: string) => void;
 }) {
   const db = useDB();
-  const [filter, setFilter] = useState('');
+  const family = yourFamily(db);
+  const q = useQuery();
+  const filter = q.text;
+  const nFilters = filterCount(q);
+  const results = usePeopleResults();
   const [sort, setSortState] = useState<Sort>(loadSort);
   const [desc, setDescState] = useState(loadDesc);
   const setDesc = (d: boolean) => {
     setDescState(d);
     try { localStorage.setItem('people.sortDesc', d ? '1' : '0'); } catch { /* ignore */ }
   };
-  const [show, setShow] = useState<'all' | 'people' | 'pets' | 'unmet' | 'flagged'>('all');
   const [menu, setMenu] = useState<Menu | null>(null);
+  const [mergeFrom, setMergeFrom] = useState<Person | null>(null);
+  const [renaming, setRenaming] = useState<Person | null>(null);
   const [confirmDel, setConfirmDel] = useState<Person | null>(null);
 
   const setSort = (s: Sort) => {
@@ -68,25 +89,19 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
 
   const self = db.people.find((p) => p.id === db.selfId);
   const people = useMemo(() => {
-    const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-    let ps = db.people.filter((p) => p.id !== db.selfId);
-    if (show === 'people') ps = ps.filter((p) => p.kind !== 'pet');
-    if (show === 'pets') ps = ps.filter((p) => p.kind === 'pet');
-    if (show === 'unmet') ps = ps.filter((p) => !p.met);
-    if (show === 'flagged') ps = ps.filter((p) => p.listIds.includes(FLAGGED_LIST_ID));
-    if (words.length) ps = ps.filter((p) => { const t = personText(p, db); return words.every((w) => t.includes(w)); });
+    const ps = results.map((h) => h.person).filter((p) => p.id !== db.selfId);
     // "Ascending" = A→Z for names, oldest→newest for dates; the toggle flips it.
     const sorted = [...ps].sort((a, b) =>
       isName(sort) ? sortKey(a, sort as 'last' | 'first').localeCompare(sortKey(b, sort as 'last' | 'first'))
       : sort === 'added' ? a.createdAt.localeCompare(b.createdAt)
       : a.updatedAt.localeCompare(b.updatedAt));
     return desc ? sorted.reverse() : sorted;
-  }, [db, filter, sort, desc, show]);
+  }, [results, db.selfId, sort, desc]);
   const total = db.people.length - (self ? 1 : 0);
 
   const openMenu = (e: React.MouseEvent, person: Person) => {
     e.preventDefault();
-    setMenu({ x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 180), person });
+    setMenu({ x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 210), person });
   };
 
   const row = (p: Person, header = '') => (
@@ -97,11 +112,16 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
         <Avatar person={p} size={32} />
         <span className="pl-name">
           {p.id === db.selfId ? <span>{displayName(p)} <span className="badge you">You</span></span> : listName(p, sort)}
-          {(p.placeMet || p.kind === 'pet') && (
-            <span className="muted small">{p.kind === 'pet' ? `🐾 ${p.species || 'Pet'}` : p.placeMet}</span>
-          )}
+          {p.kind === 'pet' ? <span className="muted small">🐾 {p.species || 'Pet'}</span>
+            : family.has(p.id) ? <span className="muted small pl-family">Family{family.get(p.id) ? ` · your ${family.get(p.id)}` : ''}</span>
+            : p.placeMet && <span className="muted small">{p.placeMet}</span>}
         </span>
-        {!p.met && p.id !== db.selfId && <span className="unmet-mark" title="Not met yet">○</span>}
+        {(sort === 'added' || sort === 'edited') && p.id !== db.selfId && (
+          <span className="pl-date muted small" title={sort === 'added' ? 'Date added' : 'Last edited'}>
+            {listDate(sort === 'added' ? p.createdAt : p.updatedAt)}
+          </span>
+        )}
+        {!p.met && p.id !== db.selfId && !passedAway(db, p.id) && <span className="unmet-mark" title="Not met yet">○</span>}
         {p.listIds.includes(FLAGGED_LIST_ID) && <span className="flag-mark" title="Flagged">⚑</span>}
       </button>
     </li>
@@ -113,8 +133,18 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
       <div className="pl-controls">
         <label className="pl-search">
           <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" strokeWidth="2.2" /><path d="M15.5 15.5 21 21" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
-          <input type="search" placeholder="Search people" aria-label="Search people" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input id="people-search" type="search" placeholder="Search people" aria-label="Search people" value={filter}
+            onChange={(e) => setQuery({ text: e.target.value })}
+            onKeyDown={(e) => { if (e.key === 'Escape' && filter) { e.stopPropagation(); setQuery({ text: '' }); } }} />
         </label>
+        <div className="pl-filter-row">
+          <a className={`button small ${nFilters ? 'on' : ''}`} href="#/people?filters" title="Filter by tags, locations, life events, dates, met, flagged…">
+            ⚲ Filters{nFilters ? ` (${nFilters})` : ''}
+          </a>
+          {nFilters > 0 && <button className="link small" onClick={() => resetQuery(true)}>Clear filters</button>}
+          <span className="spacer" />
+          <span className="muted small">{people.length} of {total}</span>
+        </div>
         <div className="pl-sort">
           <label className="muted small" htmlFor="pl-sort">Sort by</label>
           <select id="pl-sort" value={sort} onChange={(e) => {
@@ -131,21 +161,10 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
             {isName(sort) ? (desc ? 'Z→A' : 'A→Z') : (desc ? 'Newest first' : 'Oldest first')}
           </button>
         </div>
-        <div className="pl-sort">
-          <label className="muted small" htmlFor="pl-show">Show</label>
-          <select id="pl-show" value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
-            <option value="all">Everyone</option>
-            <option value="people">People only</option>
-            <option value="pets">Pets only</option>
-            <option value="unmet">Not met yet</option>
-            <option value="flagged">Flagged ⚑</option>
-          </select>
-        </div>
-        <div className="muted small">{people.length} of {total} shown</div>
       </div>
       {!filter && <div className="pl-reminders"><ReachOut compact /></div>}
       <ul>
-        {self && !filter && show === 'all' && row(self)}
+        {self && !filter && !nFilters && row(self)}
         {people.map((p) => {
           const letter = isName(sort)
             ? ((sort === 'last' ? p.lastName || p.firstName : p.firstName || p.lastName) || '#')[0].toUpperCase()
@@ -161,15 +180,20 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
           <div className="cm-title">{displayName(menu.person)}</div>
           <button onClick={() => { onSelect(menu.person.id); setMenu(null); }}>Open</button>
           <button onClick={() => { onEdit(menu.person.id); setMenu(null); }}>✎ Edit</button>
+          {menu.person.kind !== 'pet' && <button onClick={() => { setRenaming(menu.person); setMenu(null); }}>Update name…</button>}
+          <button onClick={() => { openShareExport([menu.person.id]); setMenu(null); }}>Share…</button>
           <button onClick={() => { toggleList(menu.person.id); setMenu(null); }}>
             {menu.person.listIds.includes(FLAGGED_LIST_ID) ? '⚐ Unflag' : '⚑ Flag'}
           </button>
           <a href={`#/families/${menu.person.id}`} onClick={() => setMenu(null)}>Family view</a>
+          <button onClick={() => { setMergeFrom(menu.person); setMenu(null); }}>Merge with…</button>
           {menu.person.id !== db.selfId && (
             <button className="danger-text" onClick={() => { setConfirmDel(menu.person); setMenu(null); }}>Delete…</button>
           )}
         </div>
       )}
+      {renaming && <ChangeNameDialog person={renaming} onClose={() => setRenaming(null)} />}
+      {mergeFrom && <MergeDialog person={mergeFrom} onClose={() => setMergeFrom(null)} onMerged={(id) => onSelect(id)} />}
       {confirmDel && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirmDel(null)}>
           <div className="modal" role="alertdialog">
@@ -181,7 +205,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
               <button onClick={() => setConfirmDel(null)}>Keep</button>
               <button className="danger" autoFocus onClick={() => {
                 deletePerson(confirmDel.id);
-                if (selectedId === confirmDel.id) location.hash = '#/';
+                if (selectedId === confirmDel.id) location.hash = '#/people';
                 setConfirmDel(null);
               }}>Delete</button>
             </div>

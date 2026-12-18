@@ -3,6 +3,8 @@ import { App } from './App';
 import { startDrive } from './drive';
 import { init } from './store';
 import './styles.css';
+import { initTheme } from './theme';
+initTheme();
 
 init().then(() => {
   // false = on the way to Google's sign-in page; nothing to show.

@@ -1,4 +1,5 @@
-import type { DatePrecision, ISODate, Lane, Person, TimelineItem } from './types';
+import type { DatePrecision, ISODate, Lane, Person, PreviousName, PreviousNameKind, Tag, TimelineItem } from './types';
+import { parseKin } from './kinship';
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -107,7 +108,9 @@ export function findDuplicates(people: Person[], first: string, last: string, ex
     const pf = norm(p.firstName);
     const pl = norm(p.lastName);
     const pn = norm(p.nickname);
-    const pformer = norm(p.formerName.split(/\s+/).pop() || '');
+    // Any earlier last name counts (maiden name, an earlier married name…).
+    const formerLasts = (p.previousNames || []).map((n) => norm(n.lastName)).filter(Boolean);
+    const pformer = formerLasts.includes(l) ? l : norm(p.formerName.split(/\s+/).pop() || '');
     const firstSame = !!f && (pf === f || pn === f);
     const firstClose = !!f && f.length > 2 && pf.length > 2 && (pf.startsWith(f) || f.startsWith(pf) || editDistance(pf, f) <= 1);
     const lastSame = !!l && (pl === l || pformer === l);
@@ -119,6 +122,65 @@ export function findDuplicates(people: Person[], first: string, last: string, ex
   }
   return hits.sort((a, b) => Number(b.strong) - Number(a.strong)).slice(0, 6);
 }
+
+/**
+ * People whose names match what's typed so far, best first: every typed word must
+ * start one of their names (first, middle, last, nickname or a previous name);
+ * looser in-the-middle matches come after.
+ */
+export function matchPeople(people: Person[], text: string, excludeId = '', limit = 8): Person[] {
+  const words = text.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const scored: { p: Person; score: number }[] = [];
+  for (const p of people) {
+    if (p.id === excludeId) continue;
+    const names = [p.firstName, p.middleName, p.lastName, p.nickname, previousNamesText(p)]
+      .join(' ').toLowerCase().split(/[\s,()“”"'-]+/).filter(Boolean);
+    const hay = names.join(' ');
+    let score = 0;
+    let ok = true;
+    for (const w of words) {
+      if (names.some((n) => n === w)) score += 3;
+      else if (names.some((n) => n.startsWith(w))) score += 2;
+      else if (hay.includes(w)) score += 0;
+      else { ok = false; break; }
+    }
+    if (ok) scored.push({ p, score });
+  }
+  return scored
+    .sort((a, b) => b.score - a.score || sortKey(a.p).localeCompare(sortKey(b.p)))
+    .slice(0, limit).map((x) => x.p);
+}
+
+/** A previous name written out: "Jane Miller" (first name taken from now when not given). */
+export const previousNameFull = (pn: PreviousName, p: Pick<Person, 'firstName'>) =>
+  [pn.firstName || p.firstName, pn.middleName, pn.lastName].filter(Boolean).join(' ');
+
+export const PREVIOUS_NAME_KINDS: { kind: PreviousNameKind; label: string; word: string }[] = [
+  { kind: 'birth', label: 'Birth / maiden name', word: 'born' },
+  { kind: 'married', label: 'Earlier married name', word: 'formerly' },
+  { kind: 'legal', label: 'Earlier legal name', word: 'formerly' },
+  { kind: 'other', label: 'Other earlier name', word: 'also known as' },
+];
+
+/** Oldest first: the birth name, then by the date each stopped being used. */
+export function sortedPreviousNames(p: Pick<Person, 'previousNames'>): PreviousName[] {
+  return [...(p.previousNames || [])].sort((a, b) =>
+    (a.kind === 'birth' ? 0 : 1) - (b.kind === 'birth' ? 0 : 1) || (a.until || '9999').localeCompare(b.until || '9999'));
+}
+
+/** "born Jane Miller · formerly Jane Smith (until 2009)" — private names left out. */
+export function previousNamesLine(p: Pick<Person, 'firstName' | 'previousNames'>): string {
+  return sortedPreviousNames(p).filter((n) => !n.private && n.lastName.trim()).map((n) => {
+    const word = PREVIOUS_NAME_KINDS.find((k) => k.kind === n.kind)?.word || 'formerly';
+    const until = n.until ? ` (until ${fmtFuzzy(n.until, n.untilPrecision || 'day')})` : '';
+    return `${word} ${previousNameFull(n, p)}${until}`;
+  }).join(' · ');
+}
+
+/** Every earlier name as text, for search (private ones included). */
+export const previousNamesText = (p: Pick<Person, 'firstName' | 'previousNames' | 'formerName'>) =>
+  [...(p.previousNames || []).map((n) => previousNameFull(n, p)), p.formerName].filter(Boolean).join(' ');
 
 export function displayName(p: Person): string {
   const base = [p.firstName, p.lastName].filter(Boolean).join(' ') || p.nickname || '(no name)';
@@ -142,6 +204,33 @@ export function ageOn(birthday: ISODate, on: ISODate = todayISO()): number | nul
   let age = y - by;
   if (m < bm || (m === bm && d < bd)) age--;
   return age;
+}
+
+/** The "Passed away" life event on someone's timeline, if any. */
+export function passedAway(db: { timeline: TimelineItem[] }, personId: string): TimelineItem | undefined {
+  return db.timeline.find((t) => t.personId === personId && t.laneId === 'lane-events' && t.eventType === 'Passed away' && t.start);
+}
+
+/** Age today, or the age they reached when they passed away (frozen, not counting on). */
+export function lifeAge(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): { age: number | null; died?: TimelineItem } {
+  const died = passedAway(db, p.id);
+  if (!died) return { age: ageOn(p.birthday) };
+  return { age: ageOn(p.birthday, died.start), died };
+}
+
+/** "age 49", or "passed away at 85" / "passed away in 2019". */
+export function ageText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
+  const { age, died } = lifeAge(db, p);
+  if (died) return age !== null ? `passed away at ${died.approx || died.startPrecision ? '~' : ''}${age}` : `passed away in ${died.start.slice(0, 4)}`;
+  return age !== null ? `age ${age}` : '';
+}
+
+/** "Passed away on Mar 1, 2019 at 89" (or "in 2019", "in Jun 2019" for less exact dates). */
+export function passedAwayText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
+  const { age, died } = lifeAge(db, p);
+  if (!died) return '';
+  const when = fmtFuzzy(died.start, died.startPrecision, died.approx);
+  return `Passed away ${died.startPrecision ? 'in' : 'on'} ${when}${age !== null ? ` at ${died.approx || died.startPrecision ? 'about ' : ''}${age}` : ''}`;
 }
 
 /** Days until the next occurrence of a birthday / anniversary (month-day). */
@@ -241,8 +330,9 @@ const fullYear = (y: string) => {
 export function parseLooseDate(text: string, edge: 'start' | 'end' = 'start'): LooseDate | null {
   let s = text.trim().toLowerCase();
   let approx = false;
-  const a = s.match(/^(~|c\.|ca\.|about|approx\.?|around)\s*/);
+  const a = s.match(/^(~|c\.|ca\.|circa|about|approximately|approx\.?|around)\s*/);
   if (a) { approx = true; s = s.slice(a[0].length); }
+  if (s.endsWith('?')) { approx = true; s = s.slice(0, -1).trim(); } // "2007?", "6/2007?" 
   let y = 0, m = 0, d = 0;
   let mt: RegExpMatchArray | null;
   if ((mt = s.match(/^(\d{4})$/))) y = Number(mt[1]);
@@ -272,7 +362,7 @@ export function formatLooseDate(d: ISODate, precision: DatePrecision = 'day', ap
   return approx ? `~${s}` : s;
 }
 
-/** Lanes on one contact's timeline: shared lanes (unless removed from them) plus their own. */
+/** Lanes that can be picked for one contact: the core lanes (unless removed from them) and every tag category. */
 export const lanesFor = (db: { lanes: Lane[] }, personId: string): Lane[] =>
   db.lanes.filter((l) => (!l.personId || l.personId === personId) && !l.hiddenFor?.includes(personId));
 
@@ -280,10 +370,7 @@ export const lanesFor = (db: { lanes: Lane[] }, personId: string): Lane[] =>
 
 type RelDB = { people: Person[]; relationships: { fromId: string; toId: string; type: string }[]; relationshipTypes: { name: string; family: boolean; generation: number }[] };
 
-const NOT_PARENT = /aunt|uncle|niece|nephew|step|in-law|god/i;
-const SIBLING = /brother|sister|sibling/i;
-
-/** Parent/child and sibling links, read from the relationship types. */
+/** Parent/child and sibling links (step-, in-law and chosen family don't count). */
 function familyLinks(db: RelDB) {
   const types = new Map(db.relationshipTypes.map((t) => [t.name.toLowerCase(), t]));
   const parents = new Map<string, Set<string>>(); // child → parents
@@ -292,11 +379,12 @@ function familyLinks(db: RelDB) {
   const add = (m: Map<string, Set<string>>, k: string, v: string) => { if (!m.has(k)) m.set(k, new Set()); m.get(k)!.add(v); };
   for (const r of db.relationships) {
     const t = types.get(r.type.toLowerCase());
-    if (!t?.family || NOT_PARENT.test(t.name)) continue;
-    // "to is from's <type>"; generation -1 = `to` is one generation older
-    if (t.generation === -1) { add(parents, r.fromId, r.toId); add(children, r.toId, r.fromId); }
-    else if (t.generation === 1) { add(parents, r.toId, r.fromId); add(children, r.fromId, r.toId); }
-    else if (t.generation === 0 && SIBLING.test(t.name)) { add(sibs, r.fromId, r.toId); add(sibs, r.toId, r.fromId); }
+    if (t && !t.family) continue;
+    const kin = parseKin(r.type)?.kin;
+    // "to is from's <type>"
+    if (kin === 'parent') { add(parents, r.fromId, r.toId); add(children, r.toId, r.fromId); }
+    else if (kin === 'child') { add(parents, r.toId, r.fromId); add(children, r.fromId, r.toId); }
+    else if (kin === 'sibling') { add(sibs, r.fromId, r.toId); add(sibs, r.toId, r.fromId); }
   }
   return { parents, children, sibs };
 }
@@ -368,7 +456,7 @@ export function dueToReachOut(db: { people: Person[]; timeline: TimelineItem[] }
     if ((last.get(t.personId) || '') < t.start) last.set(t.personId, t.start);
   }
   return db.people
-    .filter((p) => p.keepInTouch)
+    .filter((p) => p.keepInTouch && !passedAway(db, p.id))
     .map((p) => {
       const since = last.get(p.id) || p.createdAt.slice(0, 10);
       return { person: p, lastContact: last.get(p.id) || '', dueIn: dayNum(since) + p.keepInTouch! - t0 };
@@ -383,3 +471,25 @@ export function dueText(dueIn: number): string {
   const d = -dueIn;
   return d < 14 ? `${d} day${d === 1 ? '' : 's'} overdue` : d < 60 ? `${Math.round(d / 7)} weeks overdue` : `${Math.round(d / 30)} months overdue`;
 }
+/** The lane a timeline entry is drawn in: a tag goes to its category's lane (or the general Tags lane). */
+export function laneOfItem(db: { lanes: Lane[]; tags: Tag[] }, it: TimelineItem): string {
+  if (!it.tagId) return it.laneId;
+  const cat = db.tags.find((t) => t.id === it.tagId)?.categoryId;
+  return cat && db.lanes.some((l) => l.id === cat) ? cat : 'lane-tags';
+}
+
+/**
+ * Lanes drawn on one contact's timeline: Life events, Location and Relationships, then each
+ * tag category they have a tag in, then "Tags" (when they have tags with no category, or no tags yet).
+ */
+export function timelineLanes(db: { lanes: Lane[]; tags: Tag[]; timeline: TimelineItem[] }, personId: string): Lane[] {
+  const used = new Set(db.timeline.filter((t) => t.personId === personId && t.tagId).map((t) => laneOfItem(db, t)));
+  return lanesFor(db, personId).filter((l) => l.kind !== 'tags' || used.has(l.id) || (l.id === 'lane-tags' && used.size === 0));
+}
+
+/** Tag categories in their lane order. */
+export const tagCategories = (db: { lanes: Lane[] }): Lane[] => db.lanes.filter((l) => l.kind === 'tags' && !l.builtIn);
+
+/** Name shown for the general Tags lane: "Other tags" once there are categories. */
+export const tagsLaneName = (db: { lanes: Lane[] }, lane: Lane): string =>
+  lane.id === 'lane-tags' && tagCategories(db).length ? 'Other tags' : lane.name;

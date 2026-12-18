@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { addPerson } from '../actions';
 import { useDB } from '../store';
 import type { PersonKind } from '../types';
-import { displayName, findDuplicates } from '../util';
+import { displayName, findDuplicates, matchPeople } from '../util';
 import { Avatar, Modal } from './ui';
 
 /** Just a name — the new contact then opens in edit mode for everything else. */
@@ -11,7 +11,11 @@ export function QuickAdd({ onClose, onCreated }: { onClose: () => void; onCreate
   const [kind, setKind] = useState<PersonKind>('person');
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
-  const dupes = findDuplicates(db.people, first, last);
+  const strong = findDuplicates(db.people, first, last);
+  // Also everyone whose name starts with what's typed so far, so you can see who's already here.
+  const seen = new Set(strong.map((d) => d.person.id));
+  const dupes = [...strong, ...matchPeople(db.people, `${first} ${last}`, '', 8)
+    .filter((p) => !seen.has(p.id)).map((p) => ({ person: p, reason: 'Name starts the same', strong: false }))].slice(0, 8);
 
   const save = () => {
     if (!first.trim()) return;

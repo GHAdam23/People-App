@@ -10,6 +10,7 @@ Owner: Adam Rollin. Target: Chrome / Edge on desktop (full feature set); works o
 
 - Vite + TypeScript + React, no backend. It is an installable PWA that works offline (`public/sw.js`, `manifest.webmanifest`).
 - One in-memory `Database` (see `src/types.ts`) with immutable updates (`src/store.ts`), undo/redo (Ctrl+Z / Ctrl+Shift+Z, 100 steps; typing in one field is grouped into one step).
+- **Theme**: follows the computer's light / dark setting, or pick Light or Dark (the ◐ / ☀ / ☾ button in the top bar, or Settings → Appearance; per device, `src/theme.ts` switches the stylesheet's dark rules on or off).
 - Dates are stored as `YYYY-MM-DD` strings (day resolution). A birthday with an unknown year is stored as `--MM-DD`. A timeline item's `end` is `''` (single day), `'present'` or a date.
 
 ## 2. Data ownership, storage & sync — decision
@@ -23,6 +24,9 @@ The developer must never see or host the data. Chosen approach (**local-first + 
    - deletions are kept as tombstones (`deleted` map), so a deleted record never comes back.
 3. **Export / import** a full JSON backup (merge or replace), plus a CSV of people. This is the path for phones, where browsers can't keep a linked file.
 
+4. **Address lookup (opt-in, off by default).** Typing an address suggests addresses already saved on other people (never leaves the device). Matching street addresses from the internet come only when switched on in Settings → Address lookup (per device) or asked for once via "Look up this address online". Only the typed address text is sent, after 5+ characters, without referrer or cookies, never to the developer. Two providers: **Photon** (`photon.komoot.io`, OpenStreetMap, no account; patchy house numbers in some neighborhoods) or **Geoapify** (`api.geoapify.com`, OpenStreetMap plus OpenAddresses' official address points, so far more house numbers; free key the user creates, 3,000 lookups a day). The key is kept on the device only (not in the data file or shares). Ruled out: Nominatim (usage policy forbids autocomplete); Google Places and Mapbox (paid / billing account, and their terms limit storing results).
+5. **Save status**: the header shows "Saving…" while a change is on its way and "✓ Saved 2:14 PM" once it's written to the linked file (this browser: ~0.25 s after the last change; the file: ~1.2 s). The cloud drive app (iCloud, OneDrive…) uploads the file from there — the app can't see that step. Pending changes are written right away when the tab is hidden, and closing the tab before they're written asks for confirmation.
+
 Why not a hosted cloud database? It would put the data on a server the developer runs, which goes against the brief. A personal cloud-drive file covers backup and multiple devices with zero infrastructure. Possible later step: wrap the same app with Capacitor/Tauri for native phone and desktop file access.
 
 ### Google Drive sync (round 5)
@@ -33,10 +37,17 @@ Works on phones and computers, unlike the linked file (Chrome/Edge on computers 
 - Sync = read the file's `version`; if it changed, download and merge (same merge as the linked file), then upload if this device has anything Drive lacks (resumable upload, so photos/attachments are fine). Runs 3 s after edits, on returning to the app, when going to the background, when back online, and every 90 s while visible.
 - A device with nothing but its own "you" entry takes the Drive copy as is (no duplicate "you" on a new phone). The welcome screen offers **Sync with Google Drive** for this.
 - Only offered when the app is built with `VITE_GOOGLE_CLIENT_ID` (GitHub Actions variable `GOOGLE_CLIENT_ID`). Setup steps: SETUP.md.
+## 2a. Sharing people
+
+**Share people…** (Settings → Your data, right-click a person in the list, or the People filters) makes a small `*.people-share.json` with only what you tick: which people; phones/emails/addresses, birthday, photo, web links (on by default), favorites, more details, where you met them, notes, files (off by default); links between the chosen people; and which **timeline lanes** and **tags** go along. Flags and *Last contacted* never go. **Import shared people…** lists each person as *Add as a new entry* (starts as "Have not met"), *Merge into* an existing entry (pre-chosen for a same-name match; only fills in what's missing and adds timeline entries, tags and links) or *Skip*. Tags, locations and tag categories match by name (an older file's custom-lane entries become tags in a category of that name). One undo step, with an "Undo import" toast. `src/share.ts`.
 
 ## 3. Person entry
 
 **You** — the first, mandatory entry at startup is the user's own (`Database.selfId`), since many relationships point to them. Older data without one gets a "Which entry is you?" prompt. Your entry can't be deleted, shows a "This is you" badge, is pinned to the top of the people list, and other entries linked to it show "Your Friend" etc.
+
+**Photos**: click the photo to pick a file, **drag a picture onto it**, or copy a picture anywhere (right-click → Copy image) and press **Ctrl+V** on the contact's page (a toast offers Undo). Pictures dragged from another website are fetched when the site allows it; otherwise the app explains to copy and paste. Photos are shrunk to a 480 px thumbnail.
+
+**Import contacts (vCard, .vcf)** — Settings → Your data. Reads iPhone / iCloud, Google Contacts, Outlook and Android exports on this device: names (N / FN, quoted-printable included), nickname, phones and emails with their labels (Apple's custom labels too), addresses, birthday (Apple's "no year" 1604 → month-day only), job title and company (as details), web / social links, notes and **embedded photos**. Photos that are only web links (Google's export) can't be read and are counted in a note. The import dialog matches same-name people (merge = fill in what's missing, photo included; optionally "use the contact's photo even if the entry already has one"), and offers "Add all the others as new" / "Only update people I already have" and "Show matches only". New entries from a vCard count as met. `src/vcard.ts` (wraps the contacts as a share file for the same import code).
 
 **Entries are people or pets** (`kind`). A pet has a name, a kind of animal (`species`) and the same timeline, photo, birthday, links and files as a person.
 
@@ -45,59 +56,73 @@ Works on phones and computers, unlike the linked file (Chrome/Edge on computers 
 **New entries take only a name.** Quick add and the first-run "who are you?" step ask for a first name (last name optional), then open the new contact in edit mode to fill in the rest.
 
 Can be saved with only a first name. Fields:
-- Title (Mr., Mrs., Dr., Professor… with suggestions), first / middle / last name, suffix (Jr., III…), nickname, maiden / former name
-- **Met / not met** checkbox (an entry created from someone else's page starts as "not met"; Quick add has the choice)
+- Title (Mr., Mrs., Dr., Professor… with suggestions), first / middle / last name, suffix (Jr., III…), nickname
+- **Previous names** (`Person.previousNames`, any number): each is a *Birth / maiden name*, *Earlier married name*, *Earlier legal name* or *Other earlier name*, with a first name (blank = same as now), last name and "used until" date. Shown under the name, oldest first: "born Jane Miller · formerly Jane Rollin (until Aug 1, 2025)". A name marked **private** (e.g. a name someone no longer wants used) is never shown or shared but still found by search and the duplicate check. Every previous last name counts in the duplicate check. The old single "maiden / former name" became the first previous name (migration v5).
+- **Update name…** (next to "+ Add a previous name" in edit mode, or right-click in the list): type the name they go by now and why (got married, divorced / back to an earlier name, legal change, goes by a different name); the current name moves into Previous names with the change date (optional, can be kept private). **Replacing a middle name** keeps the old full name ("Kim Ann Eklund") as a previous name (`PreviousName.middleName`); adding a middle name where there was none doesn't. Typos are fixed in the name fields instead.
+- **Merging entries**: "Merge with another entry…" (edit mode, the "merge" link next to a duplicate warning, or right-click → Merge with…). Possible matches (similar name, same birthday, same first name) are offered, or find any entry. Where both have a different value (name, birthday, photo, place met…) you pick which stays; everything else is combined, and timeline entries, tags, links (a second link to the same person folds into the first), lanes and files move over. The name that's no longer current can be kept as a previous name. One undo step, with an "Undo merge" toast.
+- **Have met / Have not met**: a two-button switch in the header and in edit mode, so it's clear it can be changed (an entry created from someone else's page starts as "not met"; Quick add has the choice)
 - Photo (downscaled to a 480 px JPEG)
-- Phones, emails, addresses (labelled, many of each; tel:/mailto: links)
+- Phones, emails, addresses (labelled, many of each; tel:/mailto: links). Addresses suggest as you type (see §2 item 4).
 - Birthday (with a "year unknown" option); the age is shown next to the birth date. A "birthday in N days" badge appears near the name
-- Place met
-- Favorites (label + value: food, color …)
+- Place met — picked from (and added to) the app's **list of locations**; existing places met were added to it (migration v4). When there's no *First met* life event yet, the header offers "+ put on timeline" (a First met event at that place). Family members don't need one: the sidebar shows "Family · your Aunt" under their name either way, and the header says "👪 Family" when no place is filled in.
+- **Social & web links** (`Person.links`): "+ Add link", paste a URL (Enter or ✓ to finish); a saved link shows as a link and only becomes editable with its ✎ pencil. The site is recognised (Facebook, Instagram, Reddit, Spotify, LinkedIn, TikTok, YouTube, X…, otherwise the domain) and can be renamed; ↗ opens it. Searchable.
+- Favorites (label + value). The kinds offered come from a **master list in Settings** (Food, Restaurant, Dessert, Candy / snack, Drink, Coffee order, Color, Flower, Music, Band / artist, Song, Book, Author, Movie, TV show, Podcast, Game, Activity, Hobby, Sport, Sports team, Place, Vacation spot, Holiday, Season, Animal, Store, Scent, Quote): add, rename (renames it on every contact), reorder, remove.
 - Custom fields (label + value)
 - File attachments (stored inline as data URLs; warning above 15 MB)
 - Notes
 - Flag (⚑, a quick "follow up" marker)
 - `createdAt` and `updatedAt` are tracked automatically and shown at the bottom. `updatedAt` also changes when the person's timeline or links change.
-- Quick actions: Flag, "Contacted today" (moves or creates the *Last contacted* event). **Delete** is only offered in edit mode ("Delete this contact…", with confirmation) and in the sidebar's right-click menu. Family view is reached from the Linked people section.
+- Quick actions: Flag, "Contacted today" (moves or creates the *Last contacted* event; "Last contacted …" shows only once there is one; no button for someone who has passed away).
+- **Passed away**: someone with a *Passed away* life event shows "Passed away on Mar 1, 2019 at 89" in the header (no icon) and "passed away at 89" instead of a running age elsewhere (birthday field, family tree), no birthday countdown, and no birthday in the Dashboard's Coming up (the yearly memorial shows instead). Their age ruler stops at that date, Relationships-lane bars end then, and calendar birthdays after it read "would have turned 90". The timeline editor doesn't prompt for a description of a passing. **Delete** is only offered in edit mode ("Delete this contact…", with confirmation) and in the sidebar's right-click menu. Family view is reached from the Linked people section.
 
 ## 4. Relationships
 
 - Link to any other entry (or create a new one by typing a name), then choose a relationship: "Jane is John's **Daughter**". The reverse ("John is Jane's **Parent**") is filled in from the relationship type and can be edited or left blank for a one-way link. Both directions share a `pairId` and are deleted together.
 - Typing a name that isn't found offers to create it on the spot. A first name alone also offers the current person's last name ("Mark" on Linda Duba's page → **Mark Duba**), plus an "It's a pet" option, and lists possible duplicates. A **Me** button links to your own entry.
-- New relationship words are remembered, with a "family relationship?" checkbox. Defaults include Husband ↔ Wife, Fiancé(e), Grandmother/Grandfather and **Pet ↔ Owner**.
+- New relationship words are remembered, with a "family relationship?" checkbox. It is ticked only for kinship words (parent, sibling, grandparent, aunt/uncle, cousin, in-laws, step-family, godparents, spouse/partner, pet), so Friend, Coworker, Roommate etc. never land in a family. A new kin word also gets its generation and reverse word automatically ("Grandson" → two generations down, reverse "Grandparent"). Defaults include Husband ↔ Wife, Fiancé(e), Grandmother/Grandfather, Grandson/Granddaughter, Aunt, Uncle, Niece, Nephew, in-laws, step-parents and **Pet ↔ Owner** (`src/kinship.ts` reads the words).
+- **Suggested family links**: links that follow from existing ones are worked out and offered (Linked people section and the Families view): the child of my aunt is my cousin, a parent's sibling is an aunt/uncle, a parent's parent a grandparent, a parent's child a sibling, a sibling's child a niece/nephew, a spouse's parent a parent-in-law, and so on. Gendered words are used when the data says (how others refer to the person, or their title). **Add**, **Add all** (one undo step) or **Not right** (never suggested again; `Database.dismissedSuggestions`, merged as a union). Adding one can lead to the next (aunt → cousin).
+- **Family you're born into starts at birth**: when linking a parent, child, sibling, grandparent, grandchild, aunt/uncle, niece/nephew or cousin, "since" fills in with the younger person's birthday (when known), with a note saying so. Type another date (an adoption) or clear it to override. Suggested links that are added get the same date. Undated links of these kinds are drawn from that birth on the timeline. Spouses, in-laws and step-family don't get one.
 - **Dates on a link** ("since" / "through", same typed-date rules as tags, shared by both directions): click the relationship word on a linked person to set them, open the other person, or remove the link. The add-link form has optional dates too.
-- Relationship types can be edited in Settings: name, what the other side is called, whether it's a family link, and the generation offset (−2…+2) used to lay out families.
+- Relationship types can be edited in Settings: name, what the other side is called, whether it's in the family view (**No / Family (lines) / Chosen family (no line)**), and the generation offset (−3…+3) used to lay out families.
+- **Chosen family** (`RelationshipType.chosen`): someone close but not related — godparent / godchild (Godmother, Godson…), mentor / mentee, or the generic "Chosen family" — is shown in the family view in their generation, off to the side of that row with a dashed outline and **no connecting line**, labelled "Adam's Godchild". Their own relatives aren't pulled into the family, and they don't merge two families in the Families list. They count as family in the sidebar ("Family · your Godchild"). Defaults and migration v6 mark these words as chosen family (Mentor/Mentee −1/+1 by default; change in Settings).
 
 ## 5. Tags, locations, life events, flag, lanes
 
-- A user-managed list of **tags** (with colours), **locations** and **life event types**. You can create them in Settings, or on the fly by typing a new name in the timeline editor or Quick add.
-- Defaults: event types *First met, Last contacted, Engagement, Wedding, Child's birth, Adoption, Graduation, Divorce, Moved, New job, Retirement, Passed away*.
-- **Tags on a person**: the contact's Tags section lists every tag on that person, each with **From / through** date fields (the end date is included, so "through" matches how the bar is drawn). A tag with a date is on the timeline; a tag without one isn't (there is no separate "show on timeline" switch any more). **+ another period** adds a second date range for the same tag (roommate in 2005, again in 2012). A blank "through" means still true. "+ another period" sits under the dates.
-- **Typed dates**: date fields take what you know, nothing more specific than a year is required: `2007`, `06/2007`, `06/15/2007`, two-digit years (`6/15/07`), `Jun 2007` or `2007-06-15`. A leading `~` marks it approximate. Month or year dates fill to the start or end of that period. A 📅 button opens the browser's date picker. (Stored as tags-lane timeline items with start/end precision; an empty `start` = no dates yet.)
+- A user-managed list of **tags** (with colours), **locations** and **life event types**. One tag / location per name: copies with the same name (e.g. created on two devices) are folded together on load and after a sync merge, and entries pointing at a copy are moved to the kept one. You can create them in Settings, or on the fly by typing a new name in the timeline editor or Quick add.
+- Defaults: event types *First met, Last contacted, Engagement, Wedding, Marriage, Child's birth, Adoption, Graduation, Divorce, Moved, New job, Retirement, Passed away*. *Marriage* is the same as *Wedding* for anniversaries.
+- **Removing a tag from a person** happens at once (no confirm box); a toast offers "Undo delete Roommate tag" for 8 seconds and puts it back with its dates.
+- **Tag categories** (decided Dec 2026, replacing custom lanes): a tag can belong to a category such as *Employment*, *Schools* or *Churches* (`Tag.categoryId` → a `Lane` of kind `tags`). The timeline keeps **Life events, Location and Relationships** as the first three lanes; each category then gets its own lane on contacts who have one of its tags, and tags without a category go in the last lane (**Tags**, shown as "Other tags" once categories exist). Make a category with **+ Tag category** on a timeline or in Settings → Timeline lanes & tag categories (rename, reorder, delete — deleting keeps its tags, under Other tags). Pick a tag's category when adding it (a "No category / Employment…" box beside "Add a tag…"), in Settings → Tags (grouped by category), or by adding it from a category lane in the timeline editor. Tag entries are stored on the Tags lane; the lane they're drawn in follows the tag's category, so moving a tag moves all its bars. **Migration v6**: each old custom lane became a category, and each of its free-text entries became a tag in it with the same dates ("Analyst at Acme" under Jobs).
+- **Tags on a person**: the contact's Tags section lists every tag on that person (grouped by category, alphabetically within; a tag just added is scrolled into view, lit up for a moment and its "From" date gets the cursor), each with **From / through** date fields (the end date is included, so "through" matches how the bar is drawn). A tag with a date is on the timeline; a tag without one isn't (there is no separate "show on timeline" switch any more). **+ another period** adds a second date range for the same tag (roommate in 2005, again in 2012). A blank "through" means still true. "+ another period" sits under the dates. A tag can't be added twice: typing one the person already has turns **Add** into **Show** (it lights up the existing one) with a note to use "+ another period". Typing a date into "Add a tag…" explains that dates go in the tag's From / through boxes. The date-format help shows only under the date being typed. **Enter walks forward**: tag name → From → through → back to "Add a tag…"; Enter in an empty date box jumps straight to the next tag.
+- **Typed dates**: date fields take what you know, nothing more specific than a year is required: `2007`, `06/2007`, `06/15/2007`, two-digit years (`6/15/07`), `Jun 2007` or `2007-06-15`. A leading `~` (or "about", "circa", or a trailing `?`) marks it approximate, for a year (`~2007`) or a month (`~06/2007`). Month or year dates fill to the start or end of that period. A 📅 button opens the browser's date picker. (Stored as tags-lane timeline items with start/end precision; an empty `start` = no dates yet.)
 - **Lists were removed** (round 4) — tags do the same job. Only the **⚑ Flag** toggle remains. Any older custom lists are turned into (undated) tags on load. Search can **tag all results** at once.
-- **Lanes**: defaults are *Life events*, *Tags* and *Location*. **+ Lane** on a timeline adds a custom lane (ideas: Jobs, Schools, Homes…) either to **that contact only** or to **every contact** (`Lane.personId`). Click a custom lane's name to rename it, change its scope or delete it; a • marks lanes that belong to one contact. A shared lane (custom, Location or Relationships) can be **removed from one contact** without affecting anyone else (`Lane.hiddenFor`); their entries on it are kept and come back if the lane is added again (+ Lane offers it). Life events and Tags can't be removed. Settings lists all lanes with their scope ("everyone but 2"); lanes can be reordered there.
+- **Lanes**: *Life events*, *Location*, *Relationships*, then one lane per tag category the contact has tags in, then *Tags* / *Other tags*. Free-text custom lanes were replaced by tag categories (v6). Click a lane name to rename it; Location and Relationships can be **removed from one contact** (`Lane.hiddenFor`) and brought back from "+ Tag category". Settings lists all lanes and categories; they can be reordered there.
 
 ## 6. Timeline (per person)
 
-- Multi-lane, horizontal, day resolution. Each entry has a start date, then either a single day, "through present", or an end date. Each entry also has a tag, location, event type or free text, depending on its lane, plus a note.
+- Multi-lane, horizontal, day resolution. Each entry has a start date, then either a single day, "through present", or an end date. Each entry also has a tag, location, event type or free text, depending on its lane, an optional **Description** and a note. Life-event dots are a neutral blue.
 - **Life events are always single days** (no end option; older ranged events were converted).
+- **Life events with someone else** (Wedding, Marriage, Engagement, Divorce, Child's birth, Adoption) ask who (optional; quick picks of spouses / children, or find / add someone), stored as `TimelineItem.withId` and shown on the bar ("Wedding · Sarah"). Saving: a wedding / engagement / divorce / adoption is added to the other person's timeline too; the two are linked if they weren't (Husband/Wife/Spouse, Fiancé(e), Ex-spouse, Son/Daughter ↔ Parent) and the link is dated from the event; a divorce ends an existing marriage link; a child's birth fills in the child's birthday when it's missing. After a **wedding or divorce** with someone, People App asks whether either person's last name changed (takes the partner's name, a hyphenated one, back to an earlier name, or typed); the old name is kept as a previous name, used until that date.
 - **Approximate dates**: any date can be exact, month-only or year-only, and an entry can be marked approximate (shown with "~", dashed and faded).
 - Zoom: Decades / Years / Months / Weeks / Days presets, +/−, **Fit** (the default when a person opens), and Ctrl + scroll around the cursor. **You can't zoom out past Fit** (the whole timeline filling the width); presets that would go further are disabled. Only visible ticks are rendered.
-- **Relationships lane** (built in, drawn from links rather than stored entries): one bar per linked person or pet — "Mary Smith · Spouse · 2007–now", "🐾 Biscuit · Pet · 2019–now". A link shows when it has a "since" date; without one, children and pets start at their birthday and spouses at a Wedding date both share. A bar ends at the link's "through" date or when the other person / pet passed away. Pets are orange, family purple, others grey. Click a bar to change its dates; click empty space in the lane to link someone starting that year.
-- **Two-row header**: the top row always shows the larger unit (decade / year / "Month Year"), and the label of the span at the left edge stays pinned in view, so the year and month are always visible when zoomed in.
-- **Age row** (when the birthday is known): a ruler along the bar with a tick at each birthday and the age written at the tick (every 5 or 10 years when zoomed out). When zoomed in past a year, "age N" stays pinned at the left edge.
+- **Relationships lane** (built in, drawn from links rather than stored entries): one bar per linked person or pet — "Mary Smith · Spouse · 2007–now", "🐾 Biscuit · Pet · 2019–now". A link shows when it has a "since" date; without one, children and pets start at their birthday and spouses at a Wedding date both share. A bar ends at the link's "through" date or when the other person / pet passed away. Pets are orange, family purple, others grey. Click a bar to change its dates; click empty space in the lane to link someone starting that year. An empty lane is tall enough for its hint text.
+- **Two-row header**: the top row always shows the larger unit (decade / year / "Month Year"), and the label of the span at the left edge stays pinned in view, so the year and month are always visible when zoomed in. **Click anywhere on a decade, year or month band** (either row, not just its label) to snap-zoom so that period fills the view.
+- **Age row** (when the birthday is known): a ruler along the bar with a tick at each birthday and the age written at the tick, every 1, 2, 5, 10, 20 or 25 years — whatever leaves room for the number (never clipped); zoomed out further, only the stripes show. When zoomed in past a year, "age N" stays pinned at the left edge.
 - **The timeline starts at the birthday** (marked with a cake with candles) — you can't scroll earlier. Exception: an entry dated before the birthday is still shown, so a typo can be found and fixed.
-- **Tags lane**: one row per dated tag, labelled with the tag; each bar repeats the tag name and its dates ("Neighbor · 2005–2011"; years only when zoomed out). Clicking an empty spot in a tag row adds another period of that tag.
+- **Tags lanes** (each category, and Other tags): one row per dated tag, labelled with the tag; each bar repeats the tag name and its dates ("Neighbor · 2005–2011"; years only when zoomed out). Clicking an empty spot in a tag row adds another period of that tag.
 - Overlapping entries in a lane stack into extra rows. A long bar keeps its label in view while scrolling. Ongoing bars have a dashed end. Today is a red line.
 - Switching Lanes → List → Lanes keeps the zoom and scroll position.
-- Click an empty spot in a lane to add an entry on that date; click an entry to edit or delete it. A **List** toggle shows the same entries chronologically.
+- Click an empty spot in a lane to add an entry there — **without a date filled in** (you're rarely zoomed in to the exact day); the clicked year is shown as a hint ("year or date, e.g. 2015"). Click an entry to edit or delete it. A **List** toggle shows the same entries chronologically.
 
-## 7. Search & totals
+## 7. People list, filters & totals
 
+Search was folded into the People page (Dec 2026): one list, one search box.
+- The sidebar's **search box** matches names and any text; **⚲ Filters (n)** opens the filters in the main area (on a phone, as their own screen with "Show N people"); **Clear filters** resets them. The list on the left always shows whoever matches, and stays filtered while you open people (kept for the session). **F** (or /) jumps to the search box from anywhere. Old `#/search` links open the People filters.
 - Free text (all name parts, place met, notes, contact info, favorites, custom fields, attachment names, timeline text).
 - Filters: tags, locations, life events, relationship types, flagged only, birthday month, photo yes/no, met / not met, people / pets.
 - Date range applied to **timeline entries overlapping the range** (e.g. Tag = Neighbor, From 2007, To 2007 → "who did I tag as a neighbor in 2007?"), or to date added, date last edited, or date of birth. Accepts `2007`, `2007-06` or `2007-06-15`.
-- Shows a **total count**, "count by" tag / location / last name, the timeline entries that made each person match, export of the results as CSV, and **Tag all results** (pick or type a tag).
-- The people sidebar has a **search box** (🔍, matches names and any text, like Search): **Sort by** last name, first name, date added or last edited, with a direction toggle (A→Z / Z→A, Newest / Oldest first); both are remembered. Show everyone, people only, pets only, not met yet, or flagged. **Right-click** an entry for Open / Edit / Flag / Family view / Delete.
+- The filters panel (People page with no one open) shows a **total count** with a running tally of **met / not met yet** (people who passed away before you met are counted separately), "count by" tag / location / last name, the timeline entries that made each person match, export of the results as CSV, and **Tag all results** (pick or type a tag).
+- The sidebar: **Sort by** last name, first name, date added or last edited, with a direction toggle (A→Z / Z→A, Newest / Oldest first); both are remembered. (The old "Show" menu is now the Type / Met / Flagged filters.) **Right-click** an entry for Open / Edit / Update name / Share / Flag / Family view / Merge / Delete. Sorted by date added or last edited, each entry shows that date (a time for today). The ○ "not met yet" mark is hidden for people who have passed away.
+- **Typing a name to pick someone** (link a person, merge entries, "with" on a life event) shows matching people as you type — names starting with the letters first, with where you met them — arrow keys + Enter to pick. Inside dialogs the list pushes the dialog open rather than floating, so it's never hidden. Quick add lists everyone whose name starts the same as you type.
 
 ### Duplicate check
 While adding (Quick add, and creating someone from Linked people), the app checks names in the background. It flags the same name, a one-letter typo, a nickname match or a maiden-name match, and links to the existing entry. Edit mode also warns when a name is changed to match someone else's.
@@ -106,22 +131,30 @@ While adding (Quick add, and creating someone from Linked people), the app check
 
 - Built by walking family-type relationships from a person, with generations assigned from each type's offset. Two people are enough for a family (e.g. a married couple).
 - **Pets** linked to anyone in the family appear in a "Pets" row ("Golden retriever of Mary & John"). The family list shows "5 + 1 🐾".
-- The tree shows generation rows. Partners sit side by side with a dashed line, and children hang from the middle of their parents' line. Other family links (siblings, cousins) are listed underneath.
+- Generations come from each relationship word ("Grandson" = two down, so a grandmother linked only to you sits two rows up, even before she's linked to your parent).
+- The tree shows generation rows that never wrap (wide trees scroll sideways), ordered by a few up-and-down passes so children sit under their parents, partners side by side (dashed line) and siblings together (a dotted bracket when they don't share a drawn parent). Children hang from the middle of their parents' line. Other family links are listed underneath as sentences ("Wendy Eklund is Adam Rollin's Aunt"), followed by suggested links.
 - An index lists every family group (the most common last names, and the number of people). Click a card to centre on that person; double-click to open their page.
 
-## 9. Home & shortcuts
+## 9. Dashboard & shortcuts
 
-- Home: upcoming birthdays (21 days), flagged people, recently edited.
+- **Dashboard** (the first page, `#/`; the People list is `#/people`): a greeting with a big search box (opens the People list filtered by it) and **+ Add someone**, then:
+  - **At a glance**: people, met, not met yet, remembered (passed away), pets, families, added this month — each opens the People list with that filter.
+  - **Coming up** (30 days): birthdays ("turns 41"), wedding / engagement anniversaries and memorials, with "today" / "tomorrow" / days to go; link to the Calendar.
+  - **On this day**: things from past years on today's date — life events ("You met Jane (at the lake) — 7 years ago"), tags and moves that started, links that began, people you added — plus "later this week, in past years". Exact-day dates only.
+  - **Finish these entries**: people missing a birthday, a photo, a place met (not family), or any phone / email — pick one to see who.
+  - **Reach out**: flagged people, and people whose *Last contacted* is more than 3 months ago (oldest first).
+  - **Recently added** and **recently edited**, with dates.
 - Upcoming wedding/engagement anniversaries (30 days) are shown as a badge on the person's page.
-- Shortcuts: **N** quick add, **/** search, Ctrl+Z / Ctrl+Shift+Z undo / redo.
+- Shortcuts: **Q** (or N) quick add, **F** (or /) search box, Ctrl+Z / Ctrl+Shift+Z undo / redo.
 - Shortcut **E** toggles edit mode on a contact.
 - Quick add: person or pet, first name (required), last name optional. Possible duplicates are shown as you type. **Add & open** creates the entry and opens it in edit mode.
 
 ## 10. Calendar
 
-- A **Calendar** page shows recurring dates with **full names**: birthdays ("John Smith turns 49"), wedding and engagement anniversaries ("John & Mary Smith — 20th wedding anniversary", one entry for both spouses) and memorials (*Passed away*). Other life events with an exact day can be switched on.
+- A **Calendar** page shows recurring dates with **full names**: birthdays ("John Smith turns 49"), wedding and engagement anniversaries ("John & Mary Smith — 20th wedding anniversary", one entry for both spouses) and memorials (*Passed away*). A Wedding / Marriage on one spouse's timeline counts for the couple (the linked spouse is added), and a Husband / Wife / Spouse link with an exact "since" day is a wedding date too.
+- **Life events** show on the day they happened ("John & Mary Smith — Wedding", "Adam Rollin — Graduation", "John Smith is born"), each with an icon. Yearly reminders of other life events (moves, graduations…) can be switched on ("Other yearly events").
 - An anniversary first shows **one year after** the event (no "0th anniversary"); a birthday from the year of birth. The .ics export starts the yearly repeat at the first anniversary.
-- **Navigation**: « » a year, ‹ › a month, month and year pickers, Today, ← / → keys (Shift for a year), and a **Year** view listing every month's occasions (click a month to open it).
+- **Navigation**: « » a year, ‹ › a month, month and year pickers (years listed oldest first, future years further down), Today, ← / → keys (Shift for a year), and a **Year** view listing every month's occasions (click a month to open it).
 - Filters per kind, a **Coming up** list for the next 60 days, and **Export to calendar (.ics)**: yearly repeating all-day events for a phone or desktop calendar (a one-time copy; export again after changes).
 - Only exact-day dates appear (a year-only wedding has no day to repeat on).
 
@@ -180,6 +213,61 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - [x] Relationships lane: links with dates, children and pets from birth, pets through passing; add links from the timeline
 - [x] Lists removed (Flag stays; Search "Tag all results"; old lists become tags)
 
+### Phase 2 — started (Dec 2026)
+- [x] Calendar: *Marriage* life event (= Wedding) with anniversaries; spouse links with a date make anniversaries; life events shown on the day they happened; year picker oldest → newest
+- [x] Timeline: click a decade / year / month to snap-zoom to it; Relationships / Tags lane hints no longer cut off; age ruler numbers spaced to fit (hidden when too crowded)
+- [x] Tags: a new tag is scrolled to, highlighted and focused; duplicates blocked with a "Show" button; dates typed in "Add a tag…" explained; date help only while typing a date; approximate months (`~06/2007`, `6/2007?`)
+- [x] Families: generations from the relationship word (custom "Grandson" etc. fixed by migration v3); only kinship words are family (old "family?" ticks on non-kin words cleared); tree rows ordered under parents, no wrapping; sibling brackets; suggested family links (aunt's child → cousin, etc.)
+
+### Phase 2 — revision 2 (Dec 2026)
+- [x] Born-into family links get "since" = the younger person's birth (overridable, e.g. adoption)
+- [x] Met / Not met yet switch
+- [x] Shortcuts Q (quick add) and F (search)
+- [x] Passed away: age frozen ("died at 85"), age ruler and link bars stop, "would have turned" on the calendar; no description prompt; "Detail" → "Description"
+- [x] Family members: no place met; "Family · your Aunt" in the sidebar
+- [x] Life-event dots blue instead of red
+- [x] Email / phone labels ("Personal") no longer cut off
+- [x] "No contact logged" hidden
+- [x] Whole timeline header bands clickable for snap-zoom
+- [x] Clearer date help under tag dates ("year or date" placeholder)
+
+### Phase 2 — revision 3 (Dec 2026)
+- [x] "Have met / Have not met"; "Passed away on (date) at (age)" with no candle icons (also on the calendar); place met editable for family
+- [x] Share selected people (choose fields, lanes and tags) and import them (add / merge / skip)
+- [x] Social & web links section
+- [x] Tag removal without a confirm box, with an Undo toast
+- [x] Life events with someone else link that person (wedding, engagement, divorce, child's birth, adoption)
+- [x] Place met uses and fills the locations list; "+ put on timeline" as a First met event
+
+### Phase 2 — revision 4 (Dec 2026)
+- [x] Merge two entries (e.g. maiden-name and married-name entries)
+- [x] Web links locked until the ✎ pencil is clicked
+- [x] Clicking a lane no longer fills in a date (the year is a hint)
+- [x] Wedding / divorce asks about name changes
+- [x] No duplicate locations (or tags) with the same name
+- [x] Any number of previous names (birth / maiden, earlier married, earlier legal; private option)
+- [x] Favorites master list in Settings
+
+### Phase 2 — revision 5 (Dec 2026)
+- [x] Met / not met tally in Search results
+- [x] Predictive list of matching people while typing a name (merge, link, life event "with", Quick add); arrow-key navigation
+- [x] No "not met" circle for people who have passed away
+- [x] Timeline add dialog: date hint no longer cut off ("e.g. 2015")
+- [x] Address suggestions: saved addresses always; online street addresses opt-in (Photon / OpenStreetMap)
+- [x] "Update name…" dialog (current name moves into Previous names)
+- [x] Date added / last edited shown next to each person when sorting by those
+
+### Phase 2 — revision 6 (Dec 2026)
+- [x] Photos: drag a picture onto the photo, or paste one (Ctrl+V)
+- [x] Import contacts from a vCard (.vcf) file, photos included (iPhone / iCloud, Google, Outlook)
+- [x] "✓ Saved 2:14 PM" / "Saving…" in the header; warning before closing with unsaved changes
+- [x] Light / Dark / match-computer theme
+- [x] Search folded into the People list (Filters); new **Dashboard** landing page (at a glance, coming up, on this day, finish these entries, reach out, recent)
+- [x] Tags: Enter in an empty date goes straight to the next tag
+- [x] Tag categories replace custom lanes (Life events, Location, Relationships first; one lane per category)
+- [x] Address lookup: Geoapify option (more house numbers) alongside Photon
+- [x] Replacing a middle name keeps the old name as a previous name
+- [x] Chosen family (godchild, mentee…) in the family view: their generation, off to the side, no line
 ### Round 5 — done (Dec 2026)
 - [x] Phone icons (PNG, maskable, iPhone home-screen icon) and install meta tags
 - [x] GitHub Pages publishing workflow (needs Pages switched on — SETUP.md)
@@ -191,8 +279,19 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - [x] Keep-in-touch reminders are opt-in per person ("No reminders" by default; every 2 weeks / month / 3 months / 6 months / year). Due people show on Home ("Time to reach out"), in a strip above the phone people list, and as a badge on their page; "✓ Done" logs Last contacted today. Decision: opt-in cadence instead of an "acquaintance" checkbox, so marginal contacts never generate reminders.
 - [x] Birth order without birthdays: siblings (shared parents or Brother/Sister/Sibling links) can be put in order oldest→youngest ("Birth order…" in Relationships and Families). Shows "Oldest of 3 siblings" badges, "· older / · younger" on sibling links, and orders family rows. Manual order wins over birthdays (a warning shows if they disagree).
 
+### Merge of the two threads — done (Dec 2026)
+Phase 2 (revisions 1–6) was built on a branch alongside rounds 5–6 and never merged; both are now combined.
+- [x] Dashboard's "Reach out" card uses the opt-in keep-in-touch list (plus Flagged) instead of "everyone not contacted for 3 months"
+- [x] Birth order feeds the Phase 2 family-tree layout (siblings under the same parents oldest → youngest) and the card subtitles
+- [x] Sibling detection uses the kinship words (Mom, Half-brother… count; step-, in-law and chosen family don't)
+- [x] Keep-in-touch reminders and "Contacted today" are hidden for people who have passed away
+- [x] Sync badge: Google Drive status when Drive is on, otherwise "✓ Saved 2:14 PM" for a linked file
+- [x] Phones: Dashboard layout fixed (search box, cards one column); Settings tables scroll sideways with typeable boxes
+- [x] Timeline: dragging on the decade/year header scrolls; a plain click still snap-zooms
+
 ### Ideas for next phases
-- [ ] Import from phone contacts (vCard `.vcf`) and export vCard
+- [x] Import from phone contacts (vCard `.vcf`) — done in revision 6
+- [ ] Export vCard
 - [ ] Reminders / notifications for birthdays and anniversaries (the .ics export covers most of this for now)
 - [ ] Global timeline: "everyone tagged X over time" across people
 - [ ] Optional end-to-end-encrypted sync file (password)

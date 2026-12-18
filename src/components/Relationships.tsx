@@ -1,8 +1,9 @@
 import { useId, useMemo, useState } from 'react';
-import { addPerson, addRelationship, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
+import { acceptSuggestions, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
-import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type LooseDate, siblingGroup, sortKey } from '../util';
+import { birthStart, guessType, suggestLinks, type SuggestedLink } from '../kinship';
+import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type LooseDate, matchPeople, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
 import { Avatar, LooseDateInput, Modal } from './ui';
 
@@ -46,61 +47,66 @@ export function PersonPicker(props: {
   allowCreate?: boolean;
   /** last name to suggest for a new entry typed as a first name only (e.g. a spouse) */
   familyName?: string;
+  autoFocus?: boolean;
 }) {
   const db = useDB();
   const [text, setText] = useState('');
+  const [active, setActive] = useState(0);
   const [newKind, setNewKind] = useState<PersonKind>('person');
-  const matches = useMemo(() => {
-    const words = text.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    return db.people
-      .filter((p) => p.id !== props.excludeId)
-      .filter((p) => {
-        const hay = `${p.firstName} ${p.middleName} ${p.lastName} ${p.nickname} ${p.formerName}`.toLowerCase();
-        return words.every((w) => hay.includes(w));
-      })
-      .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
-      .slice(0, 8);
-  }, [db.people, text, props.excludeId]);
+  const matches = useMemo(() => matchPeople(db.people, text, props.excludeId), [db.people, text, props.excludeId]);
 
   const [first, ...rest] = text.trim().split(/\s+/);
   const typedLast = rest.join(' ');
   // "Mark" on Linda Duba's page → offer "Mark Duba" as well as plain "Mark".
   const options: { first: string; last: string }[] = [];
-  if (first) {
+  if (first && props.allowCreate) {
     if (!typedLast && props.familyName && newKind === 'person') options.push({ first, last: props.familyName });
     options.push({ first, last: typedLast });
   }
   const dupes = first ? findDuplicates(db.people, first, typedLast || props.familyName || '', props.excludeId) : [];
   const shownIds = new Set(matches.map((m) => m.id));
+  const total = matches.length + options.length;
+  const cur = Math.min(active, Math.max(total - 1, 0));
 
+  const pick = (p: Person) => { props.onPick(p); setText(''); setActive(0); };
   const create = (o: { first: string; last: string }) => {
     // Someone added from another person's page usually hasn't been met yet.
     const p = addPerson({ firstName: o.first, lastName: o.last, kind: newKind, met: false });
-    props.onPick(p);
-    setText('');
+    pick(p);
   };
+  const choose = (i: number) => {
+    if (i < matches.length) pick(matches[i]);
+    else if (options[i - matches.length]) create(options[i - matches.length]);
+  };
+  const family = useMemo(() => new Set(db.relationships.filter((r) => r.fromId === db.selfId || r.toId === db.selfId).map((r) => (r.fromId === db.selfId ? r.toId : r.fromId))), [db]);
+  const sub = (p: Person) => p.kind === 'pet' ? `🐾 ${p.species || 'pet'}`
+    : p.id === db.selfId ? 'you' : p.placeMet || (family.has(p.id) ? 'linked to you' : '') || (p.met ? '' : 'not met yet');
   return (
     <div className="person-picker">
-      <input value={text} placeholder={props.placeholder || 'Type a name…'} onChange={(e) => setText(e.target.value)}
+      <input value={text} placeholder={props.placeholder || 'Type a name…'} autoFocus={props.autoFocus}
+        role="combobox" aria-expanded={!!text.trim()} aria-autocomplete="list"
+        onChange={(e) => { setText(e.target.value); setActive(0); }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            if (matches[0]) { props.onPick(matches[0]); setText(''); } else if (props.allowCreate && options[0]) create(options[0]);
-          }
+          if (e.key === 'ArrowDown' && total) { e.preventDefault(); setActive((cur + 1) % total); }
+          else if (e.key === 'ArrowUp' && total) { e.preventDefault(); setActive((cur - 1 + total) % total); }
+          else if (e.key === 'Escape' && text) { e.stopPropagation(); setText(''); }
+          else if (e.key === 'Enter' && total) { e.preventDefault(); choose(cur); }
         }} />
       {text.trim() && (
-        <div className="picker-menu">
-          {matches.map((p) => (
-            <button key={p.id} onClick={() => { props.onPick(p); setText(''); }}>
-              <Avatar person={p} size={22} /> {displayName(p)}
-              {p.kind === 'pet' && <span className="muted small">🐾 {p.species || 'pet'}</span>}
+        <div className="picker-menu" role="listbox">
+          {matches.length === 0 && <div className="picker-note muted small">No one called “{text.trim()}” yet.</div>}
+          {matches.map((p, i) => (
+            <button key={p.id} role="option" aria-selected={i === cur} className={i === cur ? 'active' : ''}
+              onMouseEnter={() => setActive(i)} onClick={() => pick(p)}>
+              <Avatar person={p} size={22} /> <span className="pm-name">{displayName(p)}</span>
+              {sub(p) && <span className="muted small pm-sub">{sub(p)}</span>}
             </button>
           ))}
           {props.allowCreate && (
             <>
-              {matches.length === 0 && <div className="picker-note muted small">No one called “{text.trim()}” yet.</div>}
-              {options.map((o) => (
-                <button key={`${o.first}|${o.last}`} className="create" onClick={() => create(o)}>
+              {options.map((o, j) => (
+                <button key={`${o.first}|${o.last}`} className={matches.length + j === cur ? 'create active' : 'create'}
+                  onMouseEnter={() => setActive(matches.length + j)} onClick={() => create(o)}>
                   + New {newKind === 'pet' ? 'pet' : 'entry'} “{[o.first, o.last].filter(Boolean).join(' ')}”
                 </button>
               ))}
@@ -111,7 +117,7 @@ export function PersonPicker(props: {
                 <div className="picker-note small">
                   <strong>Possible duplicates:</strong>{' '}
                   {dupes.filter((d) => !shownIds.has(d.person.id)).map((d) => (
-                    <button key={d.person.id} className="link" onClick={() => { props.onPick(d.person); setText(''); }}>
+                    <button key={d.person.id} className="link" onClick={() => pick(d.person)}>
                       {displayName(d.person)} ({d.reason.toLowerCase()})
                     </button>
                   ))}
@@ -155,6 +161,8 @@ export interface RelBar {
   link: LinkView;
   /** the start date comes from a birthday, not from the link itself */
   auto: boolean;
+  /** where an automatic start comes from: "Kim’s birth", "the wedding date" */
+  autoFrom?: string;
 }
 
 const deathDate = (db: Database, personId: string) =>
@@ -172,26 +180,31 @@ export function relationshipBars(db: Database, person: Person): RelBar[] {
     let start = rel.start || '';
     let startPrecision = rel.startPrecision;
     let auto = false;
+    let autoFrom = '';
     if (!start) {
-      const younger = (db.relationshipTypes.find((t) => t.name.toLowerCase() === label.toLowerCase())?.generation || 0) > 0;
-      if ((other.kind === 'pet' || younger) && other.birthday && !other.birthday.startsWith('--')) {
-        start = other.birthday; startPrecision = undefined; auto = true;
+      const born = other.kind === 'pet' && other.birthday && !other.birthday.startsWith('--')
+        ? { date: other.birthday, person: other } : birthStart(db, person.id, other.id, label);
+      if (born) {
+        start = born.date; startPrecision = undefined; auto = true;
+        autoFrom = `${born.person.id === db.selfId ? 'your' : `${born.person.firstName || displayName(born.person)}’s`} birth`;
       } else {
         // Spouses: a Wedding on both timelines with the same date.
-        const wed = db.timeline.find((t) => t.personId === person.id && t.eventType === 'Wedding' && t.start &&
-          db.timeline.some((o) => o.personId === other.id && o.eventType === 'Wedding' && o.start === t.start));
-        if (wed) { start = wed.start; startPrecision = wed.startPrecision; auto = true; }
+        const isWed = (e?: string) => e === 'Wedding' || e === 'Marriage';
+        const wed = db.timeline.find((t) => t.personId === person.id && isWed(t.eventType) && t.start &&
+          db.timeline.some((o) => o.personId === other.id && isWed(o.eventType) && o.start === t.start));
+        if (wed) { start = wed.start; startPrecision = wed.startPrecision; auto = true; autoFrom = 'the wedding date'; }
       }
     }
     if (!start) continue;
     let end = rel.end || 'present';
     let endPrecision = rel.endPrecision;
     if (end === 'present') {
-      const died = deathDate(db, other.id);
+      // Ends when either of them passed away (whichever came first).
+      const died = [deathDate(db, other.id), deathDate(db, person.id)].filter(Boolean).sort((a, b) => a!.start.localeCompare(b!.start))[0];
       if (died) { end = died.start; endPrecision = died.startPrecision; }
     }
     out.push({
-      link, auto,
+      link, auto, autoFrom,
       item: {
         id: `rel-${rel.id}`, personId: person.id, laneId: 'lane-people', start, end, startPrecision, endPrecision,
         approx: rel.approx, note: '', text: `${other.kind === 'pet' ? '🐾 ' : ''}${other.id === db.selfId ? 'You' : displayName(other)} · ${label}`,
@@ -243,7 +256,7 @@ export function LinkDialog({ person, link, onClose, onOpen }: { person: Person; 
           </div>
           <p className="muted small">
             A year is enough (2005), ~ for approximate. Blank “through” = still true.
-            {bar?.auto && ` Without a date, it starts on ${bar.item.start === link.other.birthday ? `${link.other.firstName || 'their'}’s birthday` : 'the wedding date'}.`}
+            {bar?.auto && ` Without a date, it starts at ${bar.autoFrom}.`}
             {' '}It ends when {link.other.kind === 'pet' ? 'the pet' : 'they'} passed away, if that’s on their timeline.
           </p>
         </div>
@@ -264,8 +277,12 @@ export function LinkForm({ person, onDone, initialStart }: {
   const [type, setType] = useState('');
   const [inverse, setInverse] = useState('');
   const [inverseTouched, setInverseTouched] = useState(false);
-  const [family, setFamily] = useState(true);
-  const [since, setSince] = useState<LooseDate | null>(initialStart || null);
+  const [familyChoice, setFamily] = useState<boolean | null>(null);
+  // Only kinship words (Mother, Cousin, Grandson…) count as family unless you say otherwise.
+  const family = familyChoice ?? guessType(type).family;
+  const [since, setSinceRaw] = useState<LooseDate | null>(initialStart || null);
+  const [sinceTouched, setSinceTouched] = useState(!!initialStart);
+  const setSince = (v: LooseDate | null) => { setSinceRaw(v); setSinceTouched(true); };
   const [until, setUntil] = useState<LooseDate | null>(null);
   const self = db.people.find((p) => p.id === db.selfId);
   const known = db.relationshipTypes.find((r) => r.name.toLowerCase() === type.trim().toLowerCase());
@@ -279,8 +296,15 @@ export function LinkForm({ person, onDone, initialStart }: {
 
   const chooseType = (t: string) => {
     setType(t);
-    if (!inverseTouched) setInverse(inverseOf(db, t));
+    setFamily(null);
+    if (!inverseTouched) setInverse(inverseOf(db, t) || guessType(t).inverse);
   };
+
+  // Family you're born into (sibling, parent, aunt, cousin…): "since" fills in with the younger
+  // person's birth until you type something else (e.g. an adoption date) or clear it.
+  const born = target && type.trim() && !sinceTouched ? birthStart(db, person.id, target.id, type.trim()) : null;
+  const sinceShown: LooseDate | null = sinceTouched ? since : born ? { date: born.date, precision: 'day', approx: false } : null;
+  const bornName = born ? (born.person.id === db.selfId ? 'your' : `${born.person.firstName || displayName(born.person)}’s`) : '';
 
   const save = () => {
     if (!target || !type.trim()) return;
@@ -289,12 +313,12 @@ export function LinkForm({ person, onDone, initialStart }: {
     const cur = getDB();
     // Remember new relationship words for next time.
     const add = [];
-    if (!cur.relationshipTypes.some((r) => r.name.toLowerCase() === t.toLowerCase())) add.push({ name: t, inverse: inv, family, generation: 0 });
+    if (!cur.relationshipTypes.some((r) => r.name.toLowerCase() === t.toLowerCase())) add.push({ name: t, inverse: inv, family, generation: family ? guessType(t).generation : 0 });
     if (inv && !cur.relationshipTypes.some((r) => r.name.toLowerCase() === inv.toLowerCase()) && inv.toLowerCase() !== t.toLowerCase()) {
-      add.push({ name: inv, inverse: t, family, generation: 0 });
+      add.push({ name: inv, inverse: t, family, generation: family ? guessType(inv).generation || -guessType(t).generation : 0 });
     }
     if (add.length) setRelationshipTypes([...cur.relationshipTypes, ...add]);
-    addRelationship(person.id, target.id, t, inv, toDates(since, until));
+    addRelationship(person.id, target.id, t, inv, toDates(sinceShown, until));
     onDone();
   };
 
@@ -335,11 +359,12 @@ export function LinkForm({ person, onDone, initialStart }: {
         <span>When (optional — puts it on the timeline)</span>
         <div className="tag-period-row">
           <span className="muted small">Since</span>
-          <LooseDateInput value={since?.date || ''} precision={since?.precision} approx={since?.approx} edge="start" ariaLabel="Since"
-            placeholder="mm/dd/yyyy" onCommit={setSince} />
+          <LooseDateInput value={sinceShown?.date || ''} precision={sinceShown?.precision} approx={sinceShown?.approx} edge="start" ariaLabel="Since"
+            placeholder="year or date" onCommit={setSince} />
           <span className="muted small">through</span>
           <LooseDateInput value={until?.date || ''} precision={until?.precision} edge="end" ariaLabel="Until" placeholder="now" presentWords onCommit={setUntil} />
         </div>
+        {born && <p className="muted small auto-since">Filled in from {bornName} birth ({fmtFuzzy(born.date)}). Change it if the relationship started later — an adoption, for example — or clear it for no date.</p>}
       </div>
       <div className="row">
         <button onClick={onDone}>Cancel</button>
@@ -393,7 +418,41 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
         </button>
       )}
       {ordering && <BirthOrderDialog personId={person.id} onClose={() => setOrdering(false)} />}
+      <SuggestedLinks personIds={[person.id]} />
       {open && <LinkDialog person={person} link={open} onClose={() => setOpen(null)} onOpen={onOpen} />}
+    </div>
+  );
+}
+
+/** "Wendy is Julie’s sister and Adam’s mother is Julie, so Wendy is Adam’s Aunt" → Add / No. */
+export function SuggestedLinks({ personIds, title = 'Suggested family links' }: { personIds: string[]; title?: string }) {
+  const db = useDB();
+  const list = useMemo(() => suggestLinks(db, personIds), [db, personIds.join(',')]);
+  if (!list.length) return null;
+  const name = (id: string) => (id === db.selfId ? 'You' : displayName(db.people.find((p) => p.id === id)!));
+  const accept = (xs: SuggestedLink[]) => acceptSuggestions(xs);
+  const isAre = (id: string) => (id === db.selfId ? 'are' : 'is');
+  const whose = (id: string) => (id === db.selfId ? 'your' : `${name(id)}’s`);
+  return (
+    <div className="suggested-links">
+      <div className="row">
+        <strong className="small">{title}</strong>
+        <span className="muted small">worked out from the links you have</span>
+        <span className="spacer" />
+        {list.length > 1 && <button className="small" onClick={() => accept(list)}>Add all {list.length}</button>}
+      </div>
+      <ul>
+        {list.map((s) => (
+          <li key={s.key}>
+            <span className="suggest-text">{name(s.bId)} {isAre(s.bId)} {whose(s.aId)} <strong>{s.aToB}</strong>
+              <span className="muted small"> (via {s.via === db.selfId ? "you" : name(s.via)})</span></span>
+            <span className="suggest-actions">
+              <button className="small primary" onClick={() => accept([s])}>Add</button>
+              <button className="small" title="Don’t suggest this again" onClick={() => dismissSuggestion(s.key)}>Not right</button>
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

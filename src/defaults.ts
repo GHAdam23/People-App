@@ -1,4 +1,5 @@
 import type { Database, Lane, Person, RelationshipType } from './types';
+import { kinGeneration, kinInverse, kinWord, parseKin } from './kinship';
 import { nowStamp, uid } from './util';
 
 export const DEFAULT_EVENT_TYPES = [
@@ -6,6 +7,7 @@ export const DEFAULT_EVENT_TYPES = [
   'Last contacted',
   'Engagement',
   'Wedding',
+  'Marriage',
   'Child’s birth',
   'Adoption',
   'Graduation',
@@ -37,12 +39,31 @@ export const DEFAULT_RELATIONSHIP_TYPES: RelationshipType[] = [
   { name: 'Grandmother', inverse: 'Grandchild', family: true, generation: -2 },
   { name: 'Grandfather', inverse: 'Grandchild', family: true, generation: -2 },
   { name: 'Grandchild', inverse: 'Grandparent', family: true, generation: 2 },
+  { name: 'Grandson', inverse: 'Grandparent', family: true, generation: 2 },
+  { name: 'Granddaughter', inverse: 'Grandparent', family: true, generation: 2 },
+  { name: 'Great-grandparent', inverse: 'Great-grandchild', family: true, generation: -3 },
+  { name: 'Great-grandchild', inverse: 'Great-grandparent', family: true, generation: 3 },
   { name: 'Aunt/Uncle', inverse: 'Niece/Nephew', family: true, generation: -1 },
+  { name: 'Aunt', inverse: 'Niece/Nephew', family: true, generation: -1 },
+  { name: 'Uncle', inverse: 'Niece/Nephew', family: true, generation: -1 },
   { name: 'Niece/Nephew', inverse: 'Aunt/Uncle', family: true, generation: 1 },
+  { name: 'Niece', inverse: 'Aunt/Uncle', family: true, generation: 1 },
+  { name: 'Nephew', inverse: 'Aunt/Uncle', family: true, generation: 1 },
   { name: 'Cousin', inverse: 'Cousin', family: true, generation: 0 },
   { name: 'In-law', inverse: 'In-law', family: true, generation: 0 },
+  { name: 'Parent-in-law', inverse: 'Child-in-law', family: true, generation: -1 },
+  { name: 'Mother-in-law', inverse: 'Child-in-law', family: true, generation: -1 },
+  { name: 'Father-in-law', inverse: 'Child-in-law', family: true, generation: -1 },
+  { name: 'Child-in-law', inverse: 'Parent-in-law', family: true, generation: 1 },
+  { name: 'Daughter-in-law', inverse: 'Parent-in-law', family: true, generation: 1 },
+  { name: 'Son-in-law', inverse: 'Parent-in-law', family: true, generation: 1 },
+  { name: 'Sibling-in-law', inverse: 'Sibling-in-law', family: true, generation: 0 },
+  { name: 'Sister-in-law', inverse: 'Sibling-in-law', family: true, generation: 0 },
+  { name: 'Brother-in-law', inverse: 'Sibling-in-law', family: true, generation: 0 },
   { name: 'Step-parent', inverse: 'Step-child', family: true, generation: -1 },
   { name: 'Step-child', inverse: 'Step-parent', family: true, generation: 1 },
+  { name: 'Stepmother', inverse: 'Step-child', family: true, generation: -1 },
+  { name: 'Stepfather', inverse: 'Step-child', family: true, generation: -1 },
   { name: 'Pet', inverse: 'Owner', family: true, generation: 0 },
   { name: 'Owner', inverse: 'Pet', family: true, generation: 0 },
   { name: 'Friend', inverse: 'Friend', family: false, generation: 0 },
@@ -52,15 +73,31 @@ export const DEFAULT_RELATIONSHIP_TYPES: RelationshipType[] = [
   { name: 'Employee', inverse: 'Boss', family: false, generation: 0 },
   { name: 'Classmate', inverse: 'Classmate', family: false, generation: 0 },
   { name: 'Teammate', inverse: 'Teammate', family: false, generation: 0 },
-  { name: 'Mentor', inverse: 'Mentee', family: false, generation: 0 },
-  { name: 'Mentee', inverse: 'Mentor', family: false, generation: 0 },
+  { name: 'Mentor', inverse: 'Mentee', family: true, chosen: true, generation: -1 },
+  { name: 'Mentee', inverse: 'Mentor', family: true, chosen: true, generation: 1 },
+  { name: 'Godparent', inverse: 'Godchild', family: true, chosen: true, generation: -1 },
+  { name: 'Godmother', inverse: 'Godchild', family: true, chosen: true, generation: -1 },
+  { name: 'Godfather', inverse: 'Godchild', family: true, chosen: true, generation: -1 },
+  { name: 'Godchild', inverse: 'Godparent', family: true, chosen: true, generation: 1 },
+  { name: 'Goddaughter', inverse: 'Godparent', family: true, chosen: true, generation: 1 },
+  { name: 'Godson', inverse: 'Godparent', family: true, chosen: true, generation: 1 },
+  { name: 'Chosen family', inverse: 'Chosen family', family: true, chosen: true, generation: 0 },
+  { name: 'Roommate', inverse: 'Roommate', family: false, generation: 0 },
+  { name: 'Best friend', inverse: 'Best friend', family: false, generation: 0 },
 ];
 
+export const DEFAULT_FAVORITE_TYPES = [
+  'Food', 'Restaurant', 'Dessert', 'Candy / snack', 'Drink', 'Coffee order', 'Color', 'Flower', 'Music', 'Band / artist', 'Song',
+  'Book', 'Author', 'Movie', 'TV show', 'Podcast', 'Game', 'Activity', 'Hobby', 'Sport', 'Sports team', 'Place', 'Vacation spot',
+  'Holiday', 'Season', 'Animal', 'Store', 'Scent', 'Quote',
+];
+
+/** Built-in lanes; tag categories go between Relationships and the general Tags lane. */
 export const DEFAULT_LANES: Lane[] = [
   { id: 'lane-events', name: 'Life events', kind: 'events', builtIn: true },
-  { id: 'lane-tags', name: 'Tags', kind: 'tags', builtIn: true },
   { id: 'lane-locations', name: 'Location', kind: 'locations', builtIn: true },
   { id: 'lane-people', name: 'Relationships', kind: 'people', builtIn: true },
+  { id: 'lane-tags', name: 'Tags', kind: 'tags', builtIn: true },
 ];
 
 export const TAG_COLORS = [
@@ -72,7 +109,7 @@ export const FLAGGED_LIST_ID = 'list-flagged';
 
 export function emptyDatabase(): Database {
   return {
-    version: 2,
+    version: 6,
     selfId: '',
     people: [],
     relationships: [],
@@ -81,6 +118,7 @@ export function emptyDatabase(): Database {
     lists: [{ id: FLAGGED_LIST_ID, name: 'Flagged' }],
     lanes: DEFAULT_LANES.map((l) => ({ ...l })),
     eventTypes: [...DEFAULT_EVENT_TYPES],
+    favoriteTypes: [...DEFAULT_FAVORITE_TYPES],
     relationshipTypes: DEFAULT_RELATIONSHIP_TYPES.map((r) => ({ ...r })),
     timeline: [],
     deleted: {},
@@ -101,6 +139,7 @@ export function newPerson(patch: Partial<Person> = {}): Person {
     middleName: '',
     lastName: '',
     formerName: '',
+    previousNames: [],
     nickname: '',
     photo: '',
     phones: [],
@@ -109,6 +148,7 @@ export function newPerson(patch: Partial<Person> = {}): Person {
     birthday: '',
     placeMet: '',
     favorites: [],
+    links: [],
     customFields: [],
     attachments: [],
     notes: '',
@@ -151,6 +191,7 @@ export function normalize(db: Partial<Database>): Database {
   }
   out.lists = [{ id: FLAGGED_LIST_ID, name: 'Flagged' }];
   if (!db.eventTypes) out.eventTypes = base.eventTypes;
+  if (!db.favoriteTypes) out.favoriteTypes = base.favoriteTypes;
   if (!db.relationshipTypes) out.relationshipTypes = base.relationshipTypes;
   out.deleted = db.deleted || {};
   out.selfId = db.selfId && out.people.some((p) => p.id === db.selfId) ? db.selfId : '';
@@ -162,6 +203,8 @@ export function normalize(db: Partial<Database>): Database {
     return x;
   });
   out.lanes = out.lanes.filter((l) => !l.personId || out.people.some((p) => p.id === l.personId));
+  // A tag whose category was deleted (e.g. on another device) goes back to "Tags".
+  out.tags = out.tags.map((t) => (t.categoryId && !out.lanes.some((l) => l.id === t.categoryId) ? (({ categoryId: _c, ...rest }) => rest)(t) : t));
   // A lane can't be removed from one contact if it's one of the core lanes.
   out.lanes = out.lanes.map((l) => (l.hiddenFor && (l.kind === 'events' || l.kind === 'tags') ? { ...l, hiddenFor: undefined } : l));
   if ((db.version || 1) < 2) {
@@ -174,6 +217,110 @@ export function normalize(db: Partial<Database>): Database {
     });
     for (const d of DEFAULT_RELATIONSHIP_TYPES) if (!names.has(d.name.toLowerCase())) out.relationshipTypes.push({ ...d });
   }
-  out.version = 2;
-  return out;
+  if ((db.version || 1) < 3) {
+    // v3: only kinship words are family links (a "family?" box used to start ticked, so
+    // words like Roommate or Best friend became family); kin words get their generation
+    // (a typed "Grandson" used to sit in your own generation); new default words; "Marriage".
+    const defaults = new Map(DEFAULT_RELATIONSHIP_TYPES.map((t) => [t.name.toLowerCase(), t]));
+    out.relationshipTypes = out.relationshipTypes.map((t) => {
+      const d = defaults.get(t.name.toLowerCase());
+      if (d && !d.family) return { ...t, family: false };
+      if (d) return t.family && !t.generation && d.generation ? { ...t, generation: d.generation } : t;
+      const k = parseKin(t.name);
+      if (!k) return t.family ? { ...t, family: false } : t;
+      return { ...t, family: true, generation: t.generation || kinGeneration(k.kin), inverse: t.inverse || kinWord(kinInverse(k.kin), undefined) };
+    });
+    const names = new Set(out.relationshipTypes.map((t) => t.name.toLowerCase()));
+    for (const d of DEFAULT_RELATIONSHIP_TYPES) if (!names.has(d.name.toLowerCase())) out.relationshipTypes.push({ ...d });
+    if (!out.eventTypes.some((e) => e.toLowerCase() === 'marriage')) {
+      const i = out.eventTypes.indexOf('Wedding');
+      out.eventTypes = [...out.eventTypes];
+      out.eventTypes.splice(i < 0 ? out.eventTypes.length : i + 1, 0, 'Marriage');
+    }
+  }
+  if ((db.version || 1) < 4) {
+    // v4: places where people were met join the list of locations.
+    const have = new Set(out.places.map((p) => p.name.trim().toLowerCase()));
+    for (const p of out.people) {
+      const n = p.placeMet.trim();
+      if (n && !have.has(n.toLowerCase())) { have.add(n.toLowerCase()); out.places = [...out.places, { id: uid(), name: n }]; }
+    }
+  }
+  // v5: the single "maiden / former name" becomes the first previous name.
+  out.people = out.people.map((p) => {
+    if (!p.formerName.trim()) return p;
+    const parts = p.formerName.trim().split(/\s+/);
+    const last = parts.pop() || '';
+    const first = parts.join(' ');
+    return { ...p, formerName: '', previousNames: [...p.previousNames, { id: `pn-${p.id}`, kind: 'birth', firstName: first === p.firstName ? '' : first, lastName: last }] };
+  });
+  if ((db.version || 1) < 6) {
+    // v6: custom lanes become tag categories. Each entry's text becomes a tag in that
+    // category (with the same dates), and the core lanes go first, general Tags last.
+    let tags = [...out.tags];
+    let timeline = out.timeline;
+    for (const l of out.lanes.filter((x) => x.kind === 'custom')) {
+      timeline = timeline.map((t) => {
+        if (t.laneId !== l.id) return t;
+        const name = (t.text || '').trim() || l.name;
+        let tag = tags.find((x) => x.name.trim().toLowerCase() === name.toLowerCase());
+        if (!tag) { tag = { id: `tag-${t.id}`, name, color: TAG_COLORS[tags.length % TAG_COLORS.length], categoryId: l.id }; tags.push(tag); }
+        else if (!tag.categoryId) { const c = { ...tag, categoryId: l.id }; tags = tags.map((x) => (x.id === c.id ? c : x)); tag = c; }
+        return { ...t, laneId: 'lane-tags', tagId: tag.id, text: undefined };
+      });
+    }
+    out.tags = tags;
+    out.timeline = timeline;
+    const cats = out.lanes.filter((x) => !x.builtIn).map((x): Lane => ({ id: x.id, name: x.name, kind: 'tags', builtIn: false }));
+    const core = (id: string) => out.lanes.find((x) => x.id === id) || DEFAULT_LANES.find((x) => x.id === id)!;
+    out.lanes = [core('lane-events'), core('lane-locations'), core('lane-people'), ...cats, core('lane-tags')];
+  }
+  if ((db.version || 1) < 6) {
+    // v6: godparents, mentors and "chosen family" join the family view without a line.
+    const defaults = new Map(DEFAULT_RELATIONSHIP_TYPES.map((t) => [t.name.toLowerCase(), t]));
+    out.relationshipTypes = out.relationshipTypes.map((t) => {
+      const d = defaults.get(t.name.toLowerCase());
+      if (d?.chosen) return { ...t, family: true, chosen: true, generation: t.generation || d.generation };
+      const k = parseKin(t.name)?.kin;
+      return k === 'godparent' || k === 'godchild' ? { ...t, family: true, chosen: true } : t;
+    });
+    const names = new Set(out.relationshipTypes.map((t) => t.name.toLowerCase()));
+    for (const d of DEFAULT_RELATIONSHIP_TYPES) if (d.chosen && !names.has(d.name.toLowerCase())) out.relationshipTypes.push({ ...d });
+  }
+  out.dismissedSuggestions = db.dismissedSuggestions || [];
+  out.version = 6;
+  return dedupeNamed(out);
+}
+
+/**
+ * One location / tag per name. Two devices (or an old file being upgraded) can each create
+ * "Duluth"; the copies are folded into the first and every entry pointing at them is moved.
+ */
+export function dedupeNamed(db: Database): Database {
+  const fold = <T extends { id: string; name: string }>(xs: T[]) => {
+    const byName = new Map<string, T>();
+    const remap = new Map<string, string>();
+    for (const x of xs) {
+      const k = x.name.trim().toLowerCase();
+      const first = byName.get(k);
+      if (first) remap.set(x.id, first.id); else byName.set(k, x);
+    }
+    return { list: [...byName.values()], remap };
+  };
+  const places = fold(db.places);
+  const tags = fold(db.tags);
+  if (!places.remap.size && !tags.remap.size) return db;
+  const deleted = { ...db.deleted };
+  [...places.remap.keys(), ...tags.remap.keys()].forEach((id) => { deleted[id] = db.savedAt || new Date().toISOString(); });
+  return {
+    ...db,
+    places: places.list,
+    tags: tags.list,
+    timeline: db.timeline.map((t) => {
+      const placeId = t.placeId && places.remap.get(t.placeId);
+      const tagId = t.tagId && tags.remap.get(t.tagId);
+      return placeId || tagId ? { ...t, ...(placeId ? { placeId } : {}), ...(tagId ? { tagId } : {}) } : t;
+    }),
+    deleted,
+  };
 }
