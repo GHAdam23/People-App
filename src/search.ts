@@ -1,5 +1,5 @@
 import type { Database, Person, TimelineItem } from './types';
-import { dayNum, overlaps, previousNamesText } from './util';
+import { dayNum, overlaps, passedAway, previousNamesText } from './util';
 
 export interface Query {
   text: string;
@@ -18,6 +18,8 @@ export interface Query {
   hasPhoto: 'any' | 'yes' | 'no';
   met: 'any' | 'yes' | 'no';
   kind: 'any' | 'person' | 'pet';
+  /** living, or remembered (passed away) */
+  living: 'any' | 'living' | 'remembered';
 }
 
 export const emptyQuery = (): Query => ({
@@ -34,13 +36,14 @@ export const emptyQuery = (): Query => ({
   hasPhoto: 'any',
   met: 'any',
   kind: 'any',
+  living: 'any',
 });
 
 export function isEmptyQuery(q: Query) {
   return (
     !q.text.trim() && !q.tagIds.length && !q.placeIds.length && !q.eventTypes.length &&
     !q.flagged && !q.relTypes.length && !q.from && !q.to && !q.birthdayMonth && q.hasPhoto === 'any' &&
-    q.met === 'any' && q.kind === 'any'
+    q.met === 'any' && q.kind === 'any' && q.living === 'any'
   );
 }
 
@@ -62,7 +65,7 @@ export function personText(p: Person, db: Database): string {
   const lv = (xs: { label: string; value: string }[]) => xs.map((x) => `${x.label} ${x.value}`).join(' ');
   const items = db.timeline.filter((t) => t.personId === p.id);
   return [
-    p.title, p.firstName, p.middleName, p.lastName, p.suffix, previousNamesText(p), p.nickname, p.species, p.placeMet, p.notes,
+    p.title, p.firstName, p.middleName, p.lastName, p.suffix, previousNamesText(p), p.nickname, p.species, p.breed || '', p.placeMet, p.notes,
     lv(p.phones), lv(p.emails), lv(p.addresses), lv(p.favorites), lv(p.customFields), lv(p.links || []),
     p.attachments.map((a) => a.name).join(' '),
     items.map((t) => `${t.text || ''} ${t.note} ${t.eventType || ''}`).join(' '),
@@ -101,6 +104,7 @@ export function runQuery(db: Database, q: Query): Hit[] {
     if (q.met === 'yes' && !p.met) continue;
     if (q.met === 'no' && p.met) continue;
     if (q.kind !== 'any' && p.kind !== q.kind) continue;
+    if (q.living !== 'any' && !!passedAway(db, p.id) !== (q.living === 'remembered')) continue;
     if (q.birthdayMonth) {
       const parts = p.birthday.split('-');
       if (!p.birthday || Number(parts[parts.length - 2]) !== q.birthdayMonth) continue;

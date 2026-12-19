@@ -91,7 +91,7 @@ function memories(db: Database): { today: Memory[]; week: Memory[] } {
   return { today: out.filter((m) => m.offset === 0), week: out.filter((m) => m.offset > 0) };
 }
 
-export function Dashboard({ onQuickAdd }: { onQuickAdd: () => void }) {
+export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; onBulkAdd: () => void }) {
   const db = useDB();
   const [search, setSearch] = useState('');
   const self = db.people.find((p) => p.id === db.selfId);
@@ -155,25 +155,29 @@ export function Dashboard({ onQuickAdd }: { onQuickAdd: () => void }) {
   return (
     <div className="dashboard">
       <div className="dash-top">
-        <h1>{greeting()}{self?.firstName ? `, ${self.firstName}` : ''}.</h1>
+        <div className="dash-hello">
+          <h1>{greeting()}{self?.firstName ? <>, <span className="hello-name">{self.firstName}</span></> : ''}.</h1>
+          <p className="muted">{humans.length} {humans.length === 1 ? 'person' : 'people'} in your circle{coming.length ? ` · ${coming.length} coming up this month` : ''}.</p>
+        </div>
         <div className="dash-search">
           <input type="search" value={search} placeholder="Find someone — a name, a place, anything…" aria-label="Find someone"
             onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && runSearch()} />
           <button onClick={runSearch}>Search</button>
           <button className="primary" onClick={onQuickAdd}>+ Add someone</button>
+          <button className="accent-2" onClick={onBulkAdd} title="Add a group who share a workplace, tag, location…">+ Add several</button>
         </div>
       </div>
 
       <section className="card dash-glance">
-        <a className="stat" href="#/people" onClick={() => resetQuery()}><strong>{humans.length}</strong><span>people</span></a>
-        <a className="stat" href="#/people" onClick={() => { resetQuery(); setQuery({ met: 'yes', kind: 'person' }); }}><strong>{met}</strong><span>met</span></a>
-        <a className="stat" href="#/people" onClick={() => { resetQuery(); setQuery({ met: 'no', kind: 'person' }); }}><strong>{unmet}</strong><span>not met yet</span></a>
-        {late.length > 0 && <span className="stat"><strong>{late.length}</strong><span>remembered</span></span>}
+        <a className="stat s-blue" href="#/people" onClick={() => resetQuery()}><strong>{humans.length}</strong><span>people</span></a>
+        <a className="stat s-green" href="#/people" onClick={() => { resetQuery(); setQuery({ met: 'yes', kind: 'person' }); }}><strong>{met}</strong><span>met</span></a>
+        <a className="stat s-orange" href="#/people" onClick={() => { resetQuery(); setQuery({ met: 'no', kind: 'person', living: 'living' }); }}><strong>{unmet}</strong><span>not met yet</span></a>
+        {late.length > 0 && <a className="stat s-slate" href="#/people" onClick={() => { resetQuery(); setQuery({ living: 'remembered' }); }}><strong>{late.length}</strong><span>remembered</span></a>}
         {others.length > humans.length && (
-          <a className="stat" href="#/people" onClick={() => { resetQuery(); setQuery({ kind: 'pet' }); }}><strong>{others.length - humans.length}</strong><span>pets</span></a>
+          <a className="stat s-orange" href="#/people" onClick={() => { resetQuery(); setQuery({ kind: 'pet' }); }}><strong>{others.length - humans.length}</strong><span>pets</span></a>
         )}
-        <a className="stat" href="#/families"><strong>{families}</strong><span>{families === 1 ? 'family' : 'families'}</span></a>
-        <a className="stat" href="#/people" onClick={() => { resetQuery(); setQuery({ dateField: 'created', from: monthStart, to: monthStart }); }}>
+        <a className="stat s-green" href="#/families"><strong>{families}</strong><span>{families === 1 ? 'family' : 'families'}</span></a>
+        <a className="stat s-blue" href="#/people" onClick={() => { resetQuery(); setQuery({ dateField: 'created', from: monthStart, to: monthStart }); }}>
           <strong>{addedThisMonth}</strong><span>added this month</span>
         </a>
       </section>

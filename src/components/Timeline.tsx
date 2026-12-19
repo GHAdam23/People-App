@@ -64,7 +64,7 @@ export function fmtRange(it: TimelineItem): string {
   if (!it.start) return 'no dates';
   const a = fmtFuzzy(it.start, it.startPrecision, it.approx);
   if (!it.end) return a;
-  const b = it.end === 'present' ? 'present' : fmtFuzzy(it.end, it.endPrecision, false); // one “~” covers the range
+  const b = it.end === 'present' ? 'present' : fmtFuzzy(it.end, it.endPrecision, it.approx); // every estimated date gets its “~”
   return `${a} – ${b}`;
 }
 
@@ -74,7 +74,7 @@ function rangeLabel(it: TimelineItem, ppd: number): string {
   const y = (d: string) => d.slice(0, 4);
   const t = it.approx ? '~' : '';
   if (!it.end) return t + y(it.start);
-  return `${t}${y(it.start)}–${it.end === 'present' ? 'now' : y(it.end)}`;
+  return `${t}${y(it.start)}–${it.end === 'present' ? 'now' : t + y(it.end)}`;
 }
 
 /** Tag bars repeat the tag name: "Neighbor · 2005–2011". */
@@ -135,7 +135,7 @@ function LaneDialog({ lane, person, onClose }: { lane?: Lane; person: Person; on
         <p className="muted small">
           A tag category groups tags such as <b>Teacher at Hermantown MS</b> or <b>Nurse at St. Luke’s</b> under <b>Employment</b>.
           Give one of those tags dates and it’s drawn in the category’s own lane, below Life events, Location and Relationships.
-          {lane && ` ${tagCount} tag${tagCount === 1 ? '' : 's'} in this category. Choose a tag’s category under Tags on a contact or in Settings.`}
+          {lane && ` ${tagCount} tag${tagCount === 1 ? '' : 's'} in this category. Choose a tag’s category under Tags on a contact or in Tags & types.`}
         </p>
       )}
       {!lane && removedHere.length > 0 && (

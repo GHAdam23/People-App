@@ -34,6 +34,70 @@ export function updatePerson(id: string, patch: Partial<Person>, undoKey = '') {
   );
 }
 
+export interface BulkRow { firstName: string; lastName: string; birthday: string; phone: string; email: string; notes: string }
+export interface BulkCommon {
+  kind: Person['kind'];
+  met: boolean;
+  placeMet: string;
+  /** tag names (new ones are created), each with the shared dates below */
+  tags: string[];
+  /** location names, each with the shared dates below */
+  places: string[];
+  /** shared dates for the tags and locations ('' start = undated) */
+  dates?: Pick<TimelineItem, 'start' | 'end' | 'startPrecision' | 'endPrecision' | 'approx'>;
+  /** link everyone to this person, "Kim is <linkTo>'s Coworker" */
+  linkTo?: { personId: string; type: string; inverse: string };
+}
+
+/** Add many people at once with what they have in common (one undo step). Returns the new ids. */
+export function bulkAddPeople(rows: BulkRow[], common: BulkCommon): string[] {
+  const ids: string[] = [];
+  update((db) => {
+    let tags = db.tags, places = db.places;
+    const tagIds = common.tags.map((n) => {
+      let t = tags.find((x) => x.name.toLowerCase() === n.trim().toLowerCase());
+      if (!t) { t = { id: uid(), name: n.trim(), color: TAG_COLORS[tags.length % TAG_COLORS.length] }; tags = [...tags, t]; }
+      return t.id;
+    });
+    const placeIds = common.places.map((n) => {
+      let p = places.find((x) => x.name.toLowerCase() === n.trim().toLowerCase());
+      if (!p) { p = { id: uid(), name: n.trim() }; places = [...places, p]; }
+      return p.id;
+    });
+    if (common.placeMet.trim() && !places.some((x) => x.name.toLowerCase() === common.placeMet.trim().toLowerCase())) {
+      places = [...places, { id: uid(), name: common.placeMet.trim() }];
+    }
+    const d = common.dates?.start ? common.dates : { start: '', end: '' as const };
+    const people: Person[] = [], timeline: TimelineItem[] = [], relationships: Relationship[] = [];
+    for (const r of rows) {
+      if (!r.firstName.trim()) continue;
+      const p = newPerson({
+        kind: common.kind, met: common.met, firstName: r.firstName.trim(), lastName: common.kind === 'pet' ? '' : r.lastName.trim(),
+        birthday: r.birthday, placeMet: common.placeMet.trim(), notes: r.notes.trim(),
+        phones: r.phone.trim() ? [{ id: uid(), label: 'Mobile', value: r.phone.trim() }] : [],
+        emails: r.email.trim() ? [{ id: uid(), label: 'Personal', value: r.email.trim() }] : [],
+      });
+      people.push(p);
+      ids.push(p.id);
+      for (const tagId of tagIds) timeline.push({ id: uid(), personId: p.id, laneId: 'lane-tags', tagId, note: '', ...d });
+      for (const placeId of placeIds) timeline.push({ id: uid(), personId: p.id, laneId: 'lane-locations', placeId, note: '', ...d });
+      if (common.linkTo) {
+        const pairId = uid();
+        relationships.push({ id: uid(), fromId: common.linkTo.personId, toId: p.id, type: common.linkTo.type, pairId, createdAt: nowStamp() });
+        if (common.linkTo.inverse) relationships.push({ id: uid(), fromId: p.id, toId: common.linkTo.personId, type: common.linkTo.inverse, pairId, createdAt: nowStamp() });
+      }
+    }
+    if (!people.length) return db;
+    return {
+      ...db, tags, places,
+      people: [...(common.linkTo ? touch(db, common.linkTo.personId) : db.people), ...people],
+      timeline: [...db.timeline, ...timeline],
+      relationships: [...db.relationships, ...relationships],
+    };
+  });
+  return ids;
+}
+
 /** Mark a person as edited (used when their timeline / links change). */
 const touch = (db: Database, ...ids: string[]): Person[] =>
   db.people.map((p) => (ids.includes(p.id) ? { ...p, updatedAt: nowStamp() } : p));
@@ -380,6 +444,33 @@ export function deletePlace(id: string) {
   });
 }
 
+/** A location in someone's tag list (undated until dates are typed; dated ones are on the Location lane). */
+export function addPersonPlace(personId: string, name: string): string {
+  const n = name.trim();
+  if (!n) return '';
+  const place = addPlace(n);
+  update((db) => {
+    if (db.timeline.some((t) => t.personId === personId && t.placeId === place.id)) return db;
+    return {
+      ...db,
+      timeline: [...db.timeline, { id: uid(), personId, laneId: 'lane-locations', start: '', end: '', placeId: place.id, note: '' }],
+      people: touch(db, personId),
+    };
+  });
+  return place.id;
+}
+
+/** Remove every period of a location from one person. */
+export function removePersonPlace(personId: string, placeId: string): TimelineItem[] {
+  let removed: TimelineItem[] = [];
+  update((db) => {
+    removed = db.timeline.filter((t) => t.personId === personId && t.placeId === placeId);
+    const ids = removed.map((t) => t.id);
+    return { ...db, timeline: db.timeline.filter((t) => !ids.includes(t.id)), people: touch(db, personId), deleted: markDeleted(db, ids) };
+  });
+  return removed;
+}
+
 /** Tag many people at once (Search → "Tag all results"). Undated, like adding a tag by hand. */
 export function tagPeople(personIds: string[], tagId: string) {
   update((db) => {
@@ -492,7 +583,7 @@ export function mergePeople(keepId: string, dropId: string, choose: Partial<Pers
     const merged: Person = {
       ...keep,
       title: fill('title'), suffix: fill('suffix'), firstName: fill('firstName'), middleName: fill('middleName'), lastName: fill('lastName'),
-      nickname: fill('nickname'), photo: fill('photo'), birthday: fill('birthday'), placeMet: fill('placeMet'), species: fill('species'),
+      nickname: fill('nickname'), photo: fill('photo'), birthday: fill('birthday'), placeMet: fill('placeMet'), species: fill('species'), breed: fill('breed'),
       met: keep.met || drop.met,
       phones: unionValues(keep.phones, drop.phones), emails: unionValues(keep.emails, drop.emails),
       addresses: unionValues(keep.addresses, drop.addresses), favorites: unionValues(keep.favorites, drop.favorites),

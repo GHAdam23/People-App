@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  addPersonTag, addPlace, deletePerson, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
+  addPersonPlace, addPersonTag, addPlace, addTagCategory, deletePerson, removePersonPlace, setLaneHidden, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
 } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
 import { getDB, undo, useDB } from '../store';
 import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
-  ageText, daysUntilAnniversary, lifeAge, passedAwayText, previousNamesLine, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
+  ageText, daysUntilAnniversary, lifeAge, lifeDates, previousNamesLine, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
   dayNum, fromDayNum, birthPosition, dueText, dueToReachOut, KEEP_IN_TOUCH, siblingGroup,
   imageToThumb, nowStamp, tagCategories, parseLooseDate, todayISO, uid, type LooseDate,
 } from '../util';
@@ -82,12 +82,19 @@ function MetToggle({ met, onChange }: { met: boolean; onChange: (met: boolean) =
   );
 }
 
+const LOC = '__location';
+const NEW_CAT = '__new';
+const LOCATION_COLOR = '#3a9d5d';
+
 const filled = (xs: LabeledValue[]) => xs.filter((x) => x.value.trim());
 
 /** One period of a tag: "from ___ to ___" (blank "to" = still true today). */
-function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
+/** What a row in the Tags list stands for: a tag, or a location (drawn in the Location lane). */
+type TagRef = { kind: 'tag' | 'place'; id: string };
+
+function TagPeriodRow({ personId, tagRef, item, onDone, autoFocus }: {
   personId: string;
-  tagId: string;
+  tagRef: TagRef;
   item?: TimelineItem; // undefined = a new, not yet saved period
   onDone?: () => void;
   autoFocus?: boolean;
@@ -103,13 +110,23 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
     const endVal = e === 'keep'
       ? { end: item?.end ?? 'present', endPrecision: item?.endPrecision }
       : e ? { end: e.date, endPrecision: e.precision === 'day' ? undefined : e.precision } : { end: 'present' as const, endPrecision: undefined };
+    const target = tagRef.kind === 'place' ? { laneId: 'lane-locations', placeId: tagRef.id } : { laneId: 'lane-tags', tagId: tagRef.id };
+    // A dated location goes on the Location lane, so bring the lane back if it was removed from this contact.
+    if (tagRef.kind === 'place' && getDB().lanes.find((l) => l.id === 'lane-locations')?.hiddenFor?.includes(personId)) setLaneHidden('lane-locations', personId, false);
     saveTimelineItem({
-      id: item?.id || uid(), personId, laneId: 'lane-tags', tagId, note: item?.note || '', text: item?.text,
+      id: item?.id || uid(), personId, ...target, note: item?.note || '', text: item?.text,
       start: startD.date, startPrecision: startD.precision === 'day' ? undefined : startD.precision,
       ...endVal,
       approx: startD.approx || (e && e !== 'keep' && e.approx) || undefined,
     });
     if (!item) { setDraftStart(null); setDraftEnd(null); onDone?.(); }
+  };
+
+  // Clearing the only period keeps the tag (undated); clearing an extra period removes it.
+  const dropDates = (it: TimelineItem) => {
+    const same = getDB().timeline.filter((t) => t.personId === personId && (tagRef.kind === 'place' ? t.placeId === tagRef.id : t.tagId === tagRef.id));
+    if (same.length > 1) deleteTimelineItem(it.id);
+    else saveTimelineItem({ ...it, start: '', end: '', startPrecision: undefined, endPrecision: undefined, approx: undefined });
   };
 
   return (
@@ -120,7 +137,7 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
       <LooseDateInput value={start} precision={item?.startPrecision || draftStart?.precision} approx={item?.approx}
         edge="start" placeholder="year or date" autoFocus={autoFocus} ariaLabel="From"
         onCommit={(v) => {
-          if (!v) { if (item) deleteTimelineItem(item.id); return; }
+          if (!v) { if (item) dropDates(item); return; }
           if (item) save(v, 'keep');
           else { setDraftStart(v); save(v, draftEnd); }
         }} />
@@ -129,7 +146,7 @@ function TagPeriodRow({ personId, tagId, item, onDone, autoFocus }: {
         placeholder="now" presentWords ariaLabel="To"
         onCommit={(v) => { if (item) save(null, v); else setDraftEnd(v); }} />
       {item ? (
-        <button className="icon" title="Remove these dates" onClick={() => deleteTimelineItem(item.id)}>×</button>
+        <button className="icon" title="Remove these dates" onClick={() => dropDates(item)}>×</button>
       ) : onDone ? (
         <button className="icon" title="Cancel" onClick={onDone}>×</button>
       ) : <span className="icon-space" />}
@@ -177,17 +194,31 @@ function TagsSection({ person }: { person: Person }) {
     }
   };
   const catIndex = (id?: string) => { const i = cats.findIndex((c) => c.id === id); return i < 0 ? cats.length : i; };
-  const items = db.timeline.filter((t) => t.personId === person.id && t.tagId);
-  const tagIds = [...new Set(items.map((t) => t.tagId!))];
-  const tags = tagIds
-    .map((id) => ({ tag: db.tags.find((t) => t.id === id), periods: items.filter((t) => t.tagId === id && t.start) }))
-    .filter((x) => x.tag)
-    // Grouped by category (in lane order), alphabetical within each.
-    .sort((a, b) => catIndex(a.tag!.categoryId) - catIndex(b.tag!.categoryId) || a.tag!.name.localeCompare(b.tag!.name));
+  const items = db.timeline.filter((t) => t.personId === person.id && (t.tagId || t.placeId));
+  // Tags (grouped by category, in lane order, alphabetical within), then Locations: everything on
+  // the timeline is also in this list, and a dated entry here is on the timeline.
+  type Row = { ref: TagRef; name: string; color: string; group: string; order: number; periods: TimelineItem[] };
+  const rows: Row[] = [];
+  for (const id of new Set(items.filter((t) => t.tagId).map((t) => t.tagId!))) {
+    const tag = db.tags.find((t) => t.id === id);
+    if (!tag) continue;
+    rows.push({ ref: { kind: 'tag', id }, name: tag.name, color: tag.color, group: cats.find((c) => c.id === tag.categoryId)?.name || 'Other tags',
+      order: catIndex(tag.categoryId), periods: items.filter((t) => t.tagId === id && t.start) });
+  }
+  for (const id of new Set(items.filter((t) => t.placeId).map((t) => t.placeId!))) {
+    const place = db.places.find((p) => p.id === id);
+    if (!place) continue;
+    rows.push({ ref: { kind: 'place', id }, name: place.name, color: LOCATION_COLOR, group: 'Locations', order: cats.length + 1,
+      periods: items.filter((t) => t.placeId === id && t.start) });
+  }
+  rows.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  const showGroups = cats.length > 0 || rows.some((r) => r.ref.kind === 'place');
+  const rowKey = (r: TagRef) => `${r.kind}:${r.id}`;
 
   const typed = text.trim();
-  const existing = typed ? tags.find((x) => x.tag!.name.toLowerCase() === typed.toLowerCase())?.tag : undefined;
-  const known = typed ? db.tags.find((t) => t.name.toLowerCase() === typed.toLowerCase()) : undefined;
+  const asPlace = newCat === LOC;
+  const existing = typed ? rows.find((r) => r.name.toLowerCase() === typed.toLowerCase() && (r.ref.kind === 'place') === asPlace) : undefined;
+  const known = typed && !asPlace ? db.tags.find((t) => t.name.toLowerCase() === typed.toLowerCase()) : undefined;
   const looksLikeDate = !!typed && !existing && isDateText(typed);
 
   useEffect(() => {
@@ -201,59 +232,68 @@ function TagsSection({ person }: { person: Person }) {
 
   const add = () => {
     if (!typed || looksLikeDate) return;
-    if (existing) { setFresh({ id: existing.id, dup: true }); setText(''); return; }
-    const id = addPersonTag(person.id, typed, newCat || undefined);
+    if (existing) { setFresh({ id: rowKey(existing.ref), dup: true }); setText(''); return; }
+    const id = asPlace ? addPersonPlace(person.id, typed) : addPersonTag(person.id, typed, newCat || undefined);
     setText('');
-    if (id) setFresh({ id, dup: false });
+    if (id) setFresh({ id: rowKey({ kind: asPlace ? 'place' : 'tag', id }), dup: false });
+  };
+  const chooseCat = (v: string) => {
+    if (v !== NEW_CAT) return setNewCat(v);
+    const name = prompt('Name of the new tag category (e.g. Employment, Schools, Churches).\nTags in it get their own timeline lane once they have a date.');
+    if (name?.trim()) setNewCat(addTagCategory(name).id);
   };
 
   return (
     <div className="tags-section">
-      {tags.length === 0 && <p className="muted">No tags yet. Tags with a date appear on the timeline.</p>}
+      {rows.length === 0 && <p className="muted">No tags yet. Tags with a date appear on the timeline.</p>}
       <ul className="person-tags" ref={listRef} onKeyDown={onDateEnter}>
-        {tags.map(({ tag, periods }, ti) => (
-          <li key={tag!.id} data-tag={tag!.id} className={fresh?.id === tag!.id ? 'fresh' : ''}>
-            {cats.length > 0 && (ti === 0 || tags[ti - 1].tag!.categoryId !== tag!.categoryId) && (
-              <div className="tag-cat-head">{cats.find((c) => c.id === tag!.categoryId)?.name || 'Other tags'}</div>
-            )}
-            <div className="row">
-              <span className="chip" style={{ background: tag!.color }}>{tag!.name}</span>
-              {fresh?.id === tag!.id && <span className="muted small fresh-note">{fresh.dup ? 'already on this contact' : 'added'}</span>}
-              <span className="spacer" />
-              <button className="icon" title={`Remove ${tag!.name} from ${person.firstName || 'this contact'}`}
-                onClick={() => {
-                  // Remove straight away; a toast offers Undo for a few seconds.
-                  const removed = removePersonTag(person.id, tag!.id);
-                  showToast({
-                    text: `Deleted the “${tag!.name}” tag from ${person.firstName || displayName(person)}.`,
-                    action: { label: `Undo delete ${tag!.name} tag`, run: () => restoreTimelineItems(removed) },
-                    ms: 8000,
-                  });
-                }}>×</button>
-            </div>
-            {/* One keyed list, so a draft that gets saved stays the same component (keeps focus). */}
-            {[...(periods.length ? periods : [undefined]), ...(adding === tag!.id ? [null] : [])].map((p, i) =>
-              p === null
-                ? <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} autoFocus onDone={() => setAdding('')} />
-                : <TagPeriodRow key={i} personId={person.id} tagId={tag!.id} item={p} autoFocus={fresh?.id === tag!.id && !fresh.dup && !p} />)}
-            {periods.length > 0 && adding !== tag!.id && (
-              <button className="link small another-period" onClick={() => setAdding(tag!.id)}>+ another period</button>
-            )}
-          </li>
-        ))}
+        {rows.map((r, ti) => {
+          const key = rowKey(r.ref);
+          const remove = () => {
+            // Remove straight away; a toast offers Undo for a few seconds.
+            const removed = r.ref.kind === 'place' ? removePersonPlace(person.id, r.ref.id) : removePersonTag(person.id, r.ref.id);
+            showToast({
+              text: `Deleted the “${r.name}” ${r.ref.kind === 'place' ? 'location' : 'tag'} from ${person.firstName || displayName(person)}.`,
+              action: { label: `Undo delete ${r.name}`, run: () => restoreTimelineItems(removed) },
+              ms: 8000,
+            });
+          };
+          return (
+            <li key={key} data-tag={key} className={fresh?.id === key ? 'fresh' : ''}>
+              {showGroups && (ti === 0 || rows[ti - 1].group !== r.group) && <div className="tag-cat-head">{r.group}</div>}
+              <div className="row">
+                <span className={`chip ${r.ref.kind === 'place' ? 'place-chip' : ''}`} style={{ background: r.color }}>{r.ref.kind === 'place' && '📍 '}{r.name}</span>
+                {fresh?.id === key && <span className="muted small fresh-note">{fresh.dup ? 'already on this contact' : 'added'}</span>}
+                <span className="spacer" />
+                <button className="icon" title={`Remove ${r.name} from ${person.firstName || 'this contact'}`} onClick={remove}>×</button>
+              </div>
+              {/* One keyed list, so a draft that gets saved stays the same component (keeps focus). */}
+              {[...(r.periods.length ? r.periods : [items.find((t) => (r.ref.kind === 'place' ? t.placeId : t.tagId) === r.ref.id && !t.start)]),
+                ...(adding === key ? [null] : [])].map((p, i) =>
+                p === null
+                  ? <TagPeriodRow key={i} personId={person.id} tagRef={r.ref} autoFocus onDone={() => setAdding('')} />
+                  : <TagPeriodRow key={i} personId={person.id} tagRef={r.ref} item={p?.start ? p : undefined}
+                      autoFocus={fresh?.id === key && !fresh.dup && !p?.start} />)}
+              {r.periods.length > 0 && adding !== key && (
+                <button className="link small another-period" onClick={() => setAdding(key)}>+ another period</button>
+              )}
+            </li>
+          );
+        })}
       </ul>
       <div className="row">
-        <input ref={addRef} value={text} list={listId} placeholder="Add a tag…" aria-invalid={!!existing || looksLikeDate}
+        <input ref={addRef} value={text} list={listId} placeholder={asPlace ? 'Add a location…' : 'Add a tag…'} aria-invalid={!!existing || looksLikeDate}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-        <datalist id={listId}>{db.tags.filter((t) => !tagIds.includes(t.id)).map((t) => <option key={t.id} value={t.name} />)}</datalist>
-        {cats.length > 0 && (
-          known && !existing
-            ? <span className="muted small nowrap">{cats.find((c) => c.id === known.categoryId)?.name || 'no category'}</span>
-            : <select className="cat-select" value={newCat} onChange={(e) => setNewCat(e.target.value)} aria-label="Category for a new tag" title="Category for a new tag">
-                <option value="">No category</option>
-                {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-        )}
+        <datalist id={listId}>{(asPlace ? db.places.map((p) => p.name) : db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id)).map((t) => t.name))
+          .map((n) => <option key={n} value={n} />)}</datalist>
+        {known && !existing
+          ? <span className="muted small nowrap">{cats.find((c) => c.id === known.categoryId)?.name || 'no category'}</span>
+          : <select className="cat-select" value={newCat} onChange={(e) => chooseCat(e.target.value)} aria-label="Category" title="What kind of tag: a category, or a location (where they lived, worked…)">
+              <option value="">{cats.length ? 'No category' : 'Tag'}</option>
+              {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <option value={LOC}>📍 Location</option>
+              <option value={NEW_CAT}>+ New category…</option>
+            </select>}
         <button onClick={add} disabled={!typed || looksLikeDate}>{existing ? 'Show' : 'Add'}</button>
       </div>
       {existing && (
@@ -395,12 +435,28 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
         <div className="person-title">
           {editing ? (
             <div className="header-edit">
+              {/* Delete lives in edit mode only (and the sidebar's right-click menu), at the top so it's never a long scroll away. */}
+              <div className="row wrap delete-row">
+                {isSelf ? null : confirmDelete ? (
+                  <>
+                    <span className="small">Delete {person.firstName || 'this entry'}, their timeline and links?</span>
+                    <button className="danger" onClick={() => { deletePerson(person.id); onClosed(); }}>Delete</button>
+                    <button onClick={() => setConfirmDelete(false)}>Keep</button>
+                  </>
+                ) : (
+                  <button className="link danger-text small" onClick={() => setConfirmDelete(true)}>🗑 Delete this {isPet ? 'pet' : 'contact'}…</button>
+                )}
+                <button className="link small" onClick={() => setMerging('')} title="Two entries for the same person (e.g. under a maiden and a married name)? Combine them.">
+                  Merge with another entry…
+                </button>
+              </div>
               <datalist id="titles">{TITLES.map((t) => <option key={t} value={t} />)}</datalist>
               <datalist id="suffixes">{SUFFIXES.map((t) => <option key={t} value={t} />)}</datalist>
               {isPet ? (
                 <div className="form-grid">
                   <TextField label="Name" value={person.firstName} onChange={(v) => set({ firstName: v })} autoFocus />
                   <TextField label="Kind of animal" value={person.species} onChange={(v) => set({ species: v })} placeholder="Dog, cat, horse…" />
+                  <TextField label="Breed" value={person.breed || ''} onChange={(v) => set({ breed: v })} placeholder="e.g. Yorkshire terrier" />
                   <TextField label="Nickname" value={person.nickname} onChange={(v) => set({ nickname: v })} />
                 </div>
               ) : (
@@ -453,11 +509,13 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             </div>
           ) : (
             <>
-              <h1>{fullName(person)}</h1>
+              {died ? (
+                <h1 className="remembering"><span className="remembering-word">Remembering</span> {fullName(person)}<span className="life-dates">, {lifeDates(db, person)}</span></h1>
+              ) : <h1>{fullName(person)}</h1>}
               {(isPet || person.nickname || previousNamesLine(person)) && (
                 <div className="muted subtitle">
                   {[
-                    isPet && `🐾 ${person.species || 'Pet'}`,
+                    isPet && `🐾 ${[person.species || 'Pet', person.breed].filter(Boolean).join(' · ')}`,
                     person.nickname && `“${person.nickname}”`,
                     previousNamesLine(person),
                   ].filter(Boolean).join(' · ')}
@@ -480,7 +538,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                 <InfoItem icon="🎂" title="Birthday">
                   {person.birthday ? <>{fmtDate(person.birthday)}{!died && ageLabel && <span className="age-chip">{ageLabel}</span>}</> : <span className="muted">Birthday unknown</span>}
                 </InfoItem>
-                {died && <span className="info-item passed">{passedAwayText(db, person)}</span>}
+                {died && ageLabel && <span className="info-item passed">{ageLabel.charAt(0).toUpperCase() + ageLabel.slice(1)}</span>}
                 {!isSelf && inYourFamily && !person.placeMet && <InfoItem icon="👪" title="Family">Family</InfoItem>}
                 {!isSelf && person.placeMet && (
                   <InfoItem icon="🤝" title="Place met">Met at {person.placeMet}
@@ -521,7 +579,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               <label className="keep-touch" title="Get a reminder on the home screen when it’s been this long since you were in touch">
                 <span aria-hidden="true">🔔</span>
                 <select aria-label="Keep in touch" value={person.keepInTouch || 0}
-                  onChange={(e) => set({ keepInTouch: Number(e.target.value) || undefined }, '')}>
+                  onChange={(e) => set({ keepInTouch: Number(e.target.value) || undefined, keepInTouchSince: Number(e.target.value) ? todayISO() : undefined }, '')}>
                   <option value={0}>No reminders</option>
                   {KEEP_IN_TOUCH.map((k) => <option key={k.days} value={k.days}>Reach out {k.label.toLowerCase()}</option>)}
                 </select>
@@ -529,23 +587,6 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             )}
             {editing && person.photo && <button onClick={() => set({ photo: '' }, '')}>Remove photo</button>}
           </div>
-          {/* Delete lives in edit mode only (and the sidebar's right-click menu). */}
-          {editing && (
-            <div className="row wrap delete-row">
-              <button className="link small" onClick={() => setMerging('')} title="Two entries for the same person (e.g. under a maiden and a married name)? Combine them.">
-                Merge with another entry…
-              </button>
-              {isSelf ? null : confirmDelete ? (
-                <>
-                  <span className="small">Delete {person.firstName || 'this entry'}, their timeline and links?</span>
-                  <button className="danger" onClick={() => { deletePerson(person.id); onClosed(); }}>Delete</button>
-                  <button onClick={() => setConfirmDelete(false)}>Keep</button>
-                </>
-              ) : (
-                <button className="link danger-text small" onClick={() => setConfirmDelete(true)}>Delete this {isPet ? 'pet' : 'contact'}…</button>
-              )}
-            </div>
-          )}
         </div>
       </header>
 
@@ -577,7 +618,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
 
         <Section title="More details">
           <LabeledList items={person.customFields} onChange={(customFields) => set({ customFields }, 'customFields')}
-            labelSuggestions={isPet ? ['Breed', 'Color', 'Vet', 'Microchip'] : ['Employer', 'Job title', 'Kids’ names', 'Allergies', 'Church', 'Website', 'Instagram']}
+            labelSuggestions={isPet ? ['Color', 'Vet', 'Microchip'] : ['Employer', 'Job title', 'Kids’ names', 'Allergies', 'Church', 'Website', 'Instagram']}
             valuePlaceholder="Value" addText="Add field" />
         </Section>
 

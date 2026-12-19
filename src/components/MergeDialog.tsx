@@ -19,6 +19,7 @@ const FIELDS: { key: keyof Person; label: string; show?: (p: Person) => string }
   { key: 'birthday', label: 'Birthday', show: (p) => fmtDate(p.birthday) },
   { key: 'placeMet', label: 'Place met' },
   { key: 'species', label: 'Kind of animal' },
+  { key: 'breed', label: 'Breed' },
   { key: 'photo', label: 'Photo', show: () => '' },
 ];
 

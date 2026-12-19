@@ -22,11 +22,14 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
   );
 }
 
+/** A steady colour per person for the initials circle (blue, green, orange or violet). */
+const avatarHue = (id: string) => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h) % 4; };
+
 export function Avatar({ person, size = 40 }: { person: Person; size?: number }) {
   return person.photo ? (
     <img className="avatar" src={person.photo} alt="" style={{ width: size, height: size }} />
   ) : (
-    <span className="avatar placeholder" style={{ width: size, height: size, fontSize: size * 0.38 }}>
+    <span className={`avatar placeholder av-${avatarHue(person.id)}`} style={{ width: size, height: size, fontSize: size * 0.38 }}>
       {initials(person)}
     </span>
   );

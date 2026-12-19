@@ -301,15 +301,35 @@ function AddressLookupSection() {
   );
 }
 
-export function SettingsView() {
+/** `settings` = how the app works (sync, backups, appearance…); `lists` = the tags and types your data uses. */
+export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
   const db = useDB();
   const usage = (pred: (t: (typeof db.timeline)[number]) => boolean) =>
     new Set(db.timeline.filter(pred).map((t) => t.personId)).size;
 
   return (
     <div className="settings">
-      <DataSection />
-
+      {page === 'settings' ? (
+        <>
+          <h1 className="page-title">Settings</h1>
+          <DataSection />
+          <AppearanceSection />
+          <AddressLookupSection />
+          <Section title="Keyboard shortcuts">
+            <ul className="shortcuts small">
+              <li><kbd>Q</kbd> Quick add a person (or <kbd>N</kbd>)</li>
+              <li><kbd>F</kbd> Search (or <kbd>/</kbd>)</li>
+              <li><kbd>E</kbd> Edit the open contact</li>
+              <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> Undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> Redo</li>
+              <li><kbd>Ctrl</kbd> + scroll on a timeline or family tree to zoom</li>
+            </ul>
+          </Section>
+          <p className="muted small">Tags, locations, life events, favorites and relationship words are under <a href="#/lists">Tags & types</a>. <a href="./privacy.html">Privacy policy</a></p>
+        </>
+      ) : (
+        <>
+      <h1 className="page-title">Tags & types</h1>
+      <p className="muted">The lists your entries are built from. Rename here and it changes everywhere it’s used.</p>
       <div className="settings-grid">
         <Section title="Tags">
           {[...tagCategories(db), undefined].map((cat) => {
@@ -424,21 +444,8 @@ export function SettingsView() {
       </div>
 
       <RelationshipTypesSection />
-
-      <AppearanceSection />
-
-      <AddressLookupSection />
-
-      <Section title="Keyboard shortcuts">
-        <ul className="shortcuts small">
-          <li><kbd>Q</kbd> Quick add a person (or <kbd>N</kbd>)</li>
-          <li><kbd>F</kbd> Search (or <kbd>/</kbd>)</li>
-          <li><kbd>E</kbd> Edit the open contact</li>
-          <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> Undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> Redo</li>
-          <li><kbd>Ctrl</kbd> + scroll on a timeline to zoom</li>
-        </ul>
-      </Section>
-      <p className="muted small"><a href="./privacy.html">Privacy policy</a></p>
+        </>
+      )}
     </div>
   );
 }

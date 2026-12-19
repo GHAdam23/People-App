@@ -221,7 +221,7 @@ export function lifeAge(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' |
 /** "age 49", or "passed away at 85" / "passed away in 2019". */
 export function ageText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
   const { age, died } = lifeAge(db, p);
-  if (died) return age !== null ? `passed away at ${died.approx || died.startPrecision ? '~' : ''}${age}` : `passed away in ${died.start.slice(0, 4)}`;
+  if (died) return age !== null ? `passed away at ${died.approx || died.startPrecision ? '~' : ''}${age}` : `passed away in ${died.approx ? '~' : ''}${died.start.slice(0, 4)}`;
   return age !== null ? `age ${age}` : '';
 }
 
@@ -230,7 +230,32 @@ export function passedAwayText(db: { timeline: TimelineItem[] }, p: Pick<Person,
   const { age, died } = lifeAge(db, p);
   if (!died) return '';
   const when = fmtFuzzy(died.start, died.startPrecision, died.approx);
-  return `Passed away ${died.startPrecision ? 'in' : 'on'} ${when}${age !== null ? ` at ${died.approx || died.startPrecision ? 'about ' : ''}${age}` : ''}`;
+  return `Passed away ${died.startPrecision ? 'in' : 'on'} ${when}${age !== null ? ` at ${died.approx || died.startPrecision ? '~' : ''}${age}` : ''}`;
+}
+
+/** A date written the short way, at the precision it's known: "1/5/1924", "5/1986", "~1986". */
+export function fmtShort(d: ISODate, precision: DatePrecision = 'day', approx = false): string {
+  if (!d) return '';
+  if (d.startsWith('--')) { const [, , m, day] = d.split('-'); return `${Number(m)}/${Number(day)}`; }
+  const [y, m, day] = d.split('-').map(Number);
+  const s = precision === 'year' ? String(y) : precision === 'month' ? `${m}/${y}` : `${m}/${day}/${y}`;
+  return approx ? `~${s}` : s;
+}
+
+/** "1/5/1924 – 4/3/1986" for someone who passed away ("? – ~1986" when the birthday is unknown). */
+export function lifeDates(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
+  const died = passedAway(db, p.id);
+  if (!died) return '';
+  const born = p.birthday && !p.birthday.startsWith('--') ? fmtShort(p.birthday) : '?';
+  return `${born} – ${fmtShort(died.start, died.startPrecision, died.approx)}`;
+}
+
+/** Years only, for small cards: "1924 – ~1986". */
+export function lifeYears(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
+  const died = passedAway(db, p.id);
+  if (!died) return '';
+  const born = p.birthday && !p.birthday.startsWith('--') ? p.birthday.slice(0, 4) : '?';
+  return `${born} – ${died.approx || died.startPrecision ? '~' : ''}${died.start.slice(0, 4)}`;
 }
 
 /** Days until the next occurrence of a birthday / anniversary (month-day). */
@@ -458,7 +483,9 @@ export function dueToReachOut(db: { people: Person[]; timeline: TimelineItem[] }
   return db.people
     .filter((p) => p.keepInTouch && !passedAway(db, p.id))
     .map((p) => {
-      const since = last.get(p.id) || p.createdAt.slice(0, 10);
+      // Count from the last logged contact, or else from when the reminder was switched on
+      // (never from when the entry was added: a 2-week reminder set today isn't overdue).
+      const since = last.get(p.id) || p.keepInTouchSince || p.updatedAt.slice(0, 10);
       return { person: p, lastContact: last.get(p.id) || '', dueIn: dayNum(since) + p.keepInTouch! - t0 };
     })
     .filter((x) => x.dueIn <= withinDays)
@@ -483,7 +510,8 @@ export function laneOfItem(db: { lanes: Lane[]; tags: Tag[] }, it: TimelineItem)
  * tag category they have a tag in, then "Tags" (when they have tags with no category, or no tags yet).
  */
 export function timelineLanes(db: { lanes: Lane[]; tags: Tag[]; timeline: TimelineItem[] }, personId: string): Lane[] {
-  const used = new Set(db.timeline.filter((t) => t.personId === personId && t.tagId).map((t) => laneOfItem(db, t)));
+  // A category gets a lane only once one of its tags has a date (undated tags live in the Tags list only).
+  const used = new Set(db.timeline.filter((t) => t.personId === personId && t.tagId && t.start).map((t) => laneOfItem(db, t)));
   return lanesFor(db, personId).filter((l) => l.kind !== 'tags' || used.has(l.id) || (l.id === 'lane-tags' && used.size === 0));
 }
 
@@ -493,3 +521,51 @@ export const tagCategories = (db: { lanes: Lane[] }): Lane[] => db.lanes.filter(
 /** Name shown for the general Tags lane: "Other tags" once there are categories. */
 export const tagsLaneName = (db: { lanes: Lane[] }, lane: Lane): string =>
   lane.id === 'lane-tags' && tagCategories(db).length ? 'Other tags' : lane.name;
+
+// ---- smart "when" text: one date, an estimate, or a range ---------------
+
+export interface LooseRange {
+  start: LooseDate;
+  /** null = a single date; 'present' = still ongoing */
+  end: LooseDate | 'present' | null;
+}
+
+const PRESENT_WORDS = /^(now|present|today|current|currently|ongoing|still)$/i;
+
+/**
+ * Read what someone typed in a "when" box, the way a calendar app does:
+ * "1/1/2002", "~5/2004", "May 2021 - 9/1/2025", "~1996-May 2007", "2019 – now",
+ * "since 2019", "2005 to 2011". Null when it can't be read.
+ */
+export function parseLooseRange(text: string): LooseRange | null {
+  let s = text.trim().replace(/\s+/g, ' ');
+  if (!s) return null;
+  // "since 2019", "from 2019 on", "2019 -", "2019 onward"
+  let since = false;
+  const lead = s.match(/^(since|from|starting|started)\s+/i);
+  if (lead) { s = s.slice(lead[0].length); since = /^since|starting|started/i.test(lead[1]); }
+  const trail = s.match(/\s*(?:[-–—]|\bon(?:ward)?s?\b|\bonwards?\b)\s*$/i);
+  if (trail && parseLooseDate(s.slice(0, trail.index))) { s = s.slice(0, trail.index); since = true; }
+  const whole = parseLooseDate(s);
+  if (whole) return { start: whole, end: since ? 'present' : null };
+  // Try every separator; the first split where both sides read as dates wins.
+  const sep = /\s*(?:–|—|\bto\b|\bthrough\b|\bthru\b|\buntil\b|\btill?\b|-)\s*/gi;
+  let m: RegExpExecArray | null;
+  while ((m = sep.exec(s))) {
+    const a = s.slice(0, m.index), b = s.slice(m.index + m[0].length);
+    const start = parseLooseDate(a, 'start');
+    if (!start) continue;
+    if (PRESENT_WORDS.test(b.trim())) return { start, end: 'present' };
+    const end = parseLooseDate(b, 'end');
+    if (end && end.date >= start.date) return { start, end };
+  }
+  return null;
+}
+
+/** The editable text for a stored range (inverse of parseLooseRange). */
+export function formatLooseRange(start: ISODate, startPrecision: DatePrecision = 'day', end: ISODate | 'present' | '' = '', endPrecision: DatePrecision = 'day', approx = false): string {
+  if (!start) return '';
+  const a = formatLooseDate(start, startPrecision, approx);
+  if (!end) return a;
+  return `${a} – ${end === 'present' ? 'now' : formatLooseDate(end, endPrecision, approx)}`;
+}
