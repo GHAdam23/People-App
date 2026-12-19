@@ -1,7 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { birthStart, genderOf, kinLinks, kinWord, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
-import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem } from './types';
+import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { nowStamp, uid } from './util';
 
 const markDeleted = (db: Database, ids: string[]) => {
@@ -102,9 +102,17 @@ export function bulkAddPeople(rows: BulkRow[], common: BulkCommon): string[] {
 const touch = (db: Database, ...ids: string[]): Person[] =>
   db.people.map((p) => (ids.includes(p.id) ? { ...p, updatedAt: nowStamp() } : p));
 
+/** Delete someone: they go to the trash (with their timeline and links) for `trashDays` days. */
 export function deletePerson(id: string) {
   update((db) => {
     if (id === db.selfId) return db; // you can't delete yourself
+    const person = db.people.find((p) => p.id === id);
+    const entry: TrashEntry | null = person ? {
+      id: uid(), person, deletedAt: nowStamp(),
+      timeline: db.timeline.filter((t) => t.personId === id),
+      relationships: db.relationships.filter((r) => r.fromId === id || r.toId === id),
+      lanes: db.lanes.filter((l) => l.personId === id),
+    } : null;
     const rels = db.relationships.filter((r) => r.fromId === id || r.toId === id).map((r) => r.id);
     const items = db.timeline.filter((t) => t.personId === id).map((t) => t.id);
     const lanes = db.lanes.filter((l) => l.personId === id).map((l) => l.id);
@@ -115,8 +123,56 @@ export function deletePerson(id: string) {
       relationships: db.relationships.filter((r) => !rels.includes(r.id)),
       timeline: db.timeline.filter((t) => t.personId !== id),
       deleted: markDeleted(db, [id, ...rels, ...items, ...lanes]),
+      trash: entry ? [...(db.trash || []), entry] : db.trash,
     };
   });
+}
+
+/**
+ * Bring someone back from the trash. They get fresh ids (the old ones stay deleted, so
+ * other devices syncing the deletion can't remove them again); links to people who are
+ * still here come back too.
+ */
+export function restoreFromTrash(entryId: string): string {
+  let newId = '';
+  update((db) => {
+    const e = (db.trash || []).find((x) => x.id === entryId);
+    if (!e) return db;
+    newId = uid();
+    const map = new Map<string, string>([[e.person.id, newId]]);
+    const laneMap = new Map(e.lanes.map((l) => [l.id, uid()]));
+    const here = new Set(db.people.map((p) => p.id));
+    const pairMap = new Map<string, string>();
+    const rels = e.relationships
+      .filter((r) => (r.fromId === e.person.id ? here.has(r.toId) : here.has(r.fromId)))
+      .map((r) => {
+        if (r.pairId && !pairMap.has(r.pairId)) pairMap.set(r.pairId, uid());
+        return { ...r, id: uid(), pairId: r.pairId ? pairMap.get(r.pairId)! : r.pairId, fromId: map.get(r.fromId) || r.fromId, toId: map.get(r.toId) || r.toId };
+      });
+    return {
+      ...db,
+      people: [...db.people, { ...e.person, id: newId, updatedAt: nowStamp() }],
+      timeline: [...db.timeline, ...e.timeline.map((t) => ({ ...t, id: uid(), personId: newId, laneId: laneMap.get(t.laneId) || t.laneId, withId: t.withId && here.has(t.withId) ? t.withId : undefined }))],
+      relationships: [...db.relationships, ...rels],
+      lanes: [...db.lanes, ...e.lanes.map((l) => ({ ...l, id: laneMap.get(l.id)!, personId: newId }))],
+      trash: (db.trash || []).filter((x) => x.id !== entryId),
+      deleted: markDeleted(db, [entryId]),
+    };
+  });
+  return newId;
+}
+
+/** Delete trash entries for good (all of them when no ids are given). */
+export function emptyTrash(ids?: string[]) {
+  update((db) => {
+    const gone = (db.trash || []).filter((x) => !ids || ids.includes(x.id)).map((x) => x.id);
+    if (!gone.length) return db;
+    return { ...db, trash: (db.trash || []).filter((x) => !gone.includes(x.id)), deleted: markDeleted(db, gone) };
+  });
+}
+
+export function setTrashDays(days: number) {
+  update((db) => ({ ...db, trashDays: days }));
 }
 
 export function toggleList(personId: string, listId: string = FLAGGED_LIST_ID) {
@@ -561,6 +617,65 @@ export function setRelationshipTypes(relationshipTypes: Database['relationshipTy
   update((db) => ({ ...db, relationshipTypes }), 'relTypes');
 }
 
+/** Rename a relationship word everywhere: the type, other types' "other side", and every link using it. */
+export function renameRelationshipType(oldName: string, newName: string) {
+  const n = newName.trim();
+  if (!n || n === oldName) return;
+  update((db) => {
+    const same = (x: string) => x.toLowerCase() === oldName.toLowerCase();
+    const touched = new Set<string>();
+    const relationships = db.relationships.map((r) => {
+      if (!same(r.type)) return r;
+      touched.add(r.fromId); touched.add(r.toId);
+      return { ...r, type: n };
+    });
+    return {
+      ...db,
+      relationshipTypes: db.relationshipTypes.map((t) => ({ ...t, name: same(t.name) ? n : t.name, inverse: same(t.inverse) ? n : t.inverse })),
+      relationships,
+      people: touch(db, ...touched),
+    };
+  });
+}
+
+/**
+ * Rename a tag or location. Every contact refers to it by id, so they all change. If the new
+ * name is one that already exists, the two are folded into one (entries move to the existing one).
+ */
+export function renameNamed(kind: 'tag' | 'place', id: string, newName: string) {
+  const n = newName.trim();
+  if (!n) return;
+  update((db) => {
+    const list: { id: string; name: string }[] = kind === 'tag' ? db.tags : db.places;
+    const other = list.find((x) => x.id !== id && x.name.trim().toLowerCase() === n.toLowerCase());
+    const key = kind === 'tag' ? 'tagId' : 'placeId';
+    if (!other) {
+      return kind === 'tag'
+        ? { ...db, tags: db.tags.map((t) => (t.id === id ? { ...t, name: n } : t)) }
+        : { ...db, places: db.places.map((p) => (p.id === id ? { ...p, name: n } : p)) };
+    }
+    const timeline = db.timeline.map((t) => (t[key] === id ? { ...t, [key]: other.id } : t));
+    return {
+      ...db,
+      timeline,
+      tags: kind === 'tag' ? db.tags.filter((t) => t.id !== id) : db.tags,
+      places: kind === 'place' ? db.places.filter((p) => p.id !== id) : db.places,
+      deleted: markDeleted(db, [id]),
+    };
+  });
+}
+
+/** Rename a life event type everywhere it's used. */
+export function renameEventType(oldName: string, newName: string) {
+  const n = newName.trim();
+  if (!n || n === oldName) return;
+  update((db) => ({
+    ...db,
+    eventTypes: db.eventTypes.map((x) => (x === oldName ? n : x)),
+    timeline: db.timeline.map((t) => (t.eventType === oldName ? { ...t, eventType: n } : t)),
+  }));
+}
+
 // ---- merging two entries for the same person ------------------------------
 
 const unionValues = (a: Person['phones'], b: Person['phones']) => {
@@ -652,4 +767,124 @@ export function mergePeople(keepId: string, dropId: string, choose: Partial<Pers
       deleted,
     };
   });
+}
+
+/** One row of the people grid (edit matrix). `personId` is set for people already in the app. */
+export interface GridRow {
+  key: string;
+  personId?: string;
+  kind: Person['kind'];
+  firstName: string; lastName: string; nickname: string;
+  /** ISO date, --MM-DD, or '' */
+  birthday: string;
+  phone: string; email: string; placeMet: string; met: boolean; notes: string;
+  /** tag / location names */
+  tags: string[]; places: string[];
+}
+
+/** The grid's starting values for someone already in the app. */
+export function gridRowOf(db: Database, p: Person): GridRow {
+  const items = db.timeline.filter((t) => t.personId === p.id);
+  const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter(Boolean) as string[])];
+  return {
+    key: p.id, personId: p.id, kind: p.kind,
+    firstName: p.firstName, lastName: p.lastName, nickname: p.nickname || '', birthday: p.birthday || '',
+    phone: p.phones[0]?.value || '', email: p.emails[0]?.value || '', placeMet: p.placeMet || '', met: p.met !== false, notes: p.notes || '',
+    tags: uniq(items.filter((t) => t.laneId === 'lane-tags').map((t) => db.tags.find((x) => x.id === t.tagId)?.name)),
+    places: uniq(items.filter((t) => t.laneId === 'lane-locations').map((t) => db.places.find((x) => x.id === t.placeId)?.name)),
+  };
+}
+
+/**
+ * Save the grid in one undo step: changed fields of existing people, tags and locations
+ * added (with `dates`) or removed, and new rows created (optionally linked to someone).
+ * Returns how many were changed and the ids of the new people.
+ */
+export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates?: BulkCommon['dates'], linkTo?: BulkCommon['linkTo']) {
+  const result = { changed: 0, added: [] as string[] };
+  update((db) => {
+    let tags = db.tags, places = db.places;
+    const tagId = (n: string) => {
+      let t = tags.find((x) => x.name.toLowerCase() === n.trim().toLowerCase());
+      if (!t) { t = { id: uid(), name: n.trim(), color: TAG_COLORS[tags.length % TAG_COLORS.length] }; tags = [...tags, t]; }
+      return t.id;
+    };
+    const placeId = (n: string) => {
+      let p = places.find((x) => x.name.toLowerCase() === n.trim().toLowerCase());
+      if (!p) { p = { id: uid(), name: n.trim() }; places = [...places, p]; }
+      return p.id;
+    };
+    const d = dates?.start ? dates : { start: '', end: '' as const };
+    const lower = (xs: string[]) => xs.map((x) => x.toLowerCase());
+    let people = db.people, timeline = db.timeline;
+    const newPeople: Person[] = [], newItems: TimelineItem[] = [], relationships: Relationship[] = [];
+    const dropItems = new Set<string>();
+    const contact = (list: Person['phones'], value: string, label: string) => {
+      const v = value.trim();
+      if (!v) return list.slice(1);
+      return list.length ? [{ ...list[0], value: v }, ...list.slice(1)] : [{ id: uid(), label, value: v }];
+    };
+    for (const r of rows) {
+      if (r.personId) {
+        const o = original.get(r.key);
+        const p = people.find((x) => x.id === r.personId);
+        if (!o || !p) continue;
+        const patch: Partial<Person> = {};
+        if (r.firstName.trim() !== o.firstName) patch.firstName = r.firstName.trim();
+        if (r.lastName.trim() !== o.lastName) patch.lastName = r.lastName.trim();
+        if (r.nickname.trim() !== o.nickname) patch.nickname = r.nickname.trim();
+        if (r.birthday !== o.birthday) patch.birthday = r.birthday;
+        if (r.placeMet.trim() !== o.placeMet) patch.placeMet = r.placeMet.trim();
+        if (r.met !== o.met) patch.met = r.met;
+        if (r.notes !== o.notes) patch.notes = r.notes;
+        if (r.phone.trim() !== o.phone) patch.phones = contact(p.phones, r.phone, 'Mobile');
+        if (r.email.trim() !== o.email) patch.emails = contact(p.emails, r.email, 'Personal');
+        const addTags = r.tags.filter((t) => !lower(o.tags).includes(t.toLowerCase()));
+        const delTags = o.tags.filter((t) => !lower(r.tags).includes(t.toLowerCase()));
+        const addPlaces = r.places.filter((t) => !lower(o.places).includes(t.toLowerCase()));
+        const delPlaces = o.places.filter((t) => !lower(r.places).includes(t.toLowerCase()));
+        for (const n of addTags) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-tags', tagId: tagId(n), note: '', ...d });
+        for (const n of addPlaces) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-locations', placeId: placeId(n), note: '', ...d });
+        const delTagIds = new Set(delTags.map((n) => tags.find((x) => x.name.toLowerCase() === n.toLowerCase())?.id));
+        const delPlaceIds = new Set(delPlaces.map((n) => places.find((x) => x.name.toLowerCase() === n.toLowerCase())?.id));
+        for (const t of timeline) {
+          if (t.personId !== p.id) continue;
+          if ((t.laneId === 'lane-tags' && delTagIds.has(t.tagId)) || (t.laneId === 'lane-locations' && delPlaceIds.has(t.placeId))) dropItems.add(t.id);
+        }
+        if (Object.keys(patch).length || addTags.length || delTags.length || addPlaces.length || delPlaces.length) {
+          result.changed++;
+          people = people.map((x) => (x.id === p.id ? { ...x, ...patch, updatedAt: nowStamp() } : x));
+        }
+      } else if (r.firstName.trim()) {
+        const p = newPerson({
+          kind: r.kind, met: r.met, firstName: r.firstName.trim(), lastName: r.kind === 'pet' ? '' : r.lastName.trim(),
+          nickname: r.nickname.trim(), birthday: r.birthday, placeMet: r.placeMet.trim(), notes: r.notes.trim(),
+          phones: r.phone.trim() ? [{ id: uid(), label: 'Mobile', value: r.phone.trim() }] : [],
+          emails: r.email.trim() ? [{ id: uid(), label: 'Personal', value: r.email.trim() }] : [],
+        });
+        newPeople.push(p);
+        result.added.push(p.id);
+        for (const n of r.tags) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-tags', tagId: tagId(n), note: '', ...d });
+        for (const n of r.places) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-locations', placeId: placeId(n), note: '', ...d });
+        if (linkTo) {
+          const pairId = uid();
+          relationships.push({ id: uid(), fromId: linkTo.personId, toId: p.id, type: linkTo.type, pairId, createdAt: nowStamp() });
+          if (linkTo.inverse) relationships.push({ id: uid(), fromId: p.id, toId: linkTo.personId, type: linkTo.inverse, pairId, createdAt: nowStamp() });
+        }
+      }
+      if (r.placeMet.trim()) placeId(r.placeMet);
+    }
+    if (!result.changed && !newPeople.length) return db;
+    const deleted = { ...db.deleted };
+    dropItems.forEach((id) => { deleted[id] = nowStamp(); });
+    timeline = timeline.filter((t) => !dropItems.has(t.id));
+    if (linkTo && newPeople.length) people = people.map((x) => (x.id === linkTo.personId ? { ...x, updatedAt: nowStamp() } : x));
+    return {
+      ...db, tags, places, deleted,
+      people: [...people, ...newPeople],
+      timeline: [...timeline, ...newItems],
+      relationships: [...db.relationships, ...relationships],
+    };
+  });
+  return result;
 }

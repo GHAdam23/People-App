@@ -1,0 +1,214 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  applyReview, buildReview, canPickContacts, contactStatus, csvToPeople, pickPhoneContacts, reviewFields,
+  type ContactStatus, type ReviewContact,
+} from '../contactsImport';
+import { undo, useDB } from '../store';
+import type { Person } from '../types';
+import { displayName } from '../util';
+import { isVCard, parseVCards } from '../vcard';
+import { confetti } from '../confetti';
+import { Avatar, Modal, showToast } from './ui';
+
+/** Open the contacts import from anywhere; pass people already read (e.g. a .vcf opened elsewhere). */
+export function openContactsImport(people?: Person[], source = '') {
+  window.dispatchEvent(new CustomEvent('contacts-import', { detail: { people, source } }));
+}
+
+/** Read a .vcf or .csv file into contacts. */
+async function readFile(f: File): Promise<{ people: Person[]; note: string }> {
+  const text = await f.text();
+  if (isVCard(text)) {
+    const { people, skippedPhotoLinks } = await parseVCards(text);
+    return { people, note: skippedPhotoLinks ? `${skippedPhotoLinks} photo${skippedPhotoLinks === 1 ? ' is a web link' : 's are web links'} and can’t be brought in.` : '' };
+  }
+  return { people: csvToPeople(text), note: '' };
+}
+
+const STATUS_TEXT: Record<ContactStatus, string> = { new: 'New person', merge: 'Has new info', conflict: 'Differs — choose', duplicate: 'Duplicate — skipped' };
+
+/**
+ * Bring in contacts from a phone or email account (vCard or CSV file, or the phone's
+ * contact picker on Android). Each contact gets a review card: matched to someone already
+ * here by name, with every detail ticked or not, new info highlighted, differences to choose.
+ */
+export function ContactsImport({ initial, source, onClose }: { initial?: Person[]; source?: string; onClose: () => void }) {
+  const db = useDB();
+  const [contacts, setContacts] = useState<ReviewContact[] | null>(() => (initial?.length ? buildReview(db, initial) : null));
+  const [name, setName] = useState(source || '');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState<ContactStatus | 'all'>('all');
+
+  const load = async (get: () => Promise<{ people: Person[]; note: string }>, label: string) => {
+    setBusy(true); setNote('');
+    try {
+      const { people, note: n } = await get();
+      if (!people.length) { setNote(`No contacts found in ${label}. Use a vCard (.vcf) or a CSV with a header row (Name or First Name, Phone, Email…).`); return; }
+      setContacts(buildReview(db, people)); setName(label); setNote(n);
+    } catch (e) {
+      setNote(`Could not read ${label}: ${(e as Error).message}`);
+    } finally { setBusy(false); }
+  };
+
+  const setContact = (key: string, fn: (c: ReviewContact) => ReviewContact) => setContacts((cs) => cs!.map((c) => (c.key === key ? fn(c) : c)));
+  const rematch = (c: ReviewContact, matchId: string) => {
+    const m = db.people.find((p) => p.id === matchId);
+    const next = { ...c, matchId, fields: reviewFields(c.incoming, m) };
+    return { ...next, include: contactStatus(next) !== 'duplicate' };
+  };
+
+  const counts = useMemo(() => {
+    const n = { all: 0, new: 0, merge: 0, conflict: 0, duplicate: 0 };
+    contacts?.forEach((c) => { n.all++; n[contactStatus(c)]++; });
+    return n;
+  }, [contacts]);
+  const willAdd = contacts?.filter((c) => c.include && !c.matchId).length || 0;
+  const willUpdate = contacts?.filter((c) => c.include && c.matchId && c.fields.some((f) => f.checked && f.status !== 'same')).length || 0;
+
+  const save = () => {
+    if (!contacts) return;
+    const res = applyReview(contacts);
+    onClose();
+    const parts = [res.added.length && `added ${res.added.length}`, res.updated && `updated ${res.updated}`].filter(Boolean).join(', ');
+    showToast({ text: parts ? `Contacts: ${parts}.` : 'Nothing to bring in.', action: parts ? { label: 'Undo', run: () => undo() } : undefined, ms: 9000 });
+    if (res.added.length) confetti();
+  };
+
+  const shown = contacts?.filter((c) => show === 'all' || contactStatus(c) === show) || [];
+
+  return (
+    <Modal title="Import contacts" onClose={onClose} wide className="contacts-modal" footer={contacts ? (
+      <>
+        <button className="link small" onClick={() => setContacts(null)}>← Choose another file</button>
+        <span className="spacer" />
+        <span className="muted small">{willAdd} new · {willUpdate} updated · {counts.all - willAdd - willUpdate} skipped</span>
+        <button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={!willAdd && !willUpdate} onClick={save}>Bring in {willAdd + willUpdate}</button>
+      </>
+    ) : undefined}>
+      {!contacts ? (
+        <div className="ci-start">
+          <div className="ci-sources">
+            <label className="ci-source">
+              <span className="ci-big">📇</span>
+              <b>From a file</b>
+              <span className="muted small">vCard (.vcf) or CSV from iPhone/iCloud, Google Contacts, Outlook, or a spreadsheet.</span>
+              <input type="file" accept=".vcf,.vcard,.csv,.tsv,.txt,text/vcard,text/csv" disabled={busy}
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) load(() => readFile(f), f.name); }} />
+            </label>
+            {canPickContacts() ? (
+              <button className="ci-source" disabled={busy} onClick={() => load(async () => ({ people: await pickPhoneContacts(), note: '' }), 'your phone')}>
+                <span className="ci-big">📱</span>
+                <b>Pick from phone contacts</b>
+                <span className="muted small">Choose as many as you like — select all works too.</span>
+              </button>
+            ) : (
+              <div className="ci-source ci-how">
+                <span className="ci-big">📱</span>
+                <b>From your phone</b>
+                <span className="muted small"><b>Android (Chrome):</b> open People App on the phone and a “Pick from phone contacts” button appears here.</span>
+                <span className="muted small"><b>iPhone:</b> Safari can’t read your contacts. On icloud.com → Contacts, select all, ⚙ → Export vCard, then choose that file.</span>
+                <span className="muted small"><b>Gmail:</b> contacts.google.com → Export → Google CSV or vCard.</span>
+              </div>
+            )}
+          </div>
+          {busy && <p className="muted">Reading…</p>}
+          {note && <p className="small tag-warning">{note}</p>}
+          <p className="muted small">Read on this device only. Next you’ll review each contact before anything is saved.</p>
+        </div>
+      ) : (
+        <div className="ci-review">
+          <div className="row wrap ci-head">
+            <span className="muted small">{counts.all} contact{counts.all === 1 ? '' : 's'} from <b>{name}</b>{note && ` · ${note}`}</span>
+            <span className="spacer" />
+            <div className="seg ci-filter">
+              {(['all', 'new', 'merge', 'conflict', 'duplicate'] as const).map((k) => counts[k] > 0 || k === 'all' ? (
+                <button key={k} className={`${show === k ? 'on' : ''} cf-${k}`} onClick={() => setShow(k)}>
+                  {k === 'all' ? 'All' : k === 'new' ? 'New' : k === 'merge' ? 'New info' : k === 'conflict' ? 'Differences' : 'Duplicates'} {counts[k]}
+                </button>
+              ) : null)}
+            </div>
+            <button className="small" onClick={() => setContacts((cs) => cs!.map((c) => ({ ...c, include: contactStatus(c) !== 'duplicate' })))}>Tick all</button>
+            <button className="small" onClick={() => setContacts((cs) => cs!.map((c) => ({ ...c, include: false })))}>Untick all</button>
+          </div>
+          <div className="ci-grid">
+            {shown.map((c) => {
+              const st = contactStatus(c);
+              const match = c.matchId ? db.people.find((p) => p.id === c.matchId) : undefined;
+              const original = buildReviewMatch(db.people, c);
+              return (
+                <div key={c.key} className={`ci-card st-${st} ${c.include ? '' : 'off'}`}>
+                  <div className="ci-card-head">
+                    <input type="checkbox" checked={c.include} onChange={(e) => setContact(c.key, (x) => ({ ...x, include: e.target.checked }))} aria-label={`Bring in ${displayName(c.incoming)}`} />
+                    <Avatar person={match || c.incoming} size={34} />
+                    <div className="ci-name">
+                      <b>{displayName(c.incoming)}</b>
+                      <span className={`ci-badge b-${st}`}>{STATUS_TEXT[st]}</span>
+                    </div>
+                  </div>
+                  <label className="ci-match small">
+                    {original ? (
+                      <select value={c.matchId} onChange={(e) => setContact(c.key, (x) => rematch(x, e.target.value))}>
+                        <option value={original.id}>Merge into {displayName(original)}</option>
+                        <option value="">Add as a separate new person</option>
+                      </select>
+                    ) : <span className="muted">Not in People App yet — will be added</span>}
+                  </label>
+                  {st === 'duplicate' && !c.include ? (
+                    <p className="muted small ci-dup">Everything here is already on {match ? displayName(match) : 'their'}’s page.</p>
+                  ) : (
+                    <table className="ci-fields">
+                      <tbody>
+                        {c.fields.map((f) => (
+                          <tr key={f.id} className={`f-${f.status}`}>
+                            <td className="ci-check">
+                              {f.status === 'same' ? <span className="ci-same" title="Already in People App">✓</span>
+                                : <input type="checkbox" checked={f.checked} disabled={!c.include}
+                                  onChange={(e) => setContact(c.key, (x) => ({ ...x, fields: x.fields.map((y) => (y.id === f.id ? { ...y, checked: e.target.checked } : y)) }))}
+                                  aria-label={f.status === 'conflict' ? `Use the new ${f.label}` : `Bring in ${f.label}`} />}
+                            </td>
+                            <th>{f.label}</th>
+                            <td className="ci-val">
+                              {f.key === 'photo' ? <img src={f.incoming} alt="" className="ci-photo" /> : <span className="ci-inc">{f.incoming}</span>}
+                              {f.status === 'conflict' && (
+                                <span className="ci-cur">
+                                  {f.checked ? 'replaces' : 'keeping'} {f.key === 'photo' ? 'current photo' : <>“{f.current}”</>}
+                                  {f.key === 'notes' && f.checked && ' (added below it)'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {!c.fields.length && <tr><td colSpan={3} className="muted small">Just a name.</td></tr>}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <p className="muted small ci-legend"><span className="lg lg-new" /> new info (ticked) <span className="lg lg-conflict" /> different from what’s here — tick to use the new one <span className="ci-same">✓</span> already here</p>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** The person this contact was (or could be) matched to by name, so the choice can be switched back. */
+function buildReviewMatch(people: Person[], c: ReviewContact): Person | undefined {
+  if (c.matchId) return people.find((p) => p.id === c.matchId);
+  const k = `${c.incoming.firstName} ${c.incoming.lastName}`.toLowerCase().trim();
+  return people.find((p) => `${p.firstName} ${p.lastName}`.toLowerCase().trim() === k);
+}
+
+/** Mounted once by App; opens when something calls openContactsImport(). */
+export function ContactsImportHost() {
+  const [req, setReq] = useState<{ people?: Person[]; source?: string } | null>(null);
+  useEffect(() => {
+    const open = (e: Event) => setReq((e as CustomEvent<{ people?: Person[]; source?: string }>).detail || {});
+    window.addEventListener('contacts-import', open);
+    return () => window.removeEventListener('contacts-import', open);
+  }, []);
+  return req ? <ContactsImport initial={req.people} source={req.source} onClose={() => setReq(null)} /> : null;
+}

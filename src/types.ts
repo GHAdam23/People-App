@@ -72,6 +72,8 @@ export interface Person {
   keepInTouch?: number;
   /** when the reminder was switched on (reminders count from here, not from when the entry was added) */
   keepInTouchSince?: ISODate;
+  /** cities from their addresses already offered for the timeline ("Duluth, MN"), so we don't ask twice */
+  askedPlaces?: string[];
   /** position among siblings, 1 = oldest; for when birthdays aren't known */
   birthOrder?: number;
   createdAt: string; // ISO timestamp
@@ -164,6 +166,16 @@ export interface TimelineItem {
   withId?: string;
 }
 
+/** A deleted person kept for a while (with their timeline and links) so they can be restored. */
+export interface TrashEntry {
+  id: string;
+  person: Person;
+  timeline: TimelineItem[];
+  relationships: Relationship[];
+  lanes: Lane[];
+  deletedAt: string; // ISO timestamp
+}
+
 export interface Database {
   version: 6;
   /** the entry that represents the app's user */
@@ -183,5 +195,8 @@ export interface Database {
   dismissedSuggestions?: string[];
   /** id → deletion time; lets two devices merge without bringing deleted records back */
   deleted: Record<string, string>;
+  /** deleted people, kept `trashDays` days (default 30) */
+  trash?: TrashEntry[];
+  trashDays?: number;
   savedAt: string;
 }

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { DatePrecision, LabeledValue, Person } from '../types';
 import { formatLooseDate, initials, parseLooseDate, uid, type LooseDate } from '../util';
 
-export function Modal(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Modal(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; className?: string }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
     window.addEventListener('keydown', k);
@@ -10,7 +10,7 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
   }, [props.onClose]);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <div className={`modal ${props.wide ? 'wide' : ''}`} role="dialog" aria-label={props.title}>
+      <div className={`modal ${props.wide ? 'wide' : ''} ${props.className || ''}`} role="dialog" aria-label={props.title}>
         <div className="modal-head">
           <h2>{props.title}</h2>
           <button className="icon" onClick={props.onClose} aria-label="Close">×</button>

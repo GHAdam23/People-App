@@ -6,6 +6,7 @@ import { ageText, birthPosition, displayName, isOlder, lifeYears, siblingGroup }
 import { BirthOrderDialog } from './BirthOrder';
 import { linksFor, SuggestedLinks } from './Relationships';
 import { Avatar } from './ui';
+import { PawIcon } from './icons';
 
 interface FamilyGraph {
   members: Map<string, number>; // personId → generation (0 = focus)
@@ -96,9 +97,10 @@ export function yourFamily(db: Database): Map<string, string> {
 }
 
 /** All family groups (connected through family links), largest first. */
-export function familyGroups(db: Database): { focus: Person; size: number; pets: number; name: string }[] {
+export type FamilyGroup = { focus: Person; size: number; pets: number; name: string; people: Person[] };
+export function familyGroups(db: Database): FamilyGroup[] {
   const done = new Set<string>();
-  const out: { focus: Person; size: number; pets: number; name: string }[] = [];
+  const out: FamilyGroup[] = [];
   for (const p of db.people) {
     if (done.has(p.id)) continue;
     const { members } = buildFamily(db, p.id, false);
@@ -112,7 +114,7 @@ export function familyGroups(db: Database): { focus: Person; size: number; pets:
     const humans = people.filter((x) => x.kind !== 'pet');
     const minGen = Math.min(...humans.map((x) => members.get(x.id)!));
     const focus = humans.find((x) => members.get(x.id) === minGen) || p;
-    out.push({ focus, size: humans.length, pets: people.length - humans.length, name: names.slice(0, 2).join(' / ') || displayName(focus) });
+    out.push({ focus, size: humans.length, pets: people.length - humans.length, name: names.slice(0, 2).join(' / ') || displayName(focus), people });
   }
   return out.sort((a, b) => b.size - a.size);
 }
@@ -436,24 +438,32 @@ export function FamilyView({ focusId }: { focusId?: string }) {
   const focus = focusId ? db.people.find((p) => p.id === focusId) : undefined;
   const [ordering, setOrdering] = useState(false);
   return (
-    <div className="family-view">
-      <aside className="family-index card">
-        <h2>Families</h2>
-        <p className="muted small">Built from family links (spouse, parent, child, sibling…). Edit relationship words in <a href="#/lists">Tags &amp; types</a>.</p>
-        {groups.length === 0 && <p className="muted">No families yet.</p>}
-        <ul>
-          {groups.map((g) => (
-            <li key={g.focus.id}>
-              <a href={`#/families/${g.focus.id}`} className={focus && buildFamily(db, g.focus.id, false).members.has(focus.id) ? 'selected' : ''}>
-                {g.name} <span className="muted">· {g.size}{g.pets ? ` + ${g.pets} 🐾` : ''}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </aside>
-      <div className="family-main card">
+    <div className={`family-view ${focus ? 'has-focus' : 'bubbles-only'}`}>
+      {!focus && (
+        <div className="family-intro">
+          <h1 className="page-title">Families</h1>
+          <p className="muted small">Built from family links (spouse, parent, child, sibling…). Tap a bubble to open its tree. Edit relationship words in <a href="#/lists">Tags &amp; types</a>.</p>
+          {groups.length === 0 && <p className="muted">No families yet — link family members on a person’s page.</p>}
+        </div>
+      )}
+      <div className={focus ? 'family-bubbles mini' : 'family-bubbles'}>
+        {groups.map((g, i) => {
+          const on = !!focus && g.people.some((x) => x.id === focus.id);
+          const shown = g.people.filter((x) => x.kind !== 'pet').slice(0, focus ? 3 : 5);
+          return (
+            <a key={g.focus.id} href={`#/families/${g.focus.id}`} className={`family-bubble fb-${i % 4} ${on ? 'selected' : ''}`}
+              style={{ ['--i' as string]: i }} title={`${g.name} family · ${g.size} ${g.size === 1 ? 'person' : 'people'}`}>
+              <span className="fb-faces">{shown.map((x) => <Avatar key={x.id} person={x} size={focus ? 22 : 40} />)}</span>
+              <span className="fb-name">{g.name}</span>
+              <span className="fb-count">{g.size} {g.size === 1 ? 'person' : 'people'}{g.pets ? <> · {g.pets} <PawIcon size={13} /></> : ''}</span>
+            </a>
+          );
+        })}
+      </div>
+      {focus && <div className="family-main card">
         {focus ? (
           <>
+            <a className="family-back small" href="#/families">← All families</a>
             <div className="row">
               <h2>{focus.id === db.selfId ? 'Your family' : `Family of ${displayName(focus)}`}</h2>
               <span className="spacer" />
@@ -464,10 +474,8 @@ export function FamilyView({ focusId }: { focusId?: string }) {
             <p className="muted small">Click anyone to centre the tree on them · double-click to open their page.</p>
             <FamilyTree focusId={focus.id} />
           </>
-        ) : (
-          <p className="muted">Choose a family on the left{groups.length ? '' : ', or link family members on a person’s page'}.</p>
-        )}
-      </div>
+        ) : null}
+      </div>}
     </div>
   );
 }

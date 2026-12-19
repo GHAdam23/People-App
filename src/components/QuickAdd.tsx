@@ -4,6 +4,8 @@ import { useDB } from '../store';
 import type { PersonKind } from '../types';
 import { displayName, findDuplicates, matchPeople } from '../util';
 import { Avatar, Modal } from './ui';
+import { PawIcon } from './icons';
+import { confetti } from '../confetti';
 
 /** Just a name — the new contact then opens in edit mode for everything else. */
 export function QuickAdd({ onClose, onCreated, onBulk }: { onClose: () => void; onCreated: (id: string) => void; onBulk?: () => void }) {
@@ -22,10 +24,11 @@ export function QuickAdd({ onClose, onCreated, onBulk }: { onClose: () => void; 
     const p = addPerson({ kind, firstName: first.trim(), lastName: kind === 'pet' ? '' : last.trim() });
     onClose();
     onCreated(p.id);
+    confetti();
   };
 
   return (
-    <Modal
+    <Modal className="rainbow"
       title={kind === 'pet' ? 'Add a pet' : 'Add a person'}
       onClose={onClose}
       footer={
@@ -39,7 +42,7 @@ export function QuickAdd({ onClose, onCreated, onBulk }: { onClose: () => void; 
     >
       <div className="seg" style={{ marginBottom: 12 }}>
         <button className={kind === 'person' ? 'on' : ''} onClick={() => setKind('person')}>Person</button>
-        <button className={kind === 'pet' ? 'on' : ''} onClick={() => setKind('pet')}>🐾 Pet</button>
+        <button className={kind === 'pet' ? 'on' : ''} onClick={() => setKind('pet')}><PawIcon size={15} /> Pet</button>
       </div>
       <div className="form-grid" onKeyDown={(e) => e.key === 'Enter' && save()}>
         <label className="field"><span>{kind === 'pet' ? 'Name' : 'First name'}</span>

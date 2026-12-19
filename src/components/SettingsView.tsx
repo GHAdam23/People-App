@@ -1,8 +1,9 @@
 import { guessType } from '../kinship';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  renameEventType, renameNamed, setTrashDays, renameRelationshipType,
   addTagCategory, setTagCategory, addPlace, addTag, deleteLane, deletePlace, deleteTag, moveLane, renameLane,
-  setEventTypes, setFavoriteTypes, setRelationshipTypes, updatePlace, updateTag,
+  setEventTypes, setFavoriteTypes, setRelationshipTypes, updateTag,
 } from '../actions';
 import { normalize } from '../defaults';
 import { mergeDatabases } from '../merge';
@@ -14,10 +15,24 @@ import {
 import { download, fmtBytes, fmtStamp, tagCategories, tagsLaneName, todayISO } from '../util';
 import { peopleToCsv } from './SearchView';
 import { Section } from './ui';
+import { TRASH_DAYS, TrashDialog } from './Trash';
 import { disableDrive, driveAvailable, enableDrive, signIn, syncNow, useDrive } from '../drive';
 import { getTheme, setTheme, type Theme } from '../theme';
 import { addressLookupOn, GEOAPIFY_HOST, geoapifyKey, LOOKUP_HOST, savedProvider, setAddressLookup, setAddressProvider, setGeoapifyKey, type AddressProvider } from './AddressInput';
+import { openContactsImport } from './ContactsImport';
 import { openShareExport, openShareImport } from './ShareDialogs';
+
+/**
+ * A name that's changed everywhere it's used once you finish typing (Enter or leaving the box),
+ * so half-typed names never touch your entries.
+ */
+function RenameInput({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const commit = () => { if (text.trim() && text.trim() !== value) onCommit(text.trim()); else setText(value); };
+  return <input value={text} onChange={(e) => setText(e.target.value)} onBlur={commit}
+    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setText(value); }} />;
+}
 
 function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (v: string) => void }) {
   const [v, setV] = useState('');
@@ -162,12 +177,11 @@ function DataSection() {
 
       <h4>Import contacts from your phone or email</h4>
       <p className="muted small">
-        A vCard file (<b>.vcf</b>) brings in names, phones, emails, addresses, birthdays and <b>photos</b>. People you already have are matched by name
-        and only get what they’re missing. <b>iPhone:</b> on icloud.com → Contacts, select all, then ⚙ → Export vCard (or share a contact from the Contacts app).
-        <b> Gmail:</b> contacts.google.com → Export → vCard. The file is read on this device only.
+        A vCard (<b>.vcf</b>) or CSV file from iPhone/iCloud, Google Contacts or Outlook — or, on an Android phone, straight from your contacts.
+        You review each contact first: people you already have are matched by name, new info is ticked, differences are shown to choose. Also on the Dashboard.
       </p>
       <div className="row wrap">
-        <button onClick={() => openShareImport(true)}>Import contacts (.vcf)…</button>
+        <button onClick={() => openContactsImport()}>Import contacts (.vcf, .csv)…</button>
       </div>
 
       <h4>Export &amp; import</h4>
@@ -221,7 +235,7 @@ function RelationshipTypesSection() {
           <tbody>
             {types.map((t, i) => (
               <tr key={i}>
-                <td><input value={t.name} onChange={(e) => set(i, { name: e.target.value })} /></td>
+                <td><RenameInput value={t.name} onCommit={(v) => renameRelationshipType(t.name, v)} /></td>
                 <td><input value={t.inverse} onChange={(e) => set(i, { inverse: e.target.value })} /></td>
                 <td>
                   <select value={!t.family ? 'no' : t.chosen ? 'chosen' : 'family'} aria-label="In family view"
@@ -243,6 +257,23 @@ function RelationshipTypesSection() {
         </table>
       </div>
       <AddRow placeholder="New relationship type" onAdd={(name) => setRelationshipTypes([...types, { name, ...guessType(name) }])} />
+    </Section>
+  );
+}
+
+function TrashSection() {
+  const db = useDB();
+  const [open, setOpen] = useState(false);
+  return (
+    <Section title="Trash">
+      <div className="row wrap">
+        <span>Keep deleted people for</span>
+        <select value={db.trashDays || 30} onChange={(e) => setTrashDays(Number(e.target.value))} aria-label="Days to keep deleted people">
+          {TRASH_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}
+        </select>
+        <button onClick={() => setOpen(true)}>Open trash ({(db.trash || []).length})</button>
+      </div>
+      {open && <TrashDialog onClose={() => setOpen(false)} />}
     </Section>
   );
 }
@@ -313,6 +344,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
         <>
           <h1 className="page-title">Settings</h1>
           <DataSection />
+          <TrashSection />
           <AppearanceSection />
           <AddressLookupSection />
           <Section title="Keyboard shortcuts">
@@ -343,7 +375,8 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
                   {tags.map((t) => (
                     <li key={t.id}>
                       <input type="color" value={t.color} onChange={(e) => updateTag(t.id, { color: e.target.value })} />
-                      <input value={t.name} onChange={(e) => updateTag(t.id, { name: e.target.value })} />
+                      <RenameInput value={t.name} onCommit={(v) => (!db.tags.some((x) => x.id !== t.id && x.name.toLowerCase() === v.toLowerCase())
+                        || confirm(`There's already a tag called “${v}”. Combine “${t.name}” into it on every contact?`)) && renameNamed('tag', t.id, v)} />
                       {tagCategories(db).length > 0 && (
                         <select className="cat-select" value={t.categoryId || ''} aria-label="Category" title="Tag category"
                           onChange={(e) => setTagCategory(t.id, e.target.value || undefined)}>
@@ -366,7 +399,8 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
           <ul className="edit-list">
             {db.places.map((p) => (
               <li key={p.id}>
-                <input value={p.name} onChange={(e) => updatePlace(p.id, e.target.value)} />
+                <RenameInput value={p.name} onCommit={(v) => (!db.places.some((x) => x.id !== p.id && x.name.toLowerCase() === v.toLowerCase())
+                  || confirm(`There's already a location called “${v}”. Combine “${p.name}” into it on every contact?`)) && renameNamed('place', p.id, v)} />
                 <span className="muted small">{usage((x) => x.placeId === p.id)}</span>
                 <button className="icon" title="Delete location" onClick={() => confirm(`Delete “${p.name}” and remove it from every timeline?`) && deletePlace(p.id)}>×</button>
               </li>
@@ -401,13 +435,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
           <ul className="edit-list">
             {db.eventTypes.map((e, i) => (
               <li key={i}>
-                <input value={e} onChange={(ev) => {
-                  const old = e;
-                  const name = ev.target.value;
-                  setEventTypes(db.eventTypes.map((x, j) => (j === i ? name : x)));
-                  // keep existing timeline entries pointing at the renamed type
-                  update((d) => ({ ...d, timeline: d.timeline.map((t) => (t.eventType === old ? { ...t, eventType: name } : t)) }), 'eventTypes');
-                }} />
+                <RenameInput value={e} onCommit={(v) => renameEventType(e, v)} />
                 <span className="muted small">{usage((x) => x.eventType === e)}</span>
                 <button className="icon" onClick={() => setEventTypes(db.eventTypes.filter((_, j) => j !== i))} title="Remove from suggestions">×</button>
               </li>
