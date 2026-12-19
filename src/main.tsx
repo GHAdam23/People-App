@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { startDrive } from './drive';
 import { init } from './store';
+import '@fontsource-variable/nunito';
 import './styles.css';
 import { initTheme } from './theme';
 initTheme();

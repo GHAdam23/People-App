@@ -5,6 +5,7 @@ import type { Database, Person, PersonKind, Relationship, TimelineItem } from '.
 import { birthStart, guessType, suggestLinks, type SuggestedLink } from '../kinship';
 import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type LooseDate, matchPeople, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
+import { confetti } from '../confetti';
 import { Avatar, LooseDateInput, Modal } from './ui';
 
 export interface LinkView {
@@ -73,6 +74,7 @@ export function PersonPicker(props: {
     // Someone added from another person's page usually hasn't been met yet.
     const p = addPerson({ firstName: o.first, lastName: o.last, kind: newKind, met: false });
     pick(p);
+    confetti(undefined, 50);
   };
   const choose = (i: number) => {
     if (i < matches.length) pick(matches[i]);

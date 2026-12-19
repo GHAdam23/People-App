@@ -19,6 +19,7 @@ import { AddressInput } from './AddressInput';
 import { TimelineItemEditor } from './TimelineItemEditor';
 import { linksFor, Relationships } from './Relationships';
 import { CakeIcon, Timeline } from './Timeline';
+import { BellIcon, FamilyIcon, RingIcon, MailIcon, MeetIcon, PhoneIcon, PinIcon } from './icons';
 import { Avatar, LabeledList, LooseDateInput, Section, showToast, TextField } from './ui';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -346,8 +347,8 @@ function AddressPlacePrompt({ person }: { person: Person }) {
 }
 
 /** One line of contact info in the header (read-only view). */
-function InfoItem({ icon, children, title }: { icon: string; children: React.ReactNode; title?: string }) {
-  return <span className="info-item" title={title}><span className="info-icon" aria-hidden="true">{icon}</span>{children}</span>;
+function InfoItem({ icon, children, title, className }: { icon: React.ReactNode; className?: string; children: React.ReactNode; title?: string }) {
+  return <span className={`info-item ${className || ''}`} title={title}><span className="info-icon" aria-hidden="true">{icon}</span>{children}</span>;
 }
 
 export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
@@ -562,25 +563,25 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               )}
               <div className="info-line">
                 {phones.map((x) => (
-                  <InfoItem key={x.id} icon="📞" title={x.label}><a href={`tel:${x.value.replace(/[^\d+]/g, '')}`}>{x.value}</a>{phones.length > 1 && <span className="muted small"> {x.label}</span>}</InfoItem>
+                  <InfoItem key={x.id} icon={<PhoneIcon size={17} />} title={x.label}><a href={`tel:${x.value.replace(/[^\d+]/g, '')}`}>{x.value}</a>{phones.length > 1 && <span className="muted small"> {x.label}</span>}</InfoItem>
                 ))}
                 {emails.map((x) => (
-                  <InfoItem key={x.id} icon="✉️" title={x.label}><a href={`mailto:${x.value}`}>{x.value}</a></InfoItem>
+                  <InfoItem key={x.id} icon={<MailIcon size={17} />} title={x.label}><a href={`mailto:${x.value}`}>{x.value}</a></InfoItem>
                 ))}
                 {addresses.map((x) => (
-                  <InfoItem key={x.id} icon="📍" title={x.label}>
+                  <InfoItem key={x.id} icon={<PinIcon size={17} />} title={x.label}>
                     <a href={`https://maps.google.com/?q=${encodeURIComponent(x.value)}`} target="_blank" rel="noreferrer">{x.value.replace(/\s*\n\s*/g, ', ')}</a>
                   </InfoItem>
                 ))}
               </div>
               <div className="info-line">
-                <InfoItem icon="🎂" title="Birthday">
+                <InfoItem icon={<CakeIcon size={17} />} title="Birthday">
                   {person.birthday ? <>{fmtDate(person.birthday)}{!died && ageLabel && <span className="age-chip">{ageLabel}</span>}</> : <span className="muted">Birthday unknown</span>}
                 </InfoItem>
                 {died && ageLabel && <span className="info-item passed">{ageLabel.charAt(0).toUpperCase() + ageLabel.slice(1)}</span>}
-                {!isSelf && inYourFamily && !person.placeMet && <InfoItem icon="👪" title="Family">Family</InfoItem>}
+                {!isSelf && inYourFamily && !person.placeMet && <InfoItem icon={<FamilyIcon size={18} />} title="Family" className="family-glow"><span className="glow-word">Family</span></InfoItem>}
                 {!isSelf && person.placeMet && (
-                  <InfoItem icon="🤝" title="Place met">Met at {person.placeMet}
+                  <InfoItem icon={<MeetIcon size={17} />} title="Place met">Met at {person.placeMet}
                     {!firstMet && (
                       <button className="link small add-first-met" title="Add a “First met” life event at this place to the timeline"
                         onClick={() => setFirstMetDraft({ id: '', personId: person.id, laneId: 'lane-events', start: '', end: '', eventType: 'First met', text: person.placeMet, note: '' })}>
@@ -601,9 +602,9 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               <span className="badge"><CakeIcon size={14} /> {bdayIn === 0 ? 'Birthday today!' : `Birthday in ${bdayIn} day${bdayIn === 1 ? '' : 's'}`}</span>
             )}
             {anniversaries.map((a) => (
-              <span key={a.t.id} className="badge">💍 {a.t.eventType === 'Marriage' ? 'Wedding' : a.t.eventType} anniversary ({a.years}) {a.days === 0 ? 'today' : `in ${a.days} days`}</span>
+              <span key={a.t.id} className="badge"><RingIcon size={14} /> {a.t.eventType === 'Marriage' ? 'Wedding' : a.t.eventType} anniversary ({a.years}) {a.days === 0 ? 'today' : `in ${a.days} days`}</span>
             ))}
-            {due && !died && <span className="badge due">🔔 Reach out · {dueText(due.dueIn)}</span>}
+            {due && !died && <span className="badge due"><BellIcon size={14} /> Reach out · {dueText(due.dueIn)}</span>}
             {!isSelf && lastContacted && <span className="muted small">Last contacted {fmtDate(lastContacted.start)}</span>}
           </div>
           <div className="row wrap">
@@ -616,7 +617,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             {!isSelf && !died && <button onClick={markContacted}>✓ Contacted today</button>}
             {!isSelf && !died && (
               <label className="keep-touch" title="Get a reminder on the home screen when it’s been this long since you were in touch">
-                <span aria-hidden="true">🔔</span>
+                <BellIcon size={17} />
                 <select aria-label="Keep in touch" value={person.keepInTouch || 0}
                   onChange={(e) => set({ keepInTouch: Number(e.target.value) || undefined, keepInTouchSince: Number(e.target.value) ? todayISO() : undefined }, '')}>
                   <option value={0}>No reminders</option>

@@ -5,6 +5,7 @@ import { ageText, dayNum, displayName, fmtDate, fromDayNum, passedAway, todayISO
 import { describe, occasions, occursIn } from './CalendarView';
 import { familyGroups, yourFamily } from './FamilyView';
 import { CakeIcon, itemLabel } from './Timeline';
+import { RingIcon } from './icons';
 import { Avatar } from './ui';
 import { ReachOut } from './Reminders';
 import { setQuery, resetQuery } from '../peopleQuery';
@@ -191,7 +192,7 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
                 <li key={c.key}>
                   <a href={`#/person/${c.people[0].id}`}>
                     <Avatar person={c.people[0]} size={26} />
-                    <span className="dash-name">{c.kind === 'birthday' && <CakeIcon size={14} />} {c.kind === 'anniversary' && '💍 '}{c.text}</span>
+                    <span className="dash-name">{c.kind === 'birthday' && <CakeIcon size={14} />} {c.kind === 'anniversary' && <RingIcon size={14} />} {c.text}</span>
                   </a>
                   <span className={`muted small dash-aside ${c.days <= 1 ? 'soon' : ''}`}>{c.days === 0 ? 'today' : c.days === 1 ? 'tomorrow' : `${fmtDate(c.date).replace(/,? \d{4}$/, '')} · ${c.days} days`}</span>
                 </li>

@@ -26,21 +26,8 @@ const ZOOMS: { name: string; ppd: number }[] = [
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-/** Birthday cake with candles. */
-export function CakeIcon({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="cake-icon">
-      <path d="M7 3.5c.6.8.6 1.6 0 2.2-.6-.6-.6-1.4 0-2.2zM12 2.5c.7.9.7 1.8 0 2.5-.7-.7-.7-1.6 0-2.5zM17 3.5c.6.8.6 1.6 0 2.2-.6-.6-.6-1.4 0-2.2z" fill="#f2a20c" />
-      <rect x="6.3" y="6.5" width="1.4" height="4" rx=".5" fill="#5aa1e3" />
-      <rect x="11.3" y="5.5" width="1.4" height="5" rx=".5" fill="#e25a7a" />
-      <rect x="16.3" y="6.5" width="1.4" height="4" rx=".5" fill="#5ac08a" />
-      <rect x="4" y="10.5" width="16" height="5" rx="1.5" fill="#f7c6d4" stroke="#c2577a" strokeWidth=".8" />
-      <path d="M4 13.2c1.3 1 2.7 1 4 0s2.7-1 4 0 2.7 1 4 0 2.7-1 4 0" fill="none" stroke="#fff" strokeWidth="1" />
-      <rect x="3" y="15.5" width="18" height="5" rx="1.5" fill="#c98b5a" stroke="#8a5a34" strokeWidth=".8" />
-      <rect x="2" y="20.3" width="20" height="1.4" rx=".7" fill="#8a5a34" />
-    </svg>
-  );
-}
+export { CakeIcon } from './icons';
+import { CakeIcon } from './icons';
 
 export function itemLabel(db: Database, it: TimelineItem): string {
   if (it.tagId) return db.tags.find((t) => t.id === it.tagId)?.name || '(deleted tag)';

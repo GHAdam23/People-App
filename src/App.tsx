@@ -220,9 +220,8 @@ export function App() {
   return (
     <div className={`app view-${route.view} ${person ? 'has-person' : ''} ${route.view === 'people' && route.filters ? 'filters-open' : ''}`}>
       <header className="topbar">
-        <a className="brand" href="#/"><img src="./icon.svg" alt="" /> People App</a>
+        <a className={`brand ${route.view === 'dashboard' ? 'on' : ''}`} href="#/" title="Home — your dashboard"><img src="./icon.svg" alt="" /> <span className="brand-word">People App</span></a>
         <nav>
-          <a className={route.view === 'dashboard' ? 'on' : ''} href="#/">Dashboard</a>
           <a className={route.view === 'people' ? 'on' : ''} href={person ? `#/person/${person.id}` : '#/people'}>People</a>
           <a className={route.view === 'families' ? 'on' : ''} href="#/families">Families</a>
           <a className={route.view === 'calendar' ? 'on' : ''} href="#/calendar">Calendar</a>
