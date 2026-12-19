@@ -13,6 +13,8 @@ import { MergeDialog } from './MergeDialog';
 import { usePeopleResults } from './SearchView';
 import { filterCount, resetQuery, setQuery, useQuery } from '../peopleQuery';
 import { ChangeNameDialog } from './Names';
+import { openPeopleGrid } from './PeopleGrid';
+import { PawIcon } from './icons';
 
 type Sort = 'last' | 'first' | 'added' | 'edited';
 
@@ -101,6 +103,32 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   const total = db.people.length - (self ? 1 : 0);
 
   const [trashOpen, setTrashOpen] = useState(false);
+  // Ctrl/⌘+click and Shift+click pick several people to edit together in the grid.
+  const [multi, setMulti] = useState<Set<string>>(new Set());
+  const [anchorId, setAnchorId] = useState<string | null>(null);
+  const clickRow = (e: React.MouseEvent, p: Person) => {
+    const order = [...(self && !filter && !nFilters ? [self] : []), ...people].map((x) => x.id);
+    if (e.shiftKey) {
+      e.preventDefault();
+      const from = anchorId || selectedId || p.id;
+      const [a, b] = [order.indexOf(from), order.indexOf(p.id)].sort((x, y) => x - y);
+      if (a >= 0) setMulti((m) => new Set([...m, ...order.slice(a, b + 1)]));
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      setMulti((m) => {
+        const n = new Set(m);
+        if (!n.size && selectedId && selectedId !== p.id) n.add(selectedId);
+        if (n.has(p.id)) n.delete(p.id); else n.add(p.id);
+        return n;
+      });
+      setAnchorId(p.id);
+      return;
+    }
+    setAnchorId(p.id);
+    onSelect(p.id);
+  };
   const openMenu = (e: React.MouseEvent, person: Person) => {
     e.preventDefault();
     setMenu({ x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 210), person });
@@ -109,12 +137,12 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   const row = (p: Person, header = '') => (
     <li key={p.id}>
       {header && <div className="pl-letter">{header}</div>}
-      <button className={`pl-item ${p.id === selectedId ? 'selected' : ''} ${passedAway(db, p.id) ? 'remembered' : ''}`} onClick={() => onSelect(p.id)}
+      <button className={`pl-item ${p.id === selectedId ? 'selected' : ''} ${multi.has(p.id) ? 'multi' : ''} ${passedAway(db, p.id) ? 'remembered' : ''}`} onClick={(e) => clickRow(e, p)}
         onContextMenu={(e) => openMenu(e, p)}>
         <Avatar person={p} size={32} />
         <span className="pl-name">
           {p.id === db.selfId ? <span>{displayName(p)} <span className="badge you">You</span></span> : listName(p, sort)}
-          {p.kind === 'pet' ? <span className="muted small">🐾 {p.breed || p.species || 'Pet'}</span>
+          {p.kind === 'pet' ? <span className="muted small"><PawIcon size={12} /> {p.breed || p.species || 'Pet'}</span>
             : family.has(p.id) ? <span className="muted small pl-family">Family{family.get(p.id) ? ` · your ${family.get(p.id)}` : ''}</span>
             : p.placeMet && <span className="muted small">{p.placeMet}</span>}
         </span>
@@ -165,6 +193,18 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
           </button>
         </div>
       </div>
+      {multi.size > 0 ? (
+        <div className="pl-multi hide-narrow">
+          <b>{multi.size} selected</b>
+          <button className="primary small" onClick={() => openPeopleGrid([...multi])}>Edit in grid</button>
+          <button className="link small" onClick={() => setMulti(new Set())}>Clear</button>
+        </div>
+      ) : (filter || nFilters > 0) && people.length > 1 ? (
+        <div className="pl-multi soft hide-narrow">
+          <button className="small" onClick={() => openPeopleGrid(people.map((p) => p.id))}>▦ Edit these {people.length} in a grid</button>
+          <span className="muted small">or Ctrl+click to pick</span>
+        </div>
+      ) : null}
       {!filter && <div className="pl-reminders"><ReachOut compact /></div>}
       <ul>
         {self && !filter && !nFilters && row(self)}

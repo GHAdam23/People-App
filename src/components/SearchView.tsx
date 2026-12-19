@@ -7,6 +7,7 @@ import type { Database, Person } from '../types';
 import { displayName, download, fmtDate, passedAway, previousNamesText, sortKey } from '../util';
 import { fmtRange, itemColor, itemLabel } from './Timeline';
 import { Avatar, ChipPicker } from './ui';
+import { openPeopleGrid } from './PeopleGrid';
 import { openShareExport } from './ShareDialogs';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -201,6 +202,7 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
             <datalist id="search-tag-names">{db.tags.map((t) => <option key={t.id} value={t.name} />)}</datalist>
             <button disabled={!tagName.trim() || !hits.length} onClick={tagAll}>Tag</button>
             {tagged && <span className="muted small">{tagged}</span>}
+            <button className="hide-narrow" disabled={!hits.length} onClick={() => openPeopleGrid(hits.map((h) => h.person.id))} title="Edit these people side by side">▦ Edit in grid</button>
             <button disabled={!hits.length} onClick={() => download(`people-search-${fmtDate(new Date().toISOString().slice(0, 10)).replace(/[ ,]+/g, '-')}.csv`, peopleToCsv(db, hits.map((h) => h.person)), 'text/csv')}>
               Export CSV
             </button>

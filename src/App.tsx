@@ -4,7 +4,7 @@ import { FamilyView } from './components/FamilyView';
 import { PeopleList } from './components/PeopleList';
 import { PersonView } from './components/PersonView';
 import { QuickAdd } from './components/QuickAdd';
-import { BulkAdd } from './components/BulkAdd';
+import { openPeopleGrid, PeopleGrid } from './components/PeopleGrid';
 import { PeopleFilters } from './components/SearchView';
 import { Dashboard } from './components/Dashboard';
 import { resetQuery, setQuery } from './peopleQuery';
@@ -163,7 +163,12 @@ export function App() {
   const db = useDB();
   const [route, setRoute] = useState<Route>(parseHash);
   const [quickAdd, setQuickAdd] = useState(false);
-  const [bulkAdd, setBulkAdd] = useState(false);
+  const [grid, setGrid] = useState<string[] | null>(null);
+  useEffect(() => {
+    const open = (e: Event) => setGrid((e as CustomEvent<string[]>).detail || []);
+    window.addEventListener('people-grid', open);
+    return () => window.removeEventListener('people-grid', open);
+  }, []);
   const [, force] = useState(0);
 
   useEffect(() => {
@@ -240,7 +245,7 @@ export function App() {
       </header>
 
       <main>
-        {!needsSelf && route.view === 'dashboard' && (othersCount === 0 ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : <Dashboard onQuickAdd={() => setQuickAdd(true)} onBulkAdd={() => setBulkAdd(true)} />)}
+        {!needsSelf && route.view === 'dashboard' && (othersCount === 0 ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : <Dashboard onQuickAdd={() => setQuickAdd(true)} onBulkAdd={() => openPeopleGrid()} />)}
         {needsSelf ? <Onboarding /> : route.view === 'people' && (
           othersCount === 0 && !person ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : (
             <div className="people-layout">
@@ -268,8 +273,8 @@ export function App() {
 
       <Toasts />
       <ShareDialogHost />
-      {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}?edit`)} onBulk={() => setBulkAdd(true)} />}
-      {bulkAdd && !needsSelf && <BulkAdd onClose={() => setBulkAdd(false)} />}
+      {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}?edit`)} onBulk={() => openPeopleGrid()} />}
+      {grid && !needsSelf && <PeopleGrid ids={grid} onClose={() => setGrid(null)} />}
     </div>
   );
 }

@@ -768,3 +768,123 @@ export function mergePeople(keepId: string, dropId: string, choose: Partial<Pers
     };
   });
 }
+
+/** One row of the people grid (edit matrix). `personId` is set for people already in the app. */
+export interface GridRow {
+  key: string;
+  personId?: string;
+  kind: Person['kind'];
+  firstName: string; lastName: string; nickname: string;
+  /** ISO date, --MM-DD, or '' */
+  birthday: string;
+  phone: string; email: string; placeMet: string; met: boolean; notes: string;
+  /** tag / location names */
+  tags: string[]; places: string[];
+}
+
+/** The grid's starting values for someone already in the app. */
+export function gridRowOf(db: Database, p: Person): GridRow {
+  const items = db.timeline.filter((t) => t.personId === p.id);
+  const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter(Boolean) as string[])];
+  return {
+    key: p.id, personId: p.id, kind: p.kind,
+    firstName: p.firstName, lastName: p.lastName, nickname: p.nickname || '', birthday: p.birthday || '',
+    phone: p.phones[0]?.value || '', email: p.emails[0]?.value || '', placeMet: p.placeMet || '', met: p.met !== false, notes: p.notes || '',
+    tags: uniq(items.filter((t) => t.laneId === 'lane-tags').map((t) => db.tags.find((x) => x.id === t.tagId)?.name)),
+    places: uniq(items.filter((t) => t.laneId === 'lane-locations').map((t) => db.places.find((x) => x.id === t.placeId)?.name)),
+  };
+}
+
+/**
+ * Save the grid in one undo step: changed fields of existing people, tags and locations
+ * added (with `dates`) or removed, and new rows created (optionally linked to someone).
+ * Returns how many were changed and the ids of the new people.
+ */
+export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates?: BulkCommon['dates'], linkTo?: BulkCommon['linkTo']) {
+  const result = { changed: 0, added: [] as string[] };
+  update((db) => {
+    let tags = db.tags, places = db.places;
+    const tagId = (n: string) => {
+      let t = tags.find((x) => x.name.toLowerCase() === n.trim().toLowerCase());
+      if (!t) { t = { id: uid(), name: n.trim(), color: TAG_COLORS[tags.length % TAG_COLORS.length] }; tags = [...tags, t]; }
+      return t.id;
+    };
+    const placeId = (n: string) => {
+      let p = places.find((x) => x.name.toLowerCase() === n.trim().toLowerCase());
+      if (!p) { p = { id: uid(), name: n.trim() }; places = [...places, p]; }
+      return p.id;
+    };
+    const d = dates?.start ? dates : { start: '', end: '' as const };
+    const lower = (xs: string[]) => xs.map((x) => x.toLowerCase());
+    let people = db.people, timeline = db.timeline;
+    const newPeople: Person[] = [], newItems: TimelineItem[] = [], relationships: Relationship[] = [];
+    const dropItems = new Set<string>();
+    const contact = (list: Person['phones'], value: string, label: string) => {
+      const v = value.trim();
+      if (!v) return list.slice(1);
+      return list.length ? [{ ...list[0], value: v }, ...list.slice(1)] : [{ id: uid(), label, value: v }];
+    };
+    for (const r of rows) {
+      if (r.personId) {
+        const o = original.get(r.key);
+        const p = people.find((x) => x.id === r.personId);
+        if (!o || !p) continue;
+        const patch: Partial<Person> = {};
+        if (r.firstName.trim() !== o.firstName) patch.firstName = r.firstName.trim();
+        if (r.lastName.trim() !== o.lastName) patch.lastName = r.lastName.trim();
+        if (r.nickname.trim() !== o.nickname) patch.nickname = r.nickname.trim();
+        if (r.birthday !== o.birthday) patch.birthday = r.birthday;
+        if (r.placeMet.trim() !== o.placeMet) patch.placeMet = r.placeMet.trim();
+        if (r.met !== o.met) patch.met = r.met;
+        if (r.notes !== o.notes) patch.notes = r.notes;
+        if (r.phone.trim() !== o.phone) patch.phones = contact(p.phones, r.phone, 'Mobile');
+        if (r.email.trim() !== o.email) patch.emails = contact(p.emails, r.email, 'Personal');
+        const addTags = r.tags.filter((t) => !lower(o.tags).includes(t.toLowerCase()));
+        const delTags = o.tags.filter((t) => !lower(r.tags).includes(t.toLowerCase()));
+        const addPlaces = r.places.filter((t) => !lower(o.places).includes(t.toLowerCase()));
+        const delPlaces = o.places.filter((t) => !lower(r.places).includes(t.toLowerCase()));
+        for (const n of addTags) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-tags', tagId: tagId(n), note: '', ...d });
+        for (const n of addPlaces) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-locations', placeId: placeId(n), note: '', ...d });
+        const delTagIds = new Set(delTags.map((n) => tags.find((x) => x.name.toLowerCase() === n.toLowerCase())?.id));
+        const delPlaceIds = new Set(delPlaces.map((n) => places.find((x) => x.name.toLowerCase() === n.toLowerCase())?.id));
+        for (const t of timeline) {
+          if (t.personId !== p.id) continue;
+          if ((t.laneId === 'lane-tags' && delTagIds.has(t.tagId)) || (t.laneId === 'lane-locations' && delPlaceIds.has(t.placeId))) dropItems.add(t.id);
+        }
+        if (Object.keys(patch).length || addTags.length || delTags.length || addPlaces.length || delPlaces.length) {
+          result.changed++;
+          people = people.map((x) => (x.id === p.id ? { ...x, ...patch, updatedAt: nowStamp() } : x));
+        }
+      } else if (r.firstName.trim()) {
+        const p = newPerson({
+          kind: r.kind, met: r.met, firstName: r.firstName.trim(), lastName: r.kind === 'pet' ? '' : r.lastName.trim(),
+          nickname: r.nickname.trim(), birthday: r.birthday, placeMet: r.placeMet.trim(), notes: r.notes.trim(),
+          phones: r.phone.trim() ? [{ id: uid(), label: 'Mobile', value: r.phone.trim() }] : [],
+          emails: r.email.trim() ? [{ id: uid(), label: 'Personal', value: r.email.trim() }] : [],
+        });
+        newPeople.push(p);
+        result.added.push(p.id);
+        for (const n of r.tags) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-tags', tagId: tagId(n), note: '', ...d });
+        for (const n of r.places) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-locations', placeId: placeId(n), note: '', ...d });
+        if (linkTo) {
+          const pairId = uid();
+          relationships.push({ id: uid(), fromId: linkTo.personId, toId: p.id, type: linkTo.type, pairId, createdAt: nowStamp() });
+          if (linkTo.inverse) relationships.push({ id: uid(), fromId: p.id, toId: linkTo.personId, type: linkTo.inverse, pairId, createdAt: nowStamp() });
+        }
+      }
+      if (r.placeMet.trim()) placeId(r.placeMet);
+    }
+    if (!result.changed && !newPeople.length) return db;
+    const deleted = { ...db.deleted };
+    dropItems.forEach((id) => { deleted[id] = nowStamp(); });
+    timeline = timeline.filter((t) => !dropItems.has(t.id));
+    if (linkTo && newPeople.length) people = people.map((x) => (x.id === linkTo.personId ? { ...x, updatedAt: nowStamp() } : x));
+    return {
+      ...db, tags, places, deleted,
+      people: [...people, ...newPeople],
+      timeline: [...timeline, ...newItems],
+      relationships: [...db.relationships, ...relationships],
+    };
+  });
+  return result;
+}
