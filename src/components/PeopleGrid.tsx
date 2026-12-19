@@ -9,6 +9,10 @@ import { Avatar, Modal, showToast } from './ui';
 import { PawIcon } from './icons';
 import { confetti } from '../confetti';
 
+const PersonGlyph = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.2" fill="#60a5fa" /><path d="M4 21c0-4.4 3.6-7.5 8-7.5s8 3.1 8 7.5z" fill="#60a5fa" /></svg>
+);
+
 /** Open the grid from anywhere (people list selection, search results, dashboard). */
 export function openPeopleGrid(ids: string[] = []) {
   window.dispatchEvent(new CustomEvent('people-grid', { detail: ids }));
@@ -39,13 +43,76 @@ const blank = (kind: PersonKind = 'person', met = true): GridRow => ({
 });
 const withBlank = (rows: GridRow[]) => (rows.length && !rows[rows.length - 1].personId && !rows[rows.length - 1].firstName.trim() ? rows : [...rows, blank()]);
 
-/** Chips for tag / location names inside a grid cell. */
+/**
+ * Suggestions under a text box: existing names that contain what's typed. ↑/↓ to move,
+ * Enter or Tab to pick. Drawn fixed-position so the grid's scrolling doesn't clip it.
+ */
+function Suggest({ anchor, text, options, active, onPick }: {
+  anchor: HTMLElement | null; text: string; options: string[]; active: number; onPick: (v: string) => void;
+}) {
+  if (!anchor || !text.trim() || !options.length) return null;
+  const r = anchor.getBoundingClientRect();
+  const below = window.innerHeight - r.bottom > 200;
+  return (
+    <ul className="grid-suggest" role="listbox" style={{ left: r.left, minWidth: Math.max(180, r.width), ...(below ? { top: r.bottom + 2 } : { bottom: window.innerHeight - r.top + 2 }) }}>
+      {options.map((o, i) => (
+        <li key={o} role="option" aria-selected={i === active} className={i === active ? 'on' : ''}
+          onMouseDown={(e) => { e.preventDefault(); onPick(o); }}>{highlight(o, text)}</li>
+      ))}
+    </ul>
+  );
+}
+const highlight = (o: string, t: string) => {
+  const i = o.toLowerCase().indexOf(t.trim().toLowerCase());
+  return i < 0 ? o : <>{o.slice(0, i)}<b>{o.slice(i, i + t.trim().length)}</b>{o.slice(i + t.trim().length)}</>;
+};
+const matchesFor = (options: string[], text: string, exclude: string[] = []) => {
+  const t = text.trim().toLowerCase();
+  if (!t) return [];
+  const ex = new Set(exclude.map((x) => x.toLowerCase()));
+  const hits = options.filter((o) => !ex.has(o.toLowerCase()) && o.toLowerCase().includes(t));
+  return hits.sort((a, b) => Number(!a.toLowerCase().startsWith(t)) - Number(!b.toLowerCase().startsWith(t)) || a.localeCompare(b)).slice(0, 8);
+};
+
+/** A text box with suggestions from a list (place met, relationship). */
+function SuggestInput({ value, options, onChange, onKeyDown, ...rest }: {
+  value: string; options: string[]; onChange: (v: string) => void; onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onKeyDown'>) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const hits = open ? matchesFor(options, value).filter((o) => o.toLowerCase() !== value.trim().toLowerCase()) : [];
+  return (
+    <>
+      <input ref={ref} value={value} {...rest} autoComplete="off"
+        onChange={(e) => { onChange(e.target.value); setOpen(true); setActive(0); }}
+        onFocus={() => setOpen(true)} onBlur={(e) => { setOpen(false); rest.onBlur?.(e); }}
+        onKeyDown={(e) => {
+          if (hits.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setActive((a) => (a + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length); return; }
+          if (hits.length && (e.key === 'Enter' || e.key === 'Tab') && hits[active]) { if (e.key === 'Enter') e.preventDefault(); onChange(hits[active]); setOpen(false); return; }
+          if (e.key === 'Escape' && hits.length) { e.stopPropagation(); setOpen(false); return; }
+          onKeyDown?.(e);
+        }} />
+      {hits.length > 0 && <Suggest anchor={ref.current} text={value} options={hits} active={active} onPick={(v) => { onChange(v); setOpen(false); }} />}
+    </>
+  );
+}
+
+/** Chips for tag / location names inside a grid cell, with suggestions from the existing ones. */
 function ChipCell({ values, options, onAdd, onRemove, place, label }: {
   values: string[]; options: string[]; onAdd: (v: string) => void; onRemove: (v: string) => void; place?: boolean; label: string;
 }) {
-  const listId = useId();
+  const ref = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
-  const add = () => { const t = text.trim(); if (t && !values.some((v) => v.toLowerCase() === t.toLowerCase())) onAdd(t); setText(''); };
+  const [active, setActive] = useState(0);
+  const [focused, setFocused] = useState(false);
+  const hits = focused ? matchesFor(options, text, values) : [];
+  const exact = options.find((o) => o.toLowerCase() === text.trim().toLowerCase());
+  const add = (v = text) => {
+    const t = (options.find((o) => o.toLowerCase() === v.trim().toLowerCase()) || v).trim(); // use the existing spelling
+    if (t && !values.some((x) => x.toLowerCase() === t.toLowerCase())) onAdd(t);
+    setText(''); setActive(0);
+  };
   return (
     <div className="grid-chips">
       {values.map((v) => (
@@ -53,10 +120,20 @@ function ChipCell({ values, options, onAdd, onRemove, place, label }: {
           <button className="chip-x" onClick={() => onRemove(v)} aria-label={`Remove ${v}`} tabIndex={-1}>×</button>
         </span>
       ))}
-      <input value={text} list={listId} placeholder="+" aria-label={label} onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); e.stopPropagation(); add(); } else if (e.key === 'Backspace' && !text && values.length) onRemove(values[values.length - 1]); }}
-        onBlur={add} />
-      <datalist id={listId}>{options.filter((o) => !values.includes(o)).map((o) => <option key={o} value={o} />)}</datalist>
+      <input ref={ref} value={text} placeholder={values.length ? '+' : place ? '+ location' : '+ tag'} aria-label={label} autoComplete="off"
+        onChange={(e) => { setText(e.target.value); setActive(0); }}
+        onFocus={() => setFocused(true)}
+        onKeyDown={(e) => {
+          if (hits.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setActive((a) => (a + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length); return; }
+          if (e.key === 'Enter' || e.key === ',' || (e.key === 'Tab' && text.trim())) {
+            if (e.key !== 'Tab') e.preventDefault();
+            e.stopPropagation();
+            add(hits.length && !exact ? hits[active] : text);
+          } else if (e.key === 'Backspace' && !text && values.length) onRemove(values[values.length - 1]);
+        }}
+        onBlur={() => { setFocused(false); if (text.trim()) add(); }} />
+      {hits.length > 0 && <Suggest anchor={ref.current} text={text} options={hits} active={exact ? -1 : active} onPick={(v) => add(v)} />}
+      {focused && text.trim() && !exact && <span className="grid-new-hint">Enter: new {place ? 'location' : 'tag'}{hits.length ? ' · or pick ↓' : ''}</span>}
     </div>
   );
 }
@@ -94,6 +171,14 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
   const table = useRef<HTMLTableElement>(null);
 
   const range = when.trim() ? parseLooseRange(when) : null;
+  const linking = linkOn && !!linkTo;
+  const relNames = db.relationshipTypes.map((t) => t.name);
+  /** A row's relationship word (and the matching word for the other side), going to ticked rows too. */
+  const setRel = (key: string, v: string) => {
+    const t = targets(key);
+    const inv = v.trim() ? inverseOf(db, v.trim()) || guessType(v.trim()).inverse || v.trim() : '';
+    commit(rows.map((r) => (t.has(r.key) && !r.personId ? { ...r, rel: v, relInverse: inv } : r)), `${key}:rel`);
+  };
   const tagNames = db.tags.map((t) => t.name), placeNames = db.places.map((p) => p.name);
 
   /** Change rows, remembering the step for Undo. Typing in one cell counts as one step. */
@@ -208,14 +293,27 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
   const save = () => {
     if (!canSave) return;
     let link: { personId: string; type: string; inverse: string } | undefined;
-    if (linkOn && linkTo && relType.trim() && newRows.length) {
-      const t = relType.trim(), inv = relInverse.trim();
+    // Relationship words: the list's own spelling for a known word ("mother" → Mother), else capitalised.
+    const canon = (w?: string) => {
+      const t = (w || '').trim();
+      if (!t) return t;
+      return relNames.find((n) => n.toLowerCase() === t.toLowerCase()) || t.charAt(0).toUpperCase() + t.slice(1);
+    };
+    const otherSide = (w: string) => canon(inverseOf(db, w) || guessType(w).inverse || w);
+    const finalRows = rows.map((r) => (r.rel?.trim() ? { ...r, rel: canon(r.rel), relInverse: otherSide(canon(r.rel)) } : r));
+    const finalNew = finalRows.filter((r) => !r.personId && r.firstName.trim());
+    if (linking && linkTo && newRows.length) {
+      // New relationship words (the default and each row's) join the list, with their other side.
       const cur = getDB();
-      const add = [];
-      if (!cur.relationshipTypes.some((r) => r.name.toLowerCase() === t.toLowerCase())) add.push({ name: t, ...guessType(t), inverse: inv });
-      if (inv && inv.toLowerCase() !== t.toLowerCase() && !cur.relationshipTypes.some((r) => r.name.toLowerCase() === inv.toLowerCase())) add.push({ name: inv, ...guessType(inv), inverse: t });
+      const pairs = [[canon(relType), canon(relInverse)], ...finalNew.filter((r) => r.rel?.trim()).map((r) => [r.rel!.trim(), (r.relInverse || '').trim()])];
+      const add: typeof cur.relationshipTypes = [];
+      const known = (n: string) => cur.relationshipTypes.some((r) => r.name.toLowerCase() === n.toLowerCase()) || add.some((r) => r.name.toLowerCase() === n.toLowerCase());
+      for (const [t, inv] of pairs) {
+        if (t && !known(t)) add.push({ name: t, ...guessType(t), inverse: inv });
+        if (inv && !known(inv)) add.push({ name: inv, ...guessType(inv), inverse: t });
+      }
       if (add.length) setRelationshipTypes([...cur.relationshipTypes, ...add]);
-      link = { personId: linkTo.id, type: t, inverse: inv };
+      link = { personId: linkTo.id, type: canon(relType), inverse: canon(relInverse) };
     }
     const dates = range ? {
       start: range.start.date, startPrecision: range.start.precision === 'day' ? undefined : range.start.precision,
@@ -223,7 +321,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
       endPrecision: range.end && range.end !== 'present' && range.end.precision !== 'day' ? range.end.precision : undefined,
       approx: range.start.approx || (!!range.end && range.end !== 'present' && range.end.approx) || undefined,
     } : undefined;
-    const res = applyGrid(rows.map((r) => ({ ...r, birthday: bdayISO(r.birthday) ?? '' })), original, dates, link);
+    const res = applyGrid(finalRows.map((r) => ({ ...r, birthday: bdayISO(r.birthday) ?? '' })), original, dates, link);
     onClose();
     const parts = [res.added.length && `added ${res.added.length}`, res.changed && `updated ${res.changed}`].filter(Boolean).join(', ');
     showToast({ text: `Saved: ${parts}.`, action: { label: 'Undo', run: () => undoStore() }, ms: 8000 });
@@ -272,25 +370,25 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
             <h4><label className="check"><input type="checkbox" checked={linkOn} onChange={(e) => setLinkOn(e.target.checked)} /> Link new rows to someone</label></h4>
             {linkOn ? (
               <div className="row wrap bulk-link">
-                <span className="small">Each is</span>
+                <span className="small">To</span>
                 {linkTo ? (
                   <span className="picked"><Avatar person={linkTo} size={20} /> {linkTo.id === db.selfId ? 'your' : `${displayName(linkTo)}’s`}
                     <button className="icon" onClick={() => setLinkTo(null)} aria-label="Change">×</button></span>
                 ) : <PersonPicker onPick={setLinkTo} placeholder="Whose…" />}
-                <input className="bulk-rel" value={relType} list={relList} placeholder="Coworker"
+                <span className="small">· default</span>
+                <input className="bulk-rel" value={relType} list={relList} placeholder="e.g. Coworker"
                   onChange={(e) => { setRelType(e.target.value); setRelInverse(inverseOf(db, e.target.value) || guessType(e.target.value).inverse || e.target.value); }} />
-                <span className="small">↔</span>
-                <input className="bulk-rel" value={relInverse} list={relList} placeholder="Coworker" onChange={(e) => setRelInverse(e.target.value)} />
-                <datalist id={relList}>{db.relationshipTypes.map((r) => <option key={r.name} value={r.name} />)}</datalist>
+                <datalist id={relList}>{relNames.map((n) => <option key={n} value={n} />)}</datalist>
+                <span className="muted small grid-rel-help">Each new row gets an “Is …’s” box: type Mother, Brother, Daughter… (blank = the default; no default = not linked).</span>
               </div>
-            ) : <span className="muted small">e.g. everyone is your Coworker.</span>}
+            ) : <span className="muted small">e.g. add a family: Mother, Father, Brother — each linked to you.</span>}
           </div>
         </div>
 
         <div className={`grid-banner ${sel.size > 1 ? 'on' : ''}`} role="status">
           {sel.size > 1
             ? <><b>{sel.size} rows ticked</b> — what you type in any ticked row goes to all of them. <button className="link small" onClick={clearSel}>Clear selection</button></>
-            : <>Tick rows (Shift+click for a range) to edit them together. Paste a list of names into a first-name box to add many at once.</>}
+            : <>Tick rows — or Ctrl+click / Shift+click anywhere on a row — to edit them together. Paste a list of names into a first-name box to add many at once.</>}
         </div>
 
         <div className="table-wrap grid-wrap">
@@ -299,6 +397,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
               <tr className="grid-groups">
                 <th colSpan={2} />
                 <th colSpan={3} className="gg-name">Name</th>
+                {linking && <th className="gg-rel">Link</th>}
                 <th colSpan={3} className="gg-contact">Birthday &amp; contact</th>
                 <th colSpan={2} className="gg-met">How you know them</th>
                 <th colSpan={2} className="gg-tags">Tags &amp; locations</th>
@@ -306,8 +405,9 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
               </tr>
               <tr>
                 <th><input type="checkbox" aria-label="Tick all" checked={sel.size > 0 && sel.size === filled.length} onChange={(e) => (e.target.checked ? selectAll() : clearSel())} /></th>
-                <th title="Person or pet"></th>
+                <th title="Person or pet">Kind</th>
                 <th>First *</th><th>Last</th><th>Nickname</th>
+                {linking && <th title={`What each new person is to ${linkTo ? displayName(linkTo) : 'them'}`}>Is {linkTo!.id === db.selfId ? 'your' : `${linkTo!.firstName || displayName(linkTo!)}’s`}…</th>}
                 <th>Birthday</th><th>Phone</th><th>Email</th>
                 <th>Place met</th><th title="Met in person">Met</th>
                 <th>Tags</th><th>Locations</th>
@@ -319,23 +419,38 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                 const isNew = !r.personId;
                 const dup = isNew && r.firstName.trim() ? findDuplicates(db.people, r.firstName, r.lastName).find((d) => d.strong) : undefined;
                 return (
-                  <tr key={r.key} className={`${sel.has(r.key) ? 'ticked' : ''} ${changedKeys.has(r.key) ? 'changed' : ''} ${isNew && r.firstName.trim() ? 'new' : ''} ${dup ? 'dup' : ''}`}>
+                  <tr key={r.key} onMouseDown={(e) => {
+                    // Ctrl/⌘+click toggles a row, Shift+click ticks a range — anywhere on the row, like the people list.
+                    if (!(e.ctrlKey || e.metaKey || e.shiftKey) || !(r.personId || r.firstName.trim())) return;
+                    if ((e.target as HTMLElement).closest('.grid-tick')) return;
+                    e.preventDefault();
+                    tick(r.key, e.shiftKey && !e.ctrlKey && !e.metaKey);
+                  }} className={`${sel.has(r.key) ? 'ticked' : ''} ${changedKeys.has(r.key) ? 'changed' : ''} ${isNew && r.firstName.trim() ? 'new' : ''} ${dup ? 'dup' : ''}`}>
                     <td className="grid-tick">
                       {(r.personId || r.firstName.trim()) && <input type="checkbox" checked={sel.has(r.key)} onChange={(e) => tick(r.key, !!(e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Tick row ${i + 1}`} />}
                     </td>
                     <td className="grid-kind">
                       {isNew ? (
-                        <button className={`icon ${r.kind === 'pet' ? 'on' : ''}`} title={r.kind === 'pet' ? 'Pet — click for person' : 'Person — click for pet'}
-                          onClick={() => setField(r.key, 'kind', r.kind === 'pet' ? 'person' : 'pet')}>{r.kind === 'pet' ? <PawIcon size={15} /> : '👤'}</button>
+                        <span className="kind-pick" role="radiogroup" aria-label={`Row ${i + 1}: person or pet`}>
+                          <button role="radio" aria-checked={r.kind !== 'pet'} className={r.kind !== 'pet' ? 'on' : ''} title="Person" onClick={() => setField(r.key, 'kind', 'person')}><PersonGlyph /></button>
+                          <button role="radio" aria-checked={r.kind === 'pet'} className={r.kind === 'pet' ? 'on' : ''} title="Pet" onClick={() => setField(r.key, 'kind', 'pet')}><PawIcon size={15} /></button>
+                        </span>
                       ) : <Avatar person={db.people.find((p) => p.id === r.personId) || ({ ...r, id: r.key } as unknown as Person)} size={22} />}
                     </td>
                     <td>{text(r, 'firstName', i, { onPaste: (e) => onPaste(r.key, e), placeholder: isNew && i === rows.length - 1 ? 'New…' : '' })}</td>
                     <td>{r.kind === 'pet' ? <span className="muted small">—</span> : text(r, 'lastName', i)}</td>
                     <td>{text(r, 'nickname', i)}</td>
+                    {linking && (
+                      <td className="grid-rel">
+                        {isNew ? <SuggestInput value={r.rel ?? ''} options={relNames} placeholder={relType || 'e.g. Mother'} onKeyDown={onKey}
+                          onChange={(v) => setRel(r.key, v)} onBlur={() => { lastEdit.current = ''; }} aria-label={`Row ${i + 1} relationship`} />
+                          : <span className="muted small">—</span>}
+                      </td>
+                    )}
                     <td>{text(r, 'birthday', i, { placeholder: i === 0 ? '6/15/1980' : '', 'aria-invalid': bdayISO(r.birthday) === null })}</td>
                     <td>{text(r, 'phone', i, { type: 'tel' })}</td>
                     <td>{text(r, 'email', i, { type: 'email' })}</td>
-                    <td>{text(r, 'placeMet', i)}</td>
+                    <td><SuggestInput value={r.placeMet} options={placeNames} onChange={(v) => setField(r.key, 'placeMet', v)} onKeyDown={onKey} onBlur={() => { lastEdit.current = ''; }} aria-label={`Row ${i + 1} place met`} /></td>
                     <td className="grid-met"><input type="checkbox" checked={r.met} onChange={(e) => setField(r.key, 'met', e.target.checked)} aria-label={`Row ${i + 1} met`} /></td>
                     <td><ChipCell values={r.tags} options={tagNames} label={`Row ${i + 1} tags`} onAdd={(v) => addChip(r.key, 'tags', v)} onRemove={(v) => removeChip(r.key, 'tags', v)} /></td>
                     <td><ChipCell values={r.places} options={placeNames} place label={`Row ${i + 1} locations`} onAdd={(v) => addChip(r.key, 'places', v)} onRemove={(v) => removeChip(r.key, 'places', v)} /></td>

@@ -199,10 +199,10 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
       <div className={`pl-multi hide-narrow ${multi.size ? 'on' : 'soft'}`}>
         {multi.size > 0 ? (
           <>
-            <b>{multi.size} selected</b>
-            <button className="primary small" onClick={() => openPeopleGrid([...multi])}>Edit in grid</button>
+            <b title={`${multi.size} selected`}>{multi.size} picked</b>
+            <button className="primary small" onClick={() => openPeopleGrid([...multi])} title="Edit them side by side">Edit in grid</button>
             <ExportMenu people={[...multi].map((id) => db.people.find((p) => p.id === id)!).filter(Boolean)} />
-            <button className="link small" onClick={() => setMulti(new Set())}>Clear</button>
+            <button className="icon pl-multi-x" onClick={() => setMulti(new Set())} title="Clear the selection" aria-label="Clear the selection">×</button>
           </>
         ) : (filter || nFilters > 0) && people.length > 1 ? (
           <>
@@ -293,7 +293,7 @@ function ExportMenu({ people }: { people: Person[] }) {
   };
   return (
     <span className="export-menu" onClick={(e) => e.stopPropagation()}>
-      <button className="small" onClick={() => setOpen(!open)} aria-expanded={open}>⇩ Export ▾</button>
+      <button className="small" onClick={() => setOpen(!open)} aria-expanded={open} title="Download as contacts, Excel or CSV">⇩ Export</button>
       {open && (
         <div className="context-menu export-pop">
           <button onClick={() => go('vcf')} disabled={!humans} title="For iPhone/Mac Contacts, Google Contacts, Outlook, Android (pets are left out)">Contacts (.vcf){humans < people.length ? ` · ${humans}` : ''}</button>

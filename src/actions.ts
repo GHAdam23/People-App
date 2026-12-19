@@ -791,6 +791,8 @@ export interface GridRow {
   phone: string; email: string; placeMet: string; met: boolean; notes: string;
   /** tag / location names */
   tags: string[]; places: string[];
+  /** new rows, when linking: this row is the linked person's <rel>, and they are this row's <relInverse> */
+  rel?: string; relInverse?: string;
 }
 
 /** The grid's starting values for someone already in the app. */
@@ -877,10 +879,12 @@ export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates
         result.added.push(p.id);
         for (const n of r.tags) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-tags', tagId: tagId(n), note: '', ...d });
         for (const n of r.places) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-locations', placeId: placeId(n), note: '', ...d });
-        if (linkTo) {
+        const type = (r.rel ?? '').trim() || linkTo?.type || '';
+        const inverse = (r.rel ?? '').trim() ? (r.relInverse || '').trim() : linkTo?.inverse || '';
+        if (linkTo && type) {
           const pairId = uid();
-          relationships.push({ id: uid(), fromId: linkTo.personId, toId: p.id, type: linkTo.type, pairId, createdAt: nowStamp() });
-          if (linkTo.inverse) relationships.push({ id: uid(), fromId: p.id, toId: linkTo.personId, type: linkTo.inverse, pairId, createdAt: nowStamp() });
+          relationships.push({ id: uid(), fromId: linkTo.personId, toId: p.id, type, pairId, createdAt: nowStamp() });
+          if (inverse) relationships.push({ id: uid(), fromId: p.id, toId: linkTo.personId, type: inverse, pairId, createdAt: nowStamp() });
         }
       }
       if (r.placeMet.trim()) placeId(r.placeMet);
