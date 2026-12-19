@@ -647,16 +647,27 @@ export function renameNamed(kind: 'tag' | 'place', id: string, newName: string) 
   if (!n) return;
   update((db) => {
     const list: { id: string; name: string }[] = kind === 'tag' ? db.tags : db.places;
+    const old = list.find((x) => x.id === id);
+    if (!old) return db;
     const other = list.find((x) => x.id !== id && x.name.trim().toLowerCase() === n.toLowerCase());
     const key = kind === 'tag' ? 'tagId' : 'placeId';
+    // A location's name is also free text elsewhere: "Place met" on people and "First met at …" events.
+    let people = db.people, timeline = db.timeline;
+    if (kind === 'place') {
+      const was = old.name.trim().toLowerCase();
+      const final = other ? other.name : n;
+      people = people.map((p) => (p.placeMet && p.placeMet.trim().toLowerCase() === was ? { ...p, placeMet: final, updatedAt: nowStamp() } : p));
+      timeline = timeline.map((t) => (t.laneId === 'lane-events' && t.text && t.text.trim().toLowerCase() === was ? { ...t, text: final } : t));
+    }
     if (!other) {
       return kind === 'tag'
         ? { ...db, tags: db.tags.map((t) => (t.id === id ? { ...t, name: n } : t)) }
-        : { ...db, places: db.places.map((p) => (p.id === id ? { ...p, name: n } : p)) };
+        : { ...db, people, timeline, places: db.places.map((p) => (p.id === id ? { ...p, name: n } : p)) };
     }
-    const timeline = db.timeline.map((t) => (t[key] === id ? { ...t, [key]: other.id } : t));
+    timeline = timeline.map((t) => (t[key] === id ? { ...t, [key]: other.id } : t));
     return {
       ...db,
+      people,
       timeline,
       tags: kind === 'tag' ? db.tags.filter((t) => t.id !== id) : db.tags,
       places: kind === 'place' ? db.places.filter((p) => p.id !== id) : db.places,

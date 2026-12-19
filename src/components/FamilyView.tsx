@@ -310,6 +310,20 @@ function FamilyTree({ focusId }: { focusId: string }) {
     if (window.innerWidth < 900) setZoom(fitZoom());
   });
 
+  // Open centred: a tree wider than the page scrolls so its middle (the person in focus, when
+  // there's room) is in the middle of the view, instead of starting at the left edge.
+  const centredFor = useRef('');
+  useLayoutEffect(() => {
+    const v = view.current, el = box.current;
+    if (!v || !el || !size.w || centredFor.current === focusId) return;
+    centredFor.current = focusId;
+    if (v.scrollWidth <= v.clientWidth + 2) return;
+    const card = el.querySelector<HTMLElement>(`[data-pid="${focusId}"]`);
+    const vr = v.getBoundingClientRect();
+    const mid = card ? card.getBoundingClientRect().left - vr.left + v.scrollLeft + card.getBoundingClientRect().width / 2 : v.scrollWidth / 2;
+    v.scrollLeft = Math.max(0, mid - v.clientWidth / 2);
+  }, [size, focusId]);
+
   // Two-finger pinch (phones) and Ctrl + scroll (computers) zoom the tree.
   useEffect(() => {
     const v = view.current;
@@ -446,24 +460,23 @@ export function FamilyView({ focusId }: { focusId?: string }) {
           {groups.length === 0 && <p className="muted">No families yet — link family members on a person’s page.</p>}
         </div>
       )}
-      <div className={focus ? 'family-bubbles mini' : 'family-bubbles'}>
+      {!focus && <div className="family-bubbles">
         {groups.map((g, i) => {
-          const on = !!focus && g.people.some((x) => x.id === focus.id);
-          const shown = g.people.filter((x) => x.kind !== 'pet').slice(0, focus ? 3 : 5);
+          const shown = g.people.filter((x) => x.kind !== 'pet').slice(0, 5);
           return (
-            <a key={g.focus.id} href={`#/families/${g.focus.id}`} className={`family-bubble fb-${i % 4} ${on ? 'selected' : ''}`}
+            <a key={g.focus.id} href={`#/families/${g.focus.id}`} className={`family-bubble fb-${i % 4}`}
               style={{ ['--i' as string]: i }} title={`${g.name} family · ${g.size} ${g.size === 1 ? 'person' : 'people'}`}>
-              <span className="fb-faces">{shown.map((x) => <Avatar key={x.id} person={x} size={focus ? 22 : 40} />)}</span>
+              <span className="fb-faces">{shown.map((x) => <Avatar key={x.id} person={x} size={40} />)}</span>
               <span className="fb-name">{g.name}</span>
               <span className="fb-count">{g.size} {g.size === 1 ? 'person' : 'people'}{g.pets ? <> · {g.pets} <PawIcon size={13} /></> : ''}</span>
             </a>
           );
         })}
-      </div>
+      </div>}
       {focus && <div className="family-main card">
         {focus ? (
           <>
-            <a className="family-back small" href="#/families">← All families</a>
+            <a className="button family-back" href="#/families">← Back to all families</a>
             <div className="row">
               <h2>{focus.id === db.selfId ? 'Your family' : `Family of ${displayName(focus)}`}</h2>
               <span className="spacer" />

@@ -18,7 +18,8 @@ function csvCell(s: string) {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function peopleToCsv(db: Database, people: Person[]): string {
+/** The people export as a table (header + rows of text) — for CSV and Excel. */
+export function peopleTable(db: Database, people: Person[]): { head: string[]; rows: string[][] } {
   const head = ['Type', 'Title', 'First', 'Middle', 'Last', 'Suffix', 'Nickname', 'Former name', 'Met', 'Birthday', 'Place met', 'Phones', 'Emails', 'Addresses', 'Tags', 'Locations', 'Flagged', 'Added', 'Edited'];
   const rows = people.map((p) => {
     const items = db.timeline.filter((t) => t.personId === p.id);
@@ -31,9 +32,14 @@ export function peopleToCsv(db: Database, people: Person[]): string {
       lv(p.phones), lv(p.emails), lv(p.addresses), tags.join('; '), places.join('; '),
       p.listIds.includes('list-flagged') ? 'Yes' : '',
       p.createdAt, p.updatedAt,
-    ].map((v) => csvCell(String(v))).join(',');
+    ].map((v) => String(v ?? ''));
   });
-  return [head.join(','), ...rows].join('\n');
+  return { head, rows };
+}
+
+export function peopleToCsv(db: Database, people: Person[]): string {
+  const { head, rows } = peopleTable(db, people);
+  return [head.join(','), ...rows.map((r) => r.map(csvCell).join(','))].join('\n');
 }
 
 /** Everyone matching the people list's search box and filters (you included when you match). */

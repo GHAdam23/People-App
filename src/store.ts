@@ -280,6 +280,17 @@ export async function linkExistingFile() {
   await attachHandle(handle, 'merge');
 }
 
+/**
+ * Browsers never reveal a file's full path to a web page. The closest thing: open the
+ * system file picker inside the linked file's folder, where the path is shown. Cancel closes it.
+ */
+export async function showFileFolder() {
+  if (!fileHandle) return;
+  try {
+    await (window as any).showOpenFilePicker({ startIn: fileHandle, types: FILE_TYPES });
+  } catch { /* closed without choosing: that's the normal way out */ }
+}
+
 /** After a browser restart the file needs one click to re-grant access. */
 export async function reconnectFile() {
   if (!fileHandle) return;
