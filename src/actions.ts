@@ -1,7 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { birthStart, genderOf, kinLinks, kinWord, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
-import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem } from './types';
+import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { nowStamp, uid } from './util';
 
 const markDeleted = (db: Database, ids: string[]) => {
@@ -102,9 +102,17 @@ export function bulkAddPeople(rows: BulkRow[], common: BulkCommon): string[] {
 const touch = (db: Database, ...ids: string[]): Person[] =>
   db.people.map((p) => (ids.includes(p.id) ? { ...p, updatedAt: nowStamp() } : p));
 
+/** Delete someone: they go to the trash (with their timeline and links) for `trashDays` days. */
 export function deletePerson(id: string) {
   update((db) => {
     if (id === db.selfId) return db; // you can't delete yourself
+    const person = db.people.find((p) => p.id === id);
+    const entry: TrashEntry | null = person ? {
+      id: uid(), person, deletedAt: nowStamp(),
+      timeline: db.timeline.filter((t) => t.personId === id),
+      relationships: db.relationships.filter((r) => r.fromId === id || r.toId === id),
+      lanes: db.lanes.filter((l) => l.personId === id),
+    } : null;
     const rels = db.relationships.filter((r) => r.fromId === id || r.toId === id).map((r) => r.id);
     const items = db.timeline.filter((t) => t.personId === id).map((t) => t.id);
     const lanes = db.lanes.filter((l) => l.personId === id).map((l) => l.id);
@@ -115,8 +123,56 @@ export function deletePerson(id: string) {
       relationships: db.relationships.filter((r) => !rels.includes(r.id)),
       timeline: db.timeline.filter((t) => t.personId !== id),
       deleted: markDeleted(db, [id, ...rels, ...items, ...lanes]),
+      trash: entry ? [...(db.trash || []), entry] : db.trash,
     };
   });
+}
+
+/**
+ * Bring someone back from the trash. They get fresh ids (the old ones stay deleted, so
+ * other devices syncing the deletion can't remove them again); links to people who are
+ * still here come back too.
+ */
+export function restoreFromTrash(entryId: string): string {
+  let newId = '';
+  update((db) => {
+    const e = (db.trash || []).find((x) => x.id === entryId);
+    if (!e) return db;
+    newId = uid();
+    const map = new Map<string, string>([[e.person.id, newId]]);
+    const laneMap = new Map(e.lanes.map((l) => [l.id, uid()]));
+    const here = new Set(db.people.map((p) => p.id));
+    const pairMap = new Map<string, string>();
+    const rels = e.relationships
+      .filter((r) => (r.fromId === e.person.id ? here.has(r.toId) : here.has(r.fromId)))
+      .map((r) => {
+        if (r.pairId && !pairMap.has(r.pairId)) pairMap.set(r.pairId, uid());
+        return { ...r, id: uid(), pairId: r.pairId ? pairMap.get(r.pairId)! : r.pairId, fromId: map.get(r.fromId) || r.fromId, toId: map.get(r.toId) || r.toId };
+      });
+    return {
+      ...db,
+      people: [...db.people, { ...e.person, id: newId, updatedAt: nowStamp() }],
+      timeline: [...db.timeline, ...e.timeline.map((t) => ({ ...t, id: uid(), personId: newId, laneId: laneMap.get(t.laneId) || t.laneId, withId: t.withId && here.has(t.withId) ? t.withId : undefined }))],
+      relationships: [...db.relationships, ...rels],
+      lanes: [...db.lanes, ...e.lanes.map((l) => ({ ...l, id: laneMap.get(l.id)!, personId: newId }))],
+      trash: (db.trash || []).filter((x) => x.id !== entryId),
+      deleted: markDeleted(db, [entryId]),
+    };
+  });
+  return newId;
+}
+
+/** Delete trash entries for good (all of them when no ids are given). */
+export function emptyTrash(ids?: string[]) {
+  update((db) => {
+    const gone = (db.trash || []).filter((x) => !ids || ids.includes(x.id)).map((x) => x.id);
+    if (!gone.length) return db;
+    return { ...db, trash: (db.trash || []).filter((x) => !gone.includes(x.id)), deleted: markDeleted(db, gone) };
+  });
+}
+
+export function setTrashDays(days: number) {
+  update((db) => ({ ...db, trashDays: days }));
 }
 
 export function toggleList(personId: string, listId: string = FLAGGED_LIST_ID) {
@@ -559,6 +615,65 @@ export function setEventTypes(eventTypes: string[]) {
 }
 export function setRelationshipTypes(relationshipTypes: Database['relationshipTypes']) {
   update((db) => ({ ...db, relationshipTypes }), 'relTypes');
+}
+
+/** Rename a relationship word everywhere: the type, other types' "other side", and every link using it. */
+export function renameRelationshipType(oldName: string, newName: string) {
+  const n = newName.trim();
+  if (!n || n === oldName) return;
+  update((db) => {
+    const same = (x: string) => x.toLowerCase() === oldName.toLowerCase();
+    const touched = new Set<string>();
+    const relationships = db.relationships.map((r) => {
+      if (!same(r.type)) return r;
+      touched.add(r.fromId); touched.add(r.toId);
+      return { ...r, type: n };
+    });
+    return {
+      ...db,
+      relationshipTypes: db.relationshipTypes.map((t) => ({ ...t, name: same(t.name) ? n : t.name, inverse: same(t.inverse) ? n : t.inverse })),
+      relationships,
+      people: touch(db, ...touched),
+    };
+  });
+}
+
+/**
+ * Rename a tag or location. Every contact refers to it by id, so they all change. If the new
+ * name is one that already exists, the two are folded into one (entries move to the existing one).
+ */
+export function renameNamed(kind: 'tag' | 'place', id: string, newName: string) {
+  const n = newName.trim();
+  if (!n) return;
+  update((db) => {
+    const list: { id: string; name: string }[] = kind === 'tag' ? db.tags : db.places;
+    const other = list.find((x) => x.id !== id && x.name.trim().toLowerCase() === n.toLowerCase());
+    const key = kind === 'tag' ? 'tagId' : 'placeId';
+    if (!other) {
+      return kind === 'tag'
+        ? { ...db, tags: db.tags.map((t) => (t.id === id ? { ...t, name: n } : t)) }
+        : { ...db, places: db.places.map((p) => (p.id === id ? { ...p, name: n } : p)) };
+    }
+    const timeline = db.timeline.map((t) => (t[key] === id ? { ...t, [key]: other.id } : t));
+    return {
+      ...db,
+      timeline,
+      tags: kind === 'tag' ? db.tags.filter((t) => t.id !== id) : db.tags,
+      places: kind === 'place' ? db.places.filter((p) => p.id !== id) : db.places,
+      deleted: markDeleted(db, [id]),
+    };
+  });
+}
+
+/** Rename a life event type everywhere it's used. */
+export function renameEventType(oldName: string, newName: string) {
+  const n = newName.trim();
+  if (!n || n === oldName) return;
+  update((db) => ({
+    ...db,
+    eventTypes: db.eventTypes.map((x) => (x === oldName ? n : x)),
+    timeline: db.timeline.map((t) => (t.eventType === oldName ? { ...t, eventType: n } : t)),
+  }));
 }
 
 // ---- merging two entries for the same person ------------------------------

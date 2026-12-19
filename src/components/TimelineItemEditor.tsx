@@ -67,7 +67,13 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
       return `${kind}: ${a} → ${fmtFuzzy(e.date, e.precision, e.approx)}`;
     })();
 
+  // "Passed away" can be saved with no date: they're remembered, just not when.
+  const undatedPassing = isEvent && /^passed away$/i.test(name.trim()) && !whenText.trim();
   const save = () => {
+    if (undatedPassing) {
+      saveTimelineItem({ id: item.id || uid(), personId: item.personId, laneId: lane.id, start: '', end: '', eventType: 'Passed away', note: note.trim(), text: text.trim() || undefined });
+      return onClose();
+    }
     if (!whenText.trim()) return setError('A date is required — a year is enough (2007, ~2007, 06/2007 or 06/15/2007).');
     if (!when) return setError('That date couldn’t be read. Try 2007, ~5/2004, 6/15/2007, or a range like 1996 – May 2007.');
     if (isEvent && when.end) return setError('Life events are a single day. Type one date (e.g. 6/15/2007).');
@@ -175,7 +181,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
             placeholder={aroundYear ? `e.g. ${aroundYear}, ~${aroundYear}, or ${aroundYear} – ${Number(aroundYear) + 3}` : 'e.g. 6/15/2007, ~2004, or May 2021 – 9/1/2025'}
             aria-invalid={!!whenText.trim() && !when}
             onChange={(e) => { setWhenText(e.target.value); setError(''); }} onKeyDown={(e) => e.key === 'Enter' && save()} />
-          <span className={`when-preview small ${whenText.trim() && !when ? 'bad' : ''}`}>{whenPreview}</span>
+          <span className={`when-preview small ${whenText.trim() && !when ? 'bad' : ''}`}>{undatedPassing ? 'No date — saved as “passed away, date unknown”' : whenPreview}</span>
           {when && !when.end && !isEvent && (
             <label className="check small"><input type="checkbox" checked={ongoing} onChange={(e) => setOngoing(e.target.checked)} /> …and still true today</label>
           )}

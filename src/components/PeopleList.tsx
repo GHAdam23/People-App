@@ -1,3 +1,4 @@
+import { TrashDialog, trashToast } from './Trash';
 import { useEffect, useMemo, useState } from 'react';
 import { deletePerson, toggleList } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
@@ -99,6 +100,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   }, [results, db.selfId, sort, desc]);
   const total = db.people.length - (self ? 1 : 0);
 
+  const [trashOpen, setTrashOpen] = useState(false);
   const openMenu = (e: React.MouseEvent, person: Person) => {
     e.preventDefault();
     setMenu({ x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 210), person });
@@ -107,7 +109,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   const row = (p: Person, header = '') => (
     <li key={p.id}>
       {header && <div className="pl-letter">{header}</div>}
-      <button className={p.id === selectedId ? 'pl-item selected' : 'pl-item'} onClick={() => onSelect(p.id)}
+      <button className={`pl-item ${p.id === selectedId ? 'selected' : ''} ${passedAway(db, p.id) ? 'remembered' : ''}`} onClick={() => onSelect(p.id)}
         onContextMenu={(e) => openMenu(e, p)}>
         <Avatar person={p} size={32} />
         <span className="pl-name">
@@ -122,6 +124,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
           </span>
         )}
         {!p.met && p.id !== db.selfId && !passedAway(db, p.id) && <span className="unmet-mark" title="Not met yet">○</span>}
+        {passedAway(db, p.id) && <span className="remembered-mark" title="Remembered — passed away">✿</span>}
         {p.listIds.includes(FLAGGED_LIST_ID) && <span className="flag-mark" title="Flagged">⚑</span>}
       </button>
     </li>
@@ -192,19 +195,24 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
           )}
         </div>
       )}
+      {(db.trash || []).length > 0 && (
+        <button className="pl-trash" onClick={() => setTrashOpen(true)} title="Deleted people, kept for a while">🗑 Trash ({(db.trash || []).length})</button>
+      )}
+      {trashOpen && <TrashDialog onClose={() => setTrashOpen(false)} />}
       {renaming && <ChangeNameDialog person={renaming} onClose={() => setRenaming(null)} />}
       {mergeFrom && <MergeDialog person={mergeFrom} onClose={() => setMergeFrom(null)} onMerged={(id) => onSelect(id)} />}
       {confirmDel && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirmDel(null)}>
           <div className="modal" role="alertdialog">
             <div className="modal-body">
-              <p>Delete <strong>{displayName(confirmDel)}</strong>, their timeline and links? You can undo with Ctrl+Z.</p>
+              <p>Delete <strong>{displayName(confirmDel)}</strong>? They go to the trash with their timeline and links for {db.trashDays || 30} days, and can be restored from there.</p>
             </div>
             <div className="modal-foot">
               <span className="spacer" />
               <button onClick={() => setConfirmDel(null)}>Keep</button>
               <button className="danger" autoFocus onClick={() => {
                 deletePerson(confirmDel.id);
+                trashToast(displayName(confirmDel));
                 if (selectedId === confirmDel.id) location.hash = '#/people';
                 setConfirmDel(null);
               }}>Delete</button>

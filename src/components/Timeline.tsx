@@ -313,6 +313,7 @@ export function Timeline({ person }: { person: Person }) {
     return { lane, placed, rows, head: 0, rowLabels: [] };
   });
   // An empty lane with a hint under its name gets room for the hint (two short lines).
+  const undatedPassing = allItems.find((t) => t.eventType === 'Passed away' && !t.start);
   const undatedIn = (laneId: string) => allItems.some((t) => t.tagId && !onTimeline(t) && laneOfItem(db, t) === laneId);
   const hasHint = (l: LaneLayout) => !l.head && ((l.lane.kind === 'people' && l.placed.length === 0) || (l.lane.kind === 'tags' && undatedIn(l.lane.id)));
   const laneHeight = (l: LaneLayout) => Math.max(l.head + l.rows * ROW_H + LANE_PAD * 2, hasHint(l) ? 60 : 0);
@@ -558,7 +559,9 @@ export function Timeline({ person }: { person: Person }) {
                   </>
                 ) : (
                   <span>
-                    {l.lane.kind === 'events' ? l.lane.name : (
+                    {l.lane.kind === 'events' ? <>{l.lane.name}{undatedPassing && (
+                      <button className="link small tl-undated-passing" onClick={() => setEditing(undatedPassing)} title="Passed away — date not known. Click to add a date.">✿ passed away, date unknown</button>
+                    )}</> : (
                       <button className="lane-name" onClick={() => setLaneDialog({ lane: l.lane })}
                         title={l.lane.builtIn ? 'Click to rename, or remove from this contact' : 'Tag category — click to rename or delete'}>
                         {tagsLaneName(db, l.lane)}

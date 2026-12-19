@@ -8,10 +8,11 @@ import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
   ageText, daysUntilAnniversary, lifeAge, lifeDates, previousNamesLine, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
   dayNum, fromDayNum, birthPosition, dueText, dueToReachOut, KEEP_IN_TOUCH, siblingGroup,
-  imageToThumb, nowStamp, tagCategories, parseLooseDate, todayISO, uid, type LooseDate,
+  imageToThumb, nowStamp, tagCategories, parseLooseDate, cityStateOf, parseLooseRange, todayISO, uid, type LooseDate,
 } from '../util';
 import { yourFamily } from './FamilyView';
 import { WebLinks } from './WebLinks';
+import { trashToast } from './Trash';
 import { ChangeNameDialog, PreviousNamesEditor } from './Names';
 import { MergeDialog } from './MergeDialog';
 import { AddressInput } from './AddressInput';
@@ -306,6 +307,44 @@ function TagsSection({ person }: { person: Person }) {
   );
 }
 
+/**
+ * An address was entered: offer its city / state ("Duluth, MN") as a location on the timeline,
+ * once per city. Street addresses stay in the header only.
+ */
+function AddressPlacePrompt({ person }: { person: Person }) {
+  const db = useDB();
+  const [when, setWhen] = useState('');
+  const have = new Set(db.timeline.filter((t) => t.personId === person.id && t.placeId)
+    .map((t) => db.places.find((p) => p.id === t.placeId)?.name.toLowerCase()));
+  const asked = new Set((person.askedPlaces || []).map((x) => x.toLowerCase()));
+  const city = person.addresses.map((a) => cityStateOf(a.value)).find((c) => c && !have.has(c.toLowerCase()) && !asked.has(c.toLowerCase()));
+  if (!city) return null;
+  const range = when.trim() ? parseLooseRange(when) : null;
+  const done = () => updatePerson(person.id, { askedPlaces: [...(person.askedPlaces || []), city] });
+  const add = () => {
+    if (when.trim() && !range) return;
+    const placeId = addPlace(city).id;
+    saveTimelineItem({
+      id: uid(), personId: person.id, laneId: 'lane-locations', placeId, note: '',
+      start: range?.start.date || '', startPrecision: range && range.start.precision !== 'day' ? range.start.precision : undefined,
+      end: !range ? '' : !range.end || range.end === 'present' ? 'present' : range.end.date,
+      endPrecision: range?.end && range.end !== 'present' && range.end.precision !== 'day' ? range.end.precision : undefined,
+      approx: range?.start.approx || undefined,
+    });
+    done();
+    showToast({ text: `Added ${city} to the locations — change its dates under Tags.`, ms: 6000 });
+  };
+  return (
+    <div className="address-prompt">
+      <span>📍 Add <b>{city}</b> to {person.id === db.selfId ? 'your' : `${person.firstName || 'their'}’s`} locations on the timeline?</span>
+      <input value={when} onChange={(e) => setWhen(e.target.value)} placeholder="since when? e.g. 2019 – now (optional)" aria-invalid={!!when.trim() && !range}
+        onKeyDown={(e) => e.key === 'Enter' && add()} />
+      <button className="primary small" onClick={add}>Add</button>
+      <button className="small" onClick={done}>No thanks</button>
+    </div>
+  );
+}
+
 /** One line of contact info in the header (read-only view). */
 function InfoItem({ icon, children, title }: { icon: string; children: React.ReactNode; title?: string }) {
   return <span className="info-item" title={title}><span className="info-icon" aria-hidden="true">{icon}</span>{children}</span>;
@@ -439,8 +478,8 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               <div className="row wrap delete-row">
                 {isSelf ? null : confirmDelete ? (
                   <>
-                    <span className="small">Delete {person.firstName || 'this entry'}, their timeline and links?</span>
-                    <button className="danger" onClick={() => { deletePerson(person.id); onClosed(); }}>Delete</button>
+                    <span className="small">Move {person.firstName || 'this entry'} to the trash? (Restorable for {db.trashDays || 30} days.)</span>
+                    <button className="danger" onClick={() => { deletePerson(person.id); trashToast(displayName(person)); onClosed(); }}>Delete</button>
                     <button onClick={() => setConfirmDelete(false)}>Keep</button>
                   </>
                 ) : (
@@ -590,6 +629,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
         </div>
       </header>
 
+      {!editing && <AddressPlacePrompt person={person} />}
       {renaming && <ChangeNameDialog person={person} onClose={() => setRenaming(false)} />}
       {merging !== null && <MergeDialog person={person} otherId={merging} onClose={() => setMerging(null)} onMerged={(id) => { setEditing(false); onOpen(id); }} />}
       {firstMetDraft && <TimelineItemEditor item={firstMetDraft} onClose={() => setFirstMetDraft(null)} />}

@@ -164,6 +164,9 @@ export function normalize(db: Partial<Database>): Database {
   const base = emptyDatabase();
   const out: Database = { ...base, ...db } as Database;
   out.people = (db.people || []).map((p) => newPerson({ ...p }));
+  // The trash keeps deleted people `trashDays` days (30 by default); older entries go for good.
+  const keep = (db.trashDays || 30) * 86400000;
+  out.trash = (db.trash || []).filter((e) => Date.now() - new Date(e.deletedAt).getTime() < keep);
   // Keep-in-touch reminders set before v2 counted from when the entry was added; count from the last edit instead.
   out.people = out.people.map((p) => (p.keepInTouch && !p.keepInTouchSince ? { ...p, keepInTouchSince: p.updatedAt.slice(0, 10) } : p));
   for (const k of ['relationships', 'tags', 'places', 'timeline'] as const) {

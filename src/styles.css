@@ -1024,3 +1024,15 @@ h1.remembering .remembering-word { color: #8b7fd1; }
 .avatar.placeholder.av-3 { background: #ede9fe; color: #6d28d9; }
 @media (prefers-color-scheme: dark) { .avatar.placeholder.av-3 { background: #2a2254; color: #c4b5fd; } }
 .topbar nav a { white-space: nowrap; }
+
+/* ===== Version 3 ===== */
+.pl-item.remembered .pl-name > :first-child { color: var(--muted); }
+.remembered-mark { color: #8b7fd1; font-size: 0.95rem; }
+.tl-undated-passing { display: block; font-size: 0.72rem; color: #8b7fd1; padding: 0; text-align: left; white-space: normal; }
+.trash-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.trash-list li { display: flex; align-items: center; gap: 10px; }
+.trash-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.pl-trash { border: none; background: none; color: var(--muted); font-size: 0.82rem; padding: 8px 12px; justify-content: flex-start; border-top: 1px solid var(--line); border-radius: 0; }
+.address-prompt { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; padding: 10px 14px; border-radius: 12px;
+  background: var(--green-soft); color: var(--green-text); border: 1px solid color-mix(in srgb, var(--green) 30%, transparent); }
+.address-prompt input { flex: 1 1 220px; max-width: 300px; }

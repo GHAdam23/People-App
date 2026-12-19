@@ -208,20 +208,22 @@ export function ageOn(birthday: ISODate, on: ISODate = todayISO()): number | nul
 
 /** The "Passed away" life event on someone's timeline, if any. */
 export function passedAway(db: { timeline: TimelineItem[] }, personId: string): TimelineItem | undefined {
-  return db.timeline.find((t) => t.personId === personId && t.laneId === 'lane-events' && t.eventType === 'Passed away' && t.start);
+  // A dated one first; a "Passed away" with no date (not known when) still counts.
+  const all = db.timeline.filter((t) => t.personId === personId && t.laneId === 'lane-events' && t.eventType === 'Passed away');
+  return all.find((t) => t.start) || all[0];
 }
 
 /** Age today, or the age they reached when they passed away (frozen, not counting on). */
 export function lifeAge(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): { age: number | null; died?: TimelineItem } {
   const died = passedAway(db, p.id);
   if (!died) return { age: ageOn(p.birthday) };
-  return { age: ageOn(p.birthday, died.start), died };
+  return { age: died.start ? ageOn(p.birthday, died.start) : null, died };
 }
 
 /** "age 49", or "passed away at 85" / "passed away in 2019". */
 export function ageText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
   const { age, died } = lifeAge(db, p);
-  if (died) return age !== null ? `passed away at ${died.approx || died.startPrecision ? '~' : ''}${age}` : `passed away in ${died.approx ? '~' : ''}${died.start.slice(0, 4)}`;
+  if (died) return age !== null ? `passed away at ${died.approx || died.startPrecision ? '~' : ''}${age}` : died.start ? `passed away in ${died.approx ? '~' : ''}${died.start.slice(0, 4)}` : 'passed away';
   return age !== null ? `age ${age}` : '';
 }
 
@@ -229,6 +231,7 @@ export function ageText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' |
 export function passedAwayText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
   const { age, died } = lifeAge(db, p);
   if (!died) return '';
+  if (!died.start) return 'Passed away (date unknown)';
   const when = fmtFuzzy(died.start, died.startPrecision, died.approx);
   return `Passed away ${died.startPrecision ? 'in' : 'on'} ${when}${age !== null ? ` at ${died.approx || died.startPrecision ? '~' : ''}${age}` : ''}`;
 }
@@ -247,7 +250,8 @@ export function lifeDates(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id'
   const died = passedAway(db, p.id);
   if (!died) return '';
   const born = p.birthday && !p.birthday.startsWith('--') ? fmtShort(p.birthday) : '?';
-  return `${born} – ${fmtShort(died.start, died.startPrecision, died.approx)}`;
+  if (born === '?' && !died.start) return 'dates unknown';
+  return `${born} – ${died.start ? fmtShort(died.start, died.startPrecision, died.approx) : '?'}`;
 }
 
 /** Years only, for small cards: "1924 – ~1986". */
@@ -255,7 +259,8 @@ export function lifeYears(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id'
   const died = passedAway(db, p.id);
   if (!died) return '';
   const born = p.birthday && !p.birthday.startsWith('--') ? p.birthday.slice(0, 4) : '?';
-  return `${born} – ${died.approx || died.startPrecision ? '~' : ''}${died.start.slice(0, 4)}`;
+  if (born === '?' && !died.start) return 'remembered';
+  return `${born} – ${died.start ? `${died.approx || died.startPrecision ? '~' : ''}${died.start.slice(0, 4)}` : '?'}`;
 }
 
 /** Days until the next occurrence of a birthday / anniversary (month-day). */
@@ -568,4 +573,40 @@ export function formatLooseRange(start: ISODate, startPrecision: DatePrecision =
   const a = formatLooseDate(start, startPrecision, approx);
   if (!end) return a;
   return `${a} – ${end === 'present' ? 'now' : formatLooseDate(end, endPrecision, approx)}`;
+}
+
+// ---- city / state from an address ----------------------------------------
+
+const US_STATES: Record<string, string> = {
+  alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE',
+  florida: 'FL', georgia: 'GA', hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY',
+  louisiana: 'LA', maine: 'ME', maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO',
+  montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY',
+  'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI',
+  'south carolina': 'SC', 'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT', virginia: 'VA', washington: 'WA',
+  'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY', 'district of columbia': 'DC',
+};
+
+/**
+ * The "City, ST" part of an address, for the timeline's Location lane (nobody wants a street
+ * address there): "123 Main St\nDuluth, MN 55802" → "Duluth, MN". Null when it can't be told.
+ */
+export function cityStateOf(address: string): string | null {
+  const parts = address.split(/\s*[\n,]\s*/).map((x) => x.trim()).filter(Boolean)
+    .filter((x) => !/^(usa|us|united states( of america)?)$/i.test(x));
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const m = parts[i].match(/^([A-Za-z][A-Za-z .]*?)\.?(?:\s+\d{5}(?:-\d{4})?)?$/);
+    if (!m) continue;
+    const st = m[1].trim();
+    const abbr = /^[A-Z]{2}$/.test(st) ? st : US_STATES[st.toLowerCase()];
+    if (!abbr) continue;
+    // "Duluth MN 55802" in one part: the city is in front of the state
+    let city = parts[i - 1];
+    if (/\d/.test(city) && !/^[A-Za-z .'-]+$/.test(city)) return null; // the previous part is a street, no city given
+    city = city.replace(/\s+/g, ' ');
+    return `${city}, ${abbr}`;
+  }
+  // "Duluth MN 55802" with no commas before the state
+  const one = parts[parts.length - 1]?.match(/^([A-Za-z .'-]+?)\s+([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
+  return one ? `${one[1].trim()}, ${one[2]}` : null;
 }
