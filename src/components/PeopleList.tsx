@@ -4,7 +4,9 @@ import { deletePerson, toggleList } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
 import { useDB } from '../store';
 import type { Person } from '../types';
-import { displayName, fmtDate, passedAway, sortKey } from '../util';
+import { displayName, download, fmtDate, passedAway, sortKey, todayISO } from '../util';
+import { peopleTable } from './SearchView';
+import { peopleToVCard, tableToXlsx } from '../exporters';
 import { Avatar } from './ui';
 import { ReachOut } from './Reminders';
 import { yourFamily } from './FamilyView';
@@ -142,7 +144,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
         <Avatar person={p} size={32} />
         <span className="pl-name">
           {p.id === db.selfId ? <span>{displayName(p)} <span className="badge you">You</span></span> : listName(p, sort)}
-          {p.kind === 'pet' ? <span className="muted small"><PawIcon size={12} /> {p.breed || p.species || 'Pet'}</span>
+          {p.kind === 'pet' ? <span className="muted small"><PawIcon size={12} /> {[p.breed, p.species || (p.breed ? '' : 'Pet')].filter(Boolean).join(' ')}</span>
             : family.has(p.id) ? <span className="muted small pl-family">Family{family.get(p.id) ? ` · your ${family.get(p.id)}` : ''}</span>
             : p.placeMet && <span className="muted small">{p.placeMet}</span>}
         </span>
@@ -193,18 +195,22 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
           </button>
         </div>
       </div>
-      {multi.size > 0 ? (
-        <div className="pl-multi hide-narrow">
-          <b>{multi.size} selected</b>
-          <button className="primary small" onClick={() => openPeopleGrid([...multi])}>Edit in grid</button>
-          <button className="link small" onClick={() => setMulti(new Set())}>Clear</button>
-        </div>
-      ) : (filter || nFilters > 0) && people.length > 1 ? (
-        <div className="pl-multi soft hide-narrow">
-          <button className="small" onClick={() => openPeopleGrid(people.map((p) => p.id))}>▦ Edit these {people.length} in a grid</button>
-          <span className="muted small">or Ctrl+click to pick</span>
-        </div>
-      ) : null}
+      {/* Always takes the same room, so the list doesn't jump when people are picked. */}
+      <div className={`pl-multi hide-narrow ${multi.size ? 'on' : 'soft'}`}>
+        {multi.size > 0 ? (
+          <>
+            <b title={`${multi.size} selected`}>{multi.size} picked</b>
+            <button className="primary small" onClick={() => openPeopleGrid([...multi])} title="Edit them side by side">Edit in grid</button>
+            <ExportMenu people={[...multi].map((id) => db.people.find((p) => p.id === id)!).filter(Boolean)} />
+            <button className="icon pl-multi-x" onClick={() => setMulti(new Set())} title="Clear the selection" aria-label="Clear the selection">×</button>
+          </>
+        ) : (filter || nFilters > 0) && people.length > 1 ? (
+          <>
+            <button className="small" onClick={() => openPeopleGrid(people.map((p) => p.id))}>▦ Edit these {people.length} in a grid</button>
+            <span className="muted small">or Ctrl+click to pick</span>
+          </>
+        ) : <span className="muted small">Ctrl+click or Shift+click to pick several</span>}
+      </div>
       {!filter && <div className="pl-reminders"><ReachOut compact /></div>}
       <ul>
         {self && !filter && !nFilters && row(self)}
@@ -261,5 +267,40 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
         </div>
       )}
     </aside>
+  );
+}
+
+/** Download the picked people as contacts (.vcf), CSV or an Excel sheet. */
+function ExportMenu({ people }: { people: Person[] }) {
+  const db = useDB();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [open]);
+  const base = `people-${people.length === 1 ? displayName(people[0]).replace(/[^\w-]+/g, '-') : `${people.length}`}-${todayISO()}`;
+  const humans = people.filter((p) => p.kind !== 'pet').length;
+  const go = (fmt: 'vcf' | 'csv' | 'xlsx') => {
+    setOpen(false);
+    if (fmt === 'vcf') download(`${base}.vcf`, peopleToVCard(people), 'text/vcard');
+    else {
+      const { head, rows } = peopleTable(db, people);
+      if (fmt === 'xlsx') download(`${base}.xlsx`, tableToXlsx(head, rows));
+      else download(`${base}.csv`, [head, ...rows].map((r) => r.map((v) => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(',')).join('\n'), 'text/csv');
+    }
+  };
+  return (
+    <span className="export-menu" onClick={(e) => e.stopPropagation()}>
+      <button className="small" onClick={() => setOpen(!open)} aria-expanded={open} title="Download as contacts, Excel or CSV">⇩ Export</button>
+      {open && (
+        <div className="context-menu export-pop">
+          <button onClick={() => go('vcf')} disabled={!humans} title="For iPhone/Mac Contacts, Google Contacts, Outlook, Android (pets are left out)">Contacts (.vcf){humans < people.length ? ` · ${humans}` : ''}</button>
+          <button onClick={() => go('xlsx')}>Excel spreadsheet (.xlsx)</button>
+          <button onClick={() => go('csv')}>CSV (.csv)</button>
+        </div>
+      )}
+    </span>
   );
 }

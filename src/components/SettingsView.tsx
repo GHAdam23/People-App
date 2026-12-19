@@ -10,7 +10,7 @@ import { mergeDatabases } from '../merge';
 import { sampleDatabase } from '../sample';
 import { isShareFile } from '../share';
 import {
-  getDB, linkExistingFile, linkNewFile, reconnectFile, replaceAll, unlinkFile, update, useDB, useSync,
+  getDB, linkExistingFile, linkNewFile, reconnectFile, showFileFolder, replaceAll, unlinkFile, update, useDB, useSync,
 } from '../store';
 import { download, fmtBytes, fmtStamp, tagCategories, tagsLaneName, todayISO } from '../util';
 import { peopleToCsv } from './SearchView';
@@ -148,9 +148,11 @@ function DataSection() {
           {sync.fileStatus === 'linked' && (
             <div className="row wrap">
               <span>✓ Linked to <strong>{sync.fileName}</strong>{sync.lastFileWrite && ` · written ${fmtStamp(sync.lastFileWrite)}`}</span>
+              <button onClick={() => run(showFileFolder)} title="Opens your computer’s file window inside the folder that holds the data file — its location shows at the top. Close it with Cancel.">📂 Show its folder</button>
               <button onClick={() => run(unlinkFile)}>Unlink</button>
             </div>
           )}
+          {sync.fileStatus === 'linked' && <FileLocationNote />}
           {sync.fileStatus === 'needs-permission' && (
             <div className="row wrap">
               <span>Linked to <strong>{sync.fileName}</strong>, but the browser needs your OK again.</span>
@@ -218,6 +220,18 @@ function DataSection() {
       )}
       {msg && <p className="small">{msg}</p>}
     </Section>
+  );
+}
+
+/** Browsers keep a file's folder private, so let the user jot down where they put it. */
+function FileLocationNote() {
+  const [note, setNote] = useState(() => { try { return localStorage.getItem('people.fileLocation') || ''; } catch { return ''; } });
+  return (
+    <label className="field file-note">
+      <span className="small muted">Where it lives (your note — browsers don’t tell web pages the full path; “Show its folder” displays it)</span>
+      <input value={note} placeholder="e.g. Dropbox › Family › my-people.people.json"
+        onChange={(e) => { setNote(e.target.value); try { localStorage.setItem('people.fileLocation', e.target.value); } catch { /* storage off */ } }} />
+    </label>
   );
 }
 

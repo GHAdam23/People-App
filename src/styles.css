@@ -1242,3 +1242,36 @@ input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--mute
 .lg { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-left: 8px; }
 .lg-new { background: color-mix(in srgb, var(--green) 35%, transparent); }
 .lg-conflict { background: color-mix(in srgb, var(--orange) 40%, transparent); }
+
+/* Version 3.1 */
+.pl-multi { min-height: 34px; box-sizing: border-box; flex-wrap: wrap; }
+.pl-multi.soft { background: none; padding: 0 2px; }
+.export-menu { position: relative; }
+.export-pop { position: absolute; top: 100%; left: 0; z-index: 40; min-width: 220px; }
+.file-note { max-width: 560px; margin-top: 6px; }
+/* Dashboard search: the box gets a full row so its hint isn't cut off; buttons sit underneath */
+.dash-search { flex-wrap: wrap; align-content: flex-start; }
+.dash-search input { flex: 1 1 100%; min-width: 0; }
+.dash-search input::placeholder { text-overflow: ellipsis; }
+.family-view.has-focus { display: block; max-width: none; }
+.family-back.button { display: inline-flex; align-items: center; gap: 6px; font-size: 1rem; font-weight: 700; padding: 8px 16px; margin-bottom: 10px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-strong, var(--accent)); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.family-back.button:hover { text-decoration: none; background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
+/* Grid: person / pet choice, suggestions, link column */
+.kind-pick { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--panel-2); }
+.kind-pick button { border: 1px solid transparent; background: none; border-radius: 999px; padding: 3px 6px; height: auto; min-height: 0; line-height: 0; opacity: 0.5; cursor: pointer; }
+.kind-pick button:hover { opacity: 0.85; }
+.kind-pick button.on { opacity: 1; background: var(--panel); border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.grid-suggest { position: fixed; z-index: 1000; list-style: none; margin: 0; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(15, 27, 61, 0.18); max-height: 240px; overflow: auto; font-size: 0.88rem; }
+.grid-suggest li { padding: 5px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.grid-suggest li.on, .grid-suggest li:hover { background: var(--accent-soft); }
+.grid-suggest b { color: var(--accent); }
+.grid-chips { position: relative; }
+.grid-chips input:focus { min-width: 110px !important; width: 110px !important; }
+.grid-new-hint { position: absolute; top: 100%; left: 0; font-size: 0.7rem; color: var(--muted); white-space: nowrap; background: var(--panel); padding: 0 4px; border-radius: 4px; z-index: 3; }
+.gg-rel { --g: #f472b6; }
+.grid-rel input { min-width: 120px; }
+.grid-rel-help { flex-basis: 100%; }
+.pl-multi { height: 38px; min-height: 0; flex-wrap: nowrap; gap: 6px; white-space: nowrap; overflow: visible; }
+.pl-multi.soft { overflow: hidden; }
+.pl-multi > button, .pl-multi .export-menu > button { padding: 3px 9px; }
+.pl-multi-x { margin-left: auto; }

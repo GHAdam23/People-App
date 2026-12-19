@@ -647,16 +647,27 @@ export function renameNamed(kind: 'tag' | 'place', id: string, newName: string) 
   if (!n) return;
   update((db) => {
     const list: { id: string; name: string }[] = kind === 'tag' ? db.tags : db.places;
+    const old = list.find((x) => x.id === id);
+    if (!old) return db;
     const other = list.find((x) => x.id !== id && x.name.trim().toLowerCase() === n.toLowerCase());
     const key = kind === 'tag' ? 'tagId' : 'placeId';
+    // A location's name is also free text elsewhere: "Place met" on people and "First met at …" events.
+    let people = db.people, timeline = db.timeline;
+    if (kind === 'place') {
+      const was = old.name.trim().toLowerCase();
+      const final = other ? other.name : n;
+      people = people.map((p) => (p.placeMet && p.placeMet.trim().toLowerCase() === was ? { ...p, placeMet: final, updatedAt: nowStamp() } : p));
+      timeline = timeline.map((t) => (t.laneId === 'lane-events' && t.text && t.text.trim().toLowerCase() === was ? { ...t, text: final } : t));
+    }
     if (!other) {
       return kind === 'tag'
         ? { ...db, tags: db.tags.map((t) => (t.id === id ? { ...t, name: n } : t)) }
-        : { ...db, places: db.places.map((p) => (p.id === id ? { ...p, name: n } : p)) };
+        : { ...db, people, timeline, places: db.places.map((p) => (p.id === id ? { ...p, name: n } : p)) };
     }
-    const timeline = db.timeline.map((t) => (t[key] === id ? { ...t, [key]: other.id } : t));
+    timeline = timeline.map((t) => (t[key] === id ? { ...t, [key]: other.id } : t));
     return {
       ...db,
+      people,
       timeline,
       tags: kind === 'tag' ? db.tags.filter((t) => t.id !== id) : db.tags,
       places: kind === 'place' ? db.places.filter((p) => p.id !== id) : db.places,
@@ -780,6 +791,8 @@ export interface GridRow {
   phone: string; email: string; placeMet: string; met: boolean; notes: string;
   /** tag / location names */
   tags: string[]; places: string[];
+  /** new rows, when linking: this row is the linked person's <rel>, and they are this row's <relInverse> */
+  rel?: string; relInverse?: string;
 }
 
 /** The grid's starting values for someone already in the app. */
@@ -866,10 +879,12 @@ export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates
         result.added.push(p.id);
         for (const n of r.tags) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-tags', tagId: tagId(n), note: '', ...d });
         for (const n of r.places) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-locations', placeId: placeId(n), note: '', ...d });
-        if (linkTo) {
+        const type = (r.rel ?? '').trim() || linkTo?.type || '';
+        const inverse = (r.rel ?? '').trim() ? (r.relInverse || '').trim() : linkTo?.inverse || '';
+        if (linkTo && type) {
           const pairId = uid();
-          relationships.push({ id: uid(), fromId: linkTo.personId, toId: p.id, type: linkTo.type, pairId, createdAt: nowStamp() });
-          if (linkTo.inverse) relationships.push({ id: uid(), fromId: p.id, toId: linkTo.personId, type: linkTo.inverse, pairId, createdAt: nowStamp() });
+          relationships.push({ id: uid(), fromId: linkTo.personId, toId: p.id, type, pairId, createdAt: nowStamp() });
+          if (inverse) relationships.push({ id: uid(), fromId: p.id, toId: linkTo.personId, type: inverse, pairId, createdAt: nowStamp() });
         }
       }
       if (r.placeMet.trim()) placeId(r.placeMet);

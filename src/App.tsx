@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CalendarView } from './components/CalendarView';
 import { FamilyView } from './components/FamilyView';
 import { PeopleList } from './components/PeopleList';
@@ -222,6 +222,14 @@ export function App() {
   const person = route.view === 'people' && route.id ? db.people.find((p) => p.id === route.id) : undefined;
   const needsSelf = !db.selfId && route.view !== 'settings';
   const othersCount = db.people.filter((p) => p.id !== db.selfId).length;
+  // Each contact opens at the top, not where the previous one was scrolled to.
+  const mainRef = useRef<HTMLDivElement>(null);
+  const personId = person?.id;
+  useEffect(() => {
+    if (!personId) return;
+    mainRef.current?.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0 });
+  }, [personId]);
 
   return (
     <div className={`app view-${route.view} ${person ? 'has-person' : ''} ${route.view === 'people' && route.filters ? 'filters-open' : ''}`}>
@@ -251,7 +259,7 @@ export function App() {
           othersCount === 0 && !person ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : (
             <div className="people-layout">
               <PeopleList selectedId={person?.id} onSelect={(id) => go(`#/person/${id}`)} onEdit={(id) => go(`#/person/${id}?edit`)} />
-              <div className="people-main">
+              <div className="people-main" ref={mainRef}>
                 {person ? (
                   <>
                     <a className="back-link" href="#/people">← All people</a>

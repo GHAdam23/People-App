@@ -349,9 +349,21 @@ Miscellaneous
 - [x] Renaming a tag, location, life event or relationship word in Tags & types updates everyone who has it (renaming to an existing name offers to combine)
 - [x] Adding an address offers to put its city/state on the timeline as a location ("Add Duluth, MN to Kim's locations?"), asked once per city
 
+### Version 3.1 — done (Dec 2026)
+- [x] Settings → sync file: **📂 Show its folder** opens the computer's file window inside the data file's folder, where the full path shows (browsers never give web pages the path itself), plus a "Where it lives" note you can type (kept on this device)
+- [x] Opening another contact starts at the top of their page
+- [x] Pets in the people list: breed and kind ("Yorkshire Terrier Dog")
+- [x] Dashboard search box gets a full row so its hint isn't cut off
+- [x] Logo: taller white P with the eyes centred in its round part; the small orange P is mirrored, with the green dot as its nose
+- [x] Renaming a location in Tags & types also updates "Place met" on everyone (and "First met" event text) with that name
+- [x] People list: the selection bar always has its room (a hint when nothing's picked), so the list doesn't jump; **⇩ Export** the picked people as Contacts (.vcf, vCard 3.0 — pets left out), Excel (.xlsx, bold frozen header) or CSV (`src/exporters.ts`)
+- [x] Grid: Person / Pet are two buttons, the chosen one outlined; tag, location and place-met cells suggest existing names as you type (↑/↓, Enter); Ctrl+click / Shift+click anywhere on a row ticks it, like the people list
+- [x] Grid: "Link new rows to someone" adds an **"Is your…"** column next to the names, one relationship per row (Mother, Brother, Daughter…), with the card's word as the default; the other side is filled in automatically and known words keep their spelling
+- [x] Families: an open tree no longer shows the family list — a larger "← Back to all families" button instead; trees wider than the page open centred on the person in focus
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
-- [ ] Export vCard
+- [x] Export vCard (v3.1: from a people-list selection)
 - [ ] Reminders / notifications for birthdays and anniversaries (the .ics export covers most of this for now)
 - [ ] Global timeline: "everyone tagged X over time" across people
 - [ ] Optional end-to-end-encrypted sync file (password)
