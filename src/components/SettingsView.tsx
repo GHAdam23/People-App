@@ -19,6 +19,7 @@ import { TRASH_DAYS, TrashDialog } from './Trash';
 import { disableDrive, driveAvailable, enableDrive, signIn, syncNow, useDrive } from '../drive';
 import { getTheme, setTheme, type Theme } from '../theme';
 import { addressLookupOn, GEOAPIFY_HOST, geoapifyKey, LOOKUP_HOST, savedProvider, setAddressLookup, setAddressProvider, setGeoapifyKey, type AddressProvider } from './AddressInput';
+import { openContactsImport } from './ContactsImport';
 import { openShareExport, openShareImport } from './ShareDialogs';
 
 /**
@@ -176,12 +177,11 @@ function DataSection() {
 
       <h4>Import contacts from your phone or email</h4>
       <p className="muted small">
-        A vCard file (<b>.vcf</b>) brings in names, phones, emails, addresses, birthdays and <b>photos</b>. People you already have are matched by name
-        and only get what they’re missing. <b>iPhone:</b> on icloud.com → Contacts, select all, then ⚙ → Export vCard (or share a contact from the Contacts app).
-        <b> Gmail:</b> contacts.google.com → Export → vCard. The file is read on this device only.
+        A vCard (<b>.vcf</b>) or CSV file from iPhone/iCloud, Google Contacts or Outlook — or, on an Android phone, straight from your contacts.
+        You review each contact first: people you already have are matched by name, new info is ticked, differences are shown to choose. Also on the Dashboard.
       </p>
       <div className="row wrap">
-        <button onClick={() => openShareImport(true)}>Import contacts (.vcf)…</button>
+        <button onClick={() => openContactsImport()}>Import contacts (.vcf, .csv)…</button>
       </div>
 
       <h4>Export &amp; import</h4>

@@ -5,6 +5,7 @@ import { PeopleList } from './components/PeopleList';
 import { PersonView } from './components/PersonView';
 import { QuickAdd } from './components/QuickAdd';
 import { openPeopleGrid, PeopleGrid } from './components/PeopleGrid';
+import { ContactsImportHost } from './components/ContactsImport';
 import { PeopleFilters } from './components/SearchView';
 import { Dashboard } from './components/Dashboard';
 import { resetQuery, setQuery } from './peopleQuery';
@@ -273,6 +274,7 @@ export function App() {
 
       <Toasts />
       <ShareDialogHost />
+      <ContactsImportHost />
       {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}?edit`)} onBulk={() => openPeopleGrid()} />}
       {grid && !needsSelf && <PeopleGrid ids={grid} onClose={() => setGrid(null)} />}
     </div>

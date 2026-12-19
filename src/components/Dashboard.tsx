@@ -9,6 +9,7 @@ import { RingIcon } from './icons';
 import { Avatar } from './ui';
 import { ReachOut } from './Reminders';
 import { setQuery, resetQuery } from '../peopleQuery';
+import { openContactsImport } from './ContactsImport';
 import { FLAGGED_LIST_ID } from '../defaults';
 
 const go = (hash: string) => { location.hash = hash; };
@@ -165,7 +166,8 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
             onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && runSearch()} />
           <button onClick={runSearch}>Search</button>
           <button className="primary" onClick={onQuickAdd}>+ Add someone</button>
-          <button className="accent-2" onClick={onBulkAdd} title="Add a group who share a workplace, tag, location…">+ Add several</button>
+          <button className="accent-2 hide-narrow" onClick={onBulkAdd} title="A grid for adding a group who share a workplace, tag, location…">+ Add several</button>
+          <button onClick={() => openContactsImport()} title="From your phone, iCloud, Gmail or Outlook (vCard or CSV) — review each before saving">⇩ Import contacts</button>
         </div>
       </div>
 

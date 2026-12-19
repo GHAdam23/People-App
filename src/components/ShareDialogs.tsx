@@ -5,7 +5,8 @@ import {
 } from '../share';
 import { displayName, download, lanesFor, sortKey, todayISO } from '../util';
 import { Avatar, Modal, showToast } from './ui';
-import { isVCard, parseVCards, vcardShareFile } from '../vcard';
+import { isVCard, parseVCards } from '../vcard';
+import { openContactsImport } from './ContactsImport';
 
 // Open the dialogs from anywhere (sidebar menu, Search, Settings); App renders them.
 type ShareRequest = { kind: 'export'; ids: string[] } | { kind: 'import'; file: ShareFile; name: string };
@@ -27,7 +28,7 @@ export function openShareImport(vcard = false) {
         const { people, skippedPhotoLinks } = await parseVCards(text);
         if (!people.length) { showToast({ text: `No contacts found in ${f.name}.` }); return; }
         if (skippedPhotoLinks) showToast({ text: `${skippedPhotoLinks} photo${skippedPhotoLinks === 1 ? ' is a web link' : 's are web links'} in this file and can’t be imported — paste or drag those photos onto the contact instead.`, ms: 9000 });
-        listeners.forEach((l) => l({ kind: 'import', file: vcardShareFile(people), name: f.name }));
+        openContactsImport(people, f.name);
         return;
       }
       const data = JSON.parse(text);
