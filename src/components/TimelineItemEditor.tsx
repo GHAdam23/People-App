@@ -7,8 +7,8 @@ import { Avatar } from './ui';
 import { NameChangeDialog } from './Names';
 import { getDB, useDB } from '../store';
 import type { DatePrecision, TimelineItem } from '../types';
-import { laneOfItem, lanesFor, tagsLaneName, uid } from '../util';
-import { LooseDateInput, Modal } from './ui';
+import { fmtFuzzy, formatLooseRange, laneOfItem, lanesFor, parseLooseRange, tagsLaneName, uid, type LooseRange } from '../util';
+import { Modal } from './ui';
 
 /**
  * Add or edit a timeline entry. A new entry starts with no date (a click on the timeline is
@@ -29,14 +29,11 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
     '';
   const [name, setName] = useState(initialName);
   const [text, setText] = useState(item.text || '');
-  const [start, setStart] = useState(item.start);
-  const [startPrecision, setStartPrecision] = useState<DatePrecision>(item.startPrecision || 'day');
-  const [endMode, setEndMode] = useState<'single' | 'present' | 'date'>(
-    !item.end ? (isEvent || item.id ? 'single' : 'present') : item.end === 'present' ? 'present' : 'date',
-  );
-  const [end, setEnd] = useState(item.end && item.end !== 'present' ? item.end : '');
-  const [endPrecision, setEndPrecision] = useState<DatePrecision>(item.endPrecision || 'day');
-  const [approx, setApprox] = useState(!!item.approx);
+  // One smart box for the dates: a single date, an estimate ("~2004") or a range ("~1996 – May 2007").
+  const [whenText, setWhenText] = useState(formatLooseRange(item.start, item.startPrecision, item.end, item.endPrecision, item.approx));
+  // A single date in a tag / location lane: still true today? (new entries: yes, as before)
+  const [ongoing, setOngoing] = useState(!item.id && !item.end);
+  const when = parseLooseRange(whenText);
   const [note, setNote] = useState(item.note);
   const [error, setError] = useState('');
   const [withId, setWithId] = useState(item.withId || '');
@@ -58,11 +55,26 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
   const nameLabel = lane.kind === 'tags' ? (lane.builtIn ? 'Tag' : lane.name) : lane.kind === 'locations' ? 'Location' : isEvent ? 'Event' : '';
   const existingTag = lane.kind === 'tags' ? db.tags.find((t) => t.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
   const otherCat = existingTag && (existingTag.categoryId || 'lane-tags') !== lane.id ? db.lanes.find((l) => l.id === (existingTag.categoryId || 'lane-tags')) : undefined;
-  const mode = isEvent ? 'single' : endMode; // life events are always a single day
+  const endOf = (w: LooseRange): LooseRange['end'] => (w.end ? w.end : !isEvent && ongoing ? 'present' : null);
+  const whenPreview = !whenText.trim() ? '' : !when ? 'Can’t read that yet — try 2007, ~5/2004, 6/15/2007 or 1996 – 2007'
+    : (() => {
+      const e = endOf(when);
+      const a = fmtFuzzy(when.start.date, when.start.precision, when.start.approx);
+      const kind = when.end ? 'Range' : when.start.approx ? 'Estimated date' : 'Date';
+      if (isEvent && when.end) return 'Life events are a single day — type one date';
+      if (!e) return `${kind}: ${a}`;
+      if (e === 'present') return `${when.end ? 'Range' : kind}: ${a} → present`;
+      return `${kind}: ${a} → ${fmtFuzzy(e.date, e.precision, e.approx)}`;
+    })();
 
   const save = () => {
-    if (!start) return setError('A date is required — a year is enough (2007, 06/2007 or 06/15/2007).');
-    if (mode === 'date' && (!end || end < start)) return setError('The end date must be on or after the start date.');
+    if (!whenText.trim()) return setError('A date is required — a year is enough (2007, ~2007, 06/2007 or 06/15/2007).');
+    if (!when) return setError('That date couldn’t be read. Try 2007, ~5/2004, 6/15/2007, or a range like 1996 – May 2007.');
+    if (isEvent && when.end) return setError('Life events are a single day. Type one date (e.g. 6/15/2007).');
+    const e = endOf(when);
+    const start = when.start.date;
+    const startPrecision = when.start.precision;
+    const approx = when.start.approx || (!!e && e !== 'present' && e.approx);
     const n = name.trim();
     if (!n) return setError(`Choose or type a ${lane.kind === 'tags' ? 'tag' : nameLabel.toLowerCase()}.`);
 
@@ -71,11 +83,11 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
       personId: item.personId,
       laneId: lane.kind === 'tags' ? 'lane-tags' : lane.id,
       start,
-      end: mode === 'single' ? '' : mode === 'present' ? 'present' : end,
+      end: !e ? '' : e === 'present' ? 'present' : e.date,
       note: note.trim(),
       text: text.trim() || undefined,
       startPrecision: startPrecision === 'day' ? undefined : startPrecision,
-      endPrecision: mode === 'date' && endPrecision !== 'day' ? endPrecision : undefined,
+      endPrecision: e && e !== 'present' && e.precision !== 'day' ? e.precision : undefined,
       approx: approx || undefined,
       withId: partner && withId ? withId : undefined,
     };
@@ -158,29 +170,17 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
           </div>
         )}
         <div className="field full">
-          <span>{mode === 'single' ? 'Date' : 'Start'}</span>
-          <LooseDateInput value={start} precision={startPrecision} approx={approx} edge="start" ariaLabel="Start date"
-            placeholder={aroundYear ? `e.g. ${aroundYear}` : "year or date"} autoFocus={!item.start && !!initialName}
-            onCommit={(v) => { setStart(v?.date || ''); setStartPrecision(v?.precision || 'day'); if (v?.approx) setApprox(true); }} />
+          <span>When</span>
+          <input className="when-input" value={whenText} autoFocus={!item.start && !!initialName}
+            placeholder={aroundYear ? `e.g. ${aroundYear}, ~${aroundYear}, or ${aroundYear} – ${Number(aroundYear) + 3}` : 'e.g. 6/15/2007, ~2004, or May 2021 – 9/1/2025'}
+            aria-invalid={!!whenText.trim() && !when}
+            onChange={(e) => { setWhenText(e.target.value); setError(''); }} onKeyDown={(e) => e.key === 'Enter' && save()} />
+          <span className={`when-preview small ${whenText.trim() && !when ? 'bad' : ''}`}>{whenPreview}</span>
+          {when && !when.end && !isEvent && (
+            <label className="check small"><input type="checkbox" checked={ongoing} onChange={(e) => setOngoing(e.target.checked)} /> …and still true today</label>
+          )}
+          <span className="muted small">One date (<b>1/1/2002</b>), an estimate (<b>~5/2004</b>, <b>~1996</b>) or a range (<b>~1996 – May 2007</b>, <b>2019 – now</b>).</span>
         </div>
-        {!isEvent && (
-          <fieldset className="field full">
-            <span>Ends</span>
-            <div className="radio-row">
-              <label><input type="radio" checked={endMode === 'present'} onChange={() => setEndMode('present')} /> Through present</label>
-              <label><input type="radio" checked={endMode === 'date'} onChange={() => setEndMode('date')} /> On a date</label>
-              <label><input type="radio" checked={endMode === 'single'} onChange={() => setEndMode('single')} /> Single day</label>
-            </div>
-            {endMode === 'date' && (
-              <LooseDateInput value={end} precision={endPrecision} approx={approx} edge="end" ariaLabel="End date"
-                onCommit={(v) => { setEnd(v?.date || ''); setEndPrecision(v?.precision || 'day'); if (v?.approx) setApprox(true); }} />
-            )}
-          </fieldset>
-        )}
-        <label className="check full">
-          <input type="checkbox" checked={approx} onChange={(e) => setApprox(e.target.checked)} />
-          Dates are approximate (shown as “~” and faded)
-        </label>
         <label className="field full">
           <span>Note</span>
           <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />

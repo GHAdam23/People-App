@@ -4,6 +4,7 @@ import { FamilyView } from './components/FamilyView';
 import { PeopleList } from './components/PeopleList';
 import { PersonView } from './components/PersonView';
 import { QuickAdd } from './components/QuickAdd';
+import { BulkAdd } from './components/BulkAdd';
 import { PeopleFilters } from './components/SearchView';
 import { Dashboard } from './components/Dashboard';
 import { resetQuery, setQuery } from './peopleQuery';
@@ -22,7 +23,8 @@ type Route =
   | { view: 'people'; id?: string; edit?: boolean; filters?: boolean }
   | { view: 'families'; id?: string }
   | { view: 'calendar' }
-  | { view: 'settings' };
+  | { view: 'settings' }
+  | { view: 'lists' };
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, '');
@@ -40,6 +42,7 @@ function parseHash(): Route {
   }
   if (a === 'families') return { view: 'families', id: b };
   if (a === 'settings') return { view: 'settings' };
+  if (a === 'lists') return { view: 'lists' };
   if (a === 'calendar') return { view: 'calendar' };
   return { view: 'dashboard' };
 }
@@ -160,6 +163,7 @@ export function App() {
   const db = useDB();
   const [route, setRoute] = useState<Route>(parseHash);
   const [quickAdd, setQuickAdd] = useState(false);
+  const [bulkAdd, setBulkAdd] = useState(false);
   const [, force] = useState(0);
 
   useEffect(() => {
@@ -222,18 +226,22 @@ export function App() {
           <a className={route.view === 'people' ? 'on' : ''} href={person ? `#/person/${person.id}` : '#/people'}>People</a>
           <a className={route.view === 'families' ? 'on' : ''} href="#/families">Families</a>
           <a className={route.view === 'calendar' ? 'on' : ''} href="#/calendar">Calendar</a>
-          <a className={route.view === 'settings' ? 'on' : ''} href="#/settings">Settings</a>
+          <a className={route.view === 'lists' ? 'on' : ''} href="#/lists" title="Tags, locations, timeline lanes, life events, favorites and relationship words">Tags & types</a>
         </nav>
         <span className="spacer" />
         <SyncBadge />
         <ThemeButton />
+        <a className={`sync settings-btn ${route.view === 'settings' ? 'on' : ''}`} href="#/settings" title="Settings: sync, backups, appearance, address lookup" aria-label="Settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4L10.6 6a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+          <span className="sync-label"> Settings</span>
+        </a>
         <button className="icon hide-narrow" onClick={undo} disabled={!canUndo()} title="Undo (Ctrl+Z)">↶</button>
         <button className="icon hide-narrow" onClick={redo} disabled={!canRedo()} title="Redo (Ctrl+Shift+Z)">↷</button>
         {!needsSelf && <button className="primary" onClick={() => setQuickAdd(true)} title="Quick add (Q)">+ Quick add</button>}
       </header>
 
       <main>
-        {!needsSelf && route.view === 'dashboard' && (othersCount === 0 ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : <Dashboard onQuickAdd={() => setQuickAdd(true)} />)}
+        {!needsSelf && route.view === 'dashboard' && (othersCount === 0 ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : <Dashboard onQuickAdd={() => setQuickAdd(true)} onBulkAdd={() => setBulkAdd(true)} />)}
         {needsSelf ? <Onboarding /> : route.view === 'people' && (
           othersCount === 0 && !person ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : (
             <div className="people-layout">
@@ -254,13 +262,15 @@ export function App() {
           )
         )}
         {!needsSelf && route.view === 'families' && <FamilyView focusId={route.id} />}
-        {route.view === 'settings' && <SettingsView />}
+        {route.view === 'settings' && <SettingsView page="settings" />}
+        {!needsSelf && route.view === 'lists' && <SettingsView page="lists" />}
         {!needsSelf && route.view === 'calendar' && <CalendarView />}
       </main>
 
       <Toasts />
       <ShareDialogHost />
-      {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}?edit`)} />}
+      {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}?edit`)} onBulk={() => setBulkAdd(true)} />}
+      {bulkAdd && !needsSelf && <BulkAdd onClose={() => setBulkAdd(false)} />}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { displayName, findDuplicates, matchPeople } from '../util';
 import { Avatar, Modal } from './ui';
 
 /** Just a name — the new contact then opens in edit mode for everything else. */
-export function QuickAdd({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+export function QuickAdd({ onClose, onCreated, onBulk }: { onClose: () => void; onCreated: (id: string) => void; onBulk?: () => void }) {
   const db = useDB();
   const [kind, setKind] = useState<PersonKind>('person');
   const [first, setFirst] = useState('');
@@ -30,6 +30,7 @@ export function QuickAdd({ onClose, onCreated }: { onClose: () => void; onCreate
       onClose={onClose}
       footer={
         <>
+          {onBulk && <button className="link small" onClick={() => { onClose(); onBulk(); }} title="A grid for adding a group who share a workplace, tag, location…">Add several at once…</button>}
           <span className="spacer" />
           <button onClick={onClose}>Cancel</button>
           <button className="primary" disabled={!first.trim()} onClick={save}>Add & open</button>

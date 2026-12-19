@@ -174,6 +174,29 @@ const COMPOSE: Partial<Record<Kin, Partial<Record<Kin, Kin>>>> = {
   niecenephew: { sibling: 'niecenephew' },
 };
 
+/**
+ * What `bId` is to `aId` when they aren't linked directly, worked out through the family
+ * (my mother's mother → Grandmother). Up to three steps; null when it can't be said safely.
+ */
+export function inferKinWord(db: Database, aId: string, bId: string): string | null {
+  const seen = new Map<string, Kin>();
+  let frontier: { id: string; kin: Kin }[] = kinLinks(db, aId).map((l) => ({ id: l.otherId, kin: l.kin }));
+  for (let depth = 0; depth < 3 && frontier.length; depth++) {
+    const next: { id: string; kin: Kin }[] = [];
+    for (const f of frontier) {
+      if (f.id === aId || seen.has(f.id)) continue;
+      seen.set(f.id, f.kin);
+      if (f.id === bId) return kinWord(f.kin, genderOf(db, bId));
+      for (const l of kinLinks(db, f.id)) {
+        const k = COMPOSE[f.kin]?.[l.kin];
+        if (k) next.push({ id: l.otherId, kin: k });
+      }
+    }
+    frontier = next;
+  }
+  return null;
+}
+
 export interface SuggestedLink {
   key: string;
   aId: string;

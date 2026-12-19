@@ -112,7 +112,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
         <Avatar person={p} size={32} />
         <span className="pl-name">
           {p.id === db.selfId ? <span>{displayName(p)} <span className="badge you">You</span></span> : listName(p, sort)}
-          {p.kind === 'pet' ? <span className="muted small">🐾 {p.species || 'Pet'}</span>
+          {p.kind === 'pet' ? <span className="muted small">🐾 {p.breed || p.species || 'Pet'}</span>
             : family.has(p.id) ? <span className="muted small pl-family">Family{family.get(p.id) ? ` · your ${family.get(p.id)}` : ''}</span>
             : p.placeMet && <span className="muted small">{p.placeMet}</span>}
         </span>

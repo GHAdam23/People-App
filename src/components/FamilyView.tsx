@@ -1,8 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDB } from '../store';
 import type { Database, Person } from '../types';
-import { kinOf } from '../kinship';
-import { ageText, birthPosition, displayName, isOlder, siblingGroup } from '../util';
+import { inferKinWord, kinOf } from '../kinship';
+import { ageText, birthPosition, displayName, isOlder, lifeYears, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
 import { linksFor, SuggestedLinks } from './Relationships';
 import { Avatar } from './ui';
@@ -224,7 +224,19 @@ function FamilyTree({ focusId }: { focusId: string }) {
   const { members, edges, chosen } = useMemo(() => buildFamily(db, focusId), [db, focusId]);
   const focus = db.people.find((p) => p.id === focusId)!;
   const focusName = focus.firstName || displayName(focus);
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null); // the zoomed tree (cards + lines)
+  const view = useRef<HTMLDivElement>(null); // the scrolling window onto it
+  // Zoom: phones start zoomed out to fit the width; − / + / Fit, pinch, or Ctrl + scroll.
+  const [zoom, setZoomRaw] = useState(1);
+  const zoomRef = useRef(1);
+  const [fitted, setFitted] = useState(false);
+  const setZoom = (z: number) => { const v = Math.min(1.6, Math.max(0.25, z)); zoomRef.current = v; setZoomRaw(v); };
+  const fitZoom = () => {
+    const el = box.current, v = view.current;
+    if (!el || !v) return 1;
+    const natural = Math.max(...[...el.querySelectorAll<HTMLElement>('.family-cards')].map((c) => c.scrollWidth), 1) + 24;
+    return Math.min(1, v.clientWidth / natural);
+  };
   const [lines, setLines] = useState<{ x1: number; y1: number; x2: number; y2: number; kind: string }[]>([]);
   const [size, setSize] = useState({ w: 0, h: 0 });
 
@@ -236,13 +248,15 @@ function FamilyTree({ focusId }: { focusId: string }) {
     const el = box.current;
     if (!el) return;
     const measure = () => {
+      // Positions in the tree's own (unzoomed) pixels, so the lines scale with the cards.
+      const z = zoomRef.current;
       const base = el.getBoundingClientRect();
       const pos = (id: string) => {
         const n = el.querySelector<HTMLElement>(`[data-pid="${id}"]`);
         if (!n) return null;
         const r = n.getBoundingClientRect();
-        const l = r.left - base.left + el.scrollLeft;
-        return { cx: l + r.width / 2, top: r.top - base.top, bottom: r.bottom - base.top, left: l, right: l + r.width, cy: r.top - base.top + r.height / 2 };
+        const l = (r.left - base.left) / z, t = (r.top - base.top) / z, w = r.width / z, h = r.height / z;
+        return { cx: l + w / 2, top: t, bottom: t + h, left: l, right: l + w, cy: t + h / 2 };
       };
       const ls: typeof lines = [];
       const partners = new Set(edges.filter((e) => e.kind === 'partner').map((e) => [e.a, e.b].sort().join('|')));
@@ -279,13 +293,45 @@ function FamilyTree({ focusId }: { focusId: string }) {
         }
       }
       setLines(ls);
-      setSize({ w: el.scrollWidth, h: el.scrollHeight });
+      setSize({ w: el.offsetWidth, h: el.offsetHeight });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [rows, edges]);
+  }, [rows, edges, zoom]);
+
+  // Start fitted to the width on small screens (a phone can't show a wide family at full size).
+  useLayoutEffect(() => {
+    if (fitted || !box.current) return;
+    setFitted(true);
+    if (window.innerWidth < 900) setZoom(fitZoom());
+  });
+
+  // Two-finger pinch (phones) and Ctrl + scroll (computers) zoom the tree.
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    let pinch: { d: number; z: number } | null = null;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const start = (e: TouchEvent) => { if (e.touches.length === 2) pinch = { d: dist(e.touches), z: zoomRef.current }; };
+    const move = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      setZoom(pinch.z * dist(e.touches) / pinch.d);
+    };
+    const end = () => { pinch = null; };
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      setZoom(zoomRef.current * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+    };
+    v.addEventListener('touchstart', start, { passive: true });
+    v.addEventListener('touchmove', move, { passive: false });
+    v.addEventListener('touchend', end);
+    v.addEventListener('wheel', wheel, { passive: false });
+    return () => { v.removeEventListener('touchstart', start); v.removeEventListener('touchmove', move); v.removeEventListener('touchend', end); v.removeEventListener('wheel', wheel); };
+  }, []);
 
   const genName = (g: number) => g === PETS_ROW ? 'Pets' :
     ({ [-3]: 'Great-grandparents’ generation', [-2]: 'Grandparents’ generation', [-1]: 'Parents’ generation', 0: `${focusName}’s generation`, 1: 'Children’s generation', 2: 'Grandchildren’s generation', 3: 'Great-grandchildren’s generation' } as Record<number, string>)[g]
@@ -306,7 +352,19 @@ function FamilyTree({ focusId }: { focusId: string }) {
     .map((id) => db.people.find((p) => p.id === id)?.firstName).filter(Boolean);
 
   return (
-    <div className="family-tree" ref={box}>
+    <>
+    <div className="tree-zoom row">
+      <button className="icon" onClick={() => setZoom(zoom / 1.25)} title="Zoom out" aria-label="Zoom out" disabled={zoom <= 0.25}>−</button>
+      <span className="muted small zoom-pct">{Math.round(zoom * 100)}%</span>
+      <button className="icon" onClick={() => setZoom(zoom * 1.25)} title="Zoom in" aria-label="Zoom in" disabled={zoom >= 1.6}>+</button>
+      <button className="small" onClick={() => setZoom(fitZoom())} title="Fit the whole family in view">Fit</button>
+      <button className="small" onClick={() => setZoom(1)} disabled={zoom === 1}>100%</button>
+      <span className="muted small hide-narrow">Ctrl + scroll to zoom</span>
+      <span className="muted small show-touch">Pinch to zoom</span>
+    </div>
+    <div className="family-viewport" ref={view}>
+    <div className="family-sizer" style={{ width: size.w * zoom || undefined, height: size.h * zoom || undefined }}>
+    <div className="family-tree" ref={box} style={{ transform: `scale(${zoom})`, minWidth: view.current ? view.current.clientWidth / zoom : undefined }}>
       <svg className="family-lines" width={size.w} height={size.h}>
         {lines.map((l, i) =>
           l.kind === 'parent' ? (
@@ -336,9 +394,10 @@ function FamilyTree({ focusId }: { focusId: string }) {
                     <strong>{displayName(p)}</strong>
                     <span className="muted small">
                       {[
-                        id === focusId ? 'Selected' : p.kind === 'pet' ? `${p.species || 'Pet'}${ownersOf(id).length ? ` of ${ownersOf(id).join(' & ')}` : ''}`
-                          : linkLabels.get(id) ? `${focusName}’s ${linkLabels.get(id)}` : isChosen ? chosenLabel(id) : '',
-                        ageText(db, p), pos]
+                        id === focusId ? 'Selected' : p.kind === 'pet' ? `${p.breed || p.species || 'Pet'}${ownersOf(id).length ? ` of ${ownersOf(id).join(' & ')}` : ''}`
+                          : linkLabels.get(id) ? `${focusName}’s ${linkLabels.get(id)}` : isChosen ? chosenLabel(id)
+                          : inferKinWord(db, focusId, id) ? `${focusName}’s ${inferKinWord(db, focusId, id)}` : '',
+                        lifeYears(db, p) || ageText(db, p), pos]
                         .filter(Boolean).join(' · ') || '\u00a0'}
                     </span>
                   </span>
@@ -348,6 +407,9 @@ function FamilyTree({ focusId }: { focusId: string }) {
           </div>
         </div>
       ))}
+    </div>
+    </div>
+    </div>
       {members.size < 2 && (
         <p className="muted">No family links yet. On the person’s page, use “Link to another person or pet” and pick a family relationship (Husband, Daughter, Parent, Pet…).</p>
       )}
@@ -364,7 +426,7 @@ function FamilyTree({ focusId }: { focusId: string }) {
           })}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -377,7 +439,7 @@ export function FamilyView({ focusId }: { focusId?: string }) {
     <div className="family-view">
       <aside className="family-index card">
         <h2>Families</h2>
-        <p className="muted small">Built from family links (spouse, parent, child, sibling…). Edit relationship types in Settings.</p>
+        <p className="muted small">Built from family links (spouse, parent, child, sibling…). Edit relationship words in <a href="#/lists">Tags &amp; types</a>.</p>
         {groups.length === 0 && <p className="muted">No families yet.</p>}
         <ul>
           {groups.map((g) => (

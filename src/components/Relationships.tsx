@@ -151,7 +151,7 @@ export function relDatesText(r: RelDates): string {
   if (!r.start) return '';
   const a = fmtFuzzy(r.start, r.startPrecision, r.approx);
   if (!r.end || r.end === 'present') return `since ${a}`;
-  return `${a} – ${fmtFuzzy(r.end, r.endPrecision, false)}`;
+  return `${a} – ${fmtFuzzy(r.end, r.endPrecision, r.approx)}`;
 }
 
 // ---- the Relationships lane on the timeline ------------------------------
@@ -203,6 +203,8 @@ export function relationshipBars(db: Database, person: Person): RelBar[] {
       const died = [deathDate(db, other.id), deathDate(db, person.id)].filter(Boolean).sort((a, b) => a!.start.localeCompare(b!.start))[0];
       if (died) { end = died.start; endPrecision = died.startPrecision; }
     }
+    // No time together (a grandparent who passed before this person was born): nothing to draw.
+    if (end !== 'present' && end < start) continue;
     out.push({
       link, auto, autoFrom,
       item: {

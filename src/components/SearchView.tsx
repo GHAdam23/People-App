@@ -25,7 +25,7 @@ export function peopleToCsv(db: Database, people: Person[]): string {
     const places = [...new Set(items.filter((t) => t.placeId).map((t) => itemLabel(db, t)))];
     const lv = (xs: { label: string; value: string }[]) => xs.map((x) => `${x.label}: ${x.value}`).join('; ');
     return [
-      p.kind === 'pet' ? `Pet${p.species ? ` (${p.species})` : ''}` : 'Person', p.title, p.firstName, p.middleName, p.lastName, p.suffix,
+      p.kind === 'pet' ? `Pet${p.species || p.breed ? ` (${[p.species, p.breed].filter(Boolean).join(', ')})` : ''}` : 'Person', p.title, p.firstName, p.middleName, p.lastName, p.suffix,
       p.nickname, previousNamesText(p), p.met ? 'Yes' : 'No', p.birthday, p.placeMet,
       lv(p.phones), lv(p.emails), lv(p.addresses), tags.join('; '), places.join('; '),
       p.listIds.includes('list-flagged') ? 'Yes' : '',
@@ -158,6 +158,11 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
           <label className="field"><span>Type</span>
             <select value={q.kind} onChange={(e) => set({ kind: e.target.value as Query['kind'] })}>
               <option value="any">People & pets</option><option value="person">People</option><option value="pet">Pets</option>
+            </select>
+          </label>
+          <label className="field"><span>Living</span>
+            <select value={q.living || 'any'} onChange={(e) => set({ living: e.target.value as Query['living'] })}>
+              <option value="any">Any</option><option value="living">Living</option><option value="remembered">Remembered (passed away)</option>
             </select>
           </label>
         </div>

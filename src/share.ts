@@ -122,7 +122,7 @@ function mergePerson(mine: Person, theirs: Person): Person {
     ...mine,
     title: pick('title'), suffix: pick('suffix'), middleName: pick('middleName'), lastName: pick('lastName'),
     formerName: pick('formerName'), nickname: pick('nickname'), photo: pick('photo'), birthday: pick('birthday'),
-    placeMet: pick('placeMet'), species: pick('species'),
+    placeMet: pick('placeMet'), species: pick('species'), breed: pick('breed'),
     phones: unionLV(mine.phones, theirs.phones), emails: unionLV(mine.emails, theirs.emails),
     addresses: unionLV(mine.addresses, theirs.addresses), favorites: unionLV(mine.favorites, theirs.favorites),
     customFields: unionLV(mine.customFields, theirs.customFields), links: unionLV(mine.links || [], theirs.links || []),

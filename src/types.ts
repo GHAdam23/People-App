@@ -41,6 +41,8 @@ export interface Person {
   id: string;
   kind: PersonKind;
   species: string; // pets: Dog, Cat…
+  /** pets: Yorkshire terrier, Maine coon… */
+  breed?: string;
   title: string; // Mr., Mrs., Dr., Professor…
   suffix: string; // Jr., III…
   /** false = known of but not met in person yet (e.g. a friend's spouse) */
@@ -68,6 +70,8 @@ export interface Person {
   listIds: string[];
   /** remind me to reach out every N days (unset = no reminders, e.g. acquaintances) */
   keepInTouch?: number;
+  /** when the reminder was switched on (reminders count from here, not from when the entry was added) */
+  keepInTouchSince?: ISODate;
   /** position among siblings, 1 = oldest; for when birthdays aren't known */
   birthOrder?: number;
   createdAt: string; // ISO timestamp
