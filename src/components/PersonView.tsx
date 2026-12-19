@@ -337,7 +337,7 @@ function AddressPlacePrompt({ person }: { person: Person }) {
   };
   return (
     <div className="address-prompt">
-      <span>📍 Add <b>{city}</b> to {person.id === db.selfId ? 'your' : `${person.firstName || 'their'}’s`} locations on the timeline?</span>
+      <span><PinIcon size={16} /> Add <b>{city}</b> to {person.id === db.selfId ? 'your' : `${person.firstName || 'their'}’s`} locations on the timeline?</span>
       <input value={when} onChange={(e) => setWhen(e.target.value)} placeholder="since when? e.g. 2019 – now (optional)" aria-invalid={!!when.trim() && !range}
         onKeyDown={(e) => e.key === 'Enter' && add()} />
       <button className="primary small" onClick={add}>Add</button>

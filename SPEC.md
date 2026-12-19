@@ -131,8 +131,22 @@ Search was folded into the People page (Dec 2026): one list, one search box.
 ### Duplicate check
 While adding (Quick add, and creating someone from Linked people), the app checks names in the background. It flags the same name, a one-letter typo, a nickname match or a maiden-name match, and links to the existing entry. Edit mode also warns when a name is changed to match someone else's.
 
-### Bulk add (v2)
-**Add several people / pets** (`src/components/BulkAdd.tsx`): a grid of rows — first / last name, birthday (`6/15/1980`, or `6/15` with no year), phone, email, note — that grows as you type; Enter moves down a column; pasting a list of names (one per line, "Smith, John", or rows copied from a spreadsheet: first, last, phone, email) fills the rows. Above it, **what they all have in common**: tags, locations, one "When" for those (same smart box), place met, Have met / Have not met, and optionally "Each is your Coworker and you are their Coworker" (any person, any relationship words). Possible duplicates (and a name typed twice) are marked per row. One undo step, with an Undo toast.
+### People grid / edit matrix (v3, replaces Bulk add)
+**`src/components/PeopleGrid.tsx`** — computers (hidden on phones). Opens empty for adding (**+ Add several**, "Add several at once…" in Quick add) or with people already here: **Ctrl/⌘+click** or **Shift+click** names in the People list ("N selected · Edit in grid"), "▦ Edit these N in a grid" when the list is searched/filtered, and "▦ Edit in grid" on the Filters page.
+- Rows: existing people plus new rows (one blank row always at the bottom; paste a list of names into a first-name box). Columns grouped under coloured headers: Name (first, last, nickname) · Birthday & contact (birthday `6/15/1980` or `6/15`, first phone, first email) · How you know them (place met, met) · Tags & locations (chip cells, as many as needed) · Notes. New rows can be a person or a pet.
+- **Tick rows** (Shift+click for a range): an edit in any cell of a ticked row goes to every ticked row (a banner says so). Adding/removing a tag or location chip does the same.
+- Cards above the grid: **Undo / Redo** (big orange Undo; Ctrl+Z / Ctrl+Y step through the grid's own edits while it's open), **Clear selection**, **Re-select previous**, Tick all; **Dates for tags & locations you add** (smart "When" box); **Link new rows to someone** ("each is your Coworker").
+- Nothing is saved until **Save** — then one app undo step (`applyGrid` in actions.ts) with an Undo toast and confetti when people were added. Removing a tag/location in the grid removes its timeline entries; fine-tuning dates stays on each person's page.
+
+### Contacts import (v3)
+**`src/contactsImport.ts`, `src/components/ContactsImport.tsx`** — on the Dashboard ("⇩ Import contacts") and in Settings. Opening a `.vcf` through "Import shared people…" also lands here.
+- Sources: vCard (`.vcf`), CSV (Google Contacts, Outlook, or any sheet with Name / First / Last / Phone / Email / Address / Birthday headers; tab-separated works too), and on **Android Chrome** "Pick from phone contacts" (Contact Picker API, multi-select). iPhone Safari can't read contacts (no API) — the dialog explains the iCloud vCard export instead. Nothing leaves the device.
+- Review cards in a grid, filterable (All / New / New info / Differences / Duplicates). Each contact is matched by name (or nickname + last name); "Merge into X" can be switched to "Add as a separate new person".
+  - **New person**: every detail listed and ticked.
+  - **Has new info**: details not already here are highlighted green and ticked; matching ones show ✓.
+  - **Differs — choose**: a single-value field (birthday, nickname, middle name, photo) that disagrees is highlighted orange, unticked ("keeping …"); tick to use the incoming one. Different notes are appended.
+  - **Duplicate — skipped**: everything already here; unticked by default.
+- "Bring in N" saves in one undo step.
 
 ## 8. Families
 
@@ -142,13 +156,13 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - **Zoom** (v2): − / + / Fit / 100%, two-finger pinch on phones, Ctrl + scroll on computers. Phones open the tree fitted to the screen width.
 - Cards show the relationship to the person in focus even without a direct link, worked out through the family ("Dorothy's Grandson" via her daughter), and life years for those who passed away ("1924 – 1986").
 - The tree shows generation rows that never wrap (wide trees scroll sideways), ordered by a few up-and-down passes so children sit under their parents, partners side by side (dashed line) and siblings together (a dotted bracket when they don't share a drawn parent). Children hang from the middle of their parents' line. Other family links are listed underneath as sentences ("Wendy Eklund is Adam Rollin's Aunt"), followed by suggested links.
-- An index lists every family group (the most common last names, and the number of people). Click a card to centre on that person; double-click to open their page.
+- **Families page** (v3): each family is a floating, semi-translucent **bubble** (faces, names, count). Clicking one opens its tree; the other families stay as small pills on the side (a scrolling row on phones) with "← All families". Generation labels are bold. Click a card to centre on that person; double-click to open their page.
 
 ## 9. Dashboard & shortcuts
 
-- **Dashboard** (the first page, `#/`; the People list is `#/people`): a greeting with a big search box (opens the People list filtered by it) and **+ Add someone**, then:
+- **Dashboard** (the first page, `#/` — reached by clicking the People App logo; there is no separate tab; the People list is `#/people`): a greeting with a big search box (opens the People list filtered by it) and **+ Add someone**, then:
   - **At a glance**: people, met, not met yet, remembered (passed away), pets, families, added this month — each opens the People list with that filter ("remembered" uses the new **Living / Remembered** filter).
-  - **+ Add several** next to + Add someone (also "Add several at once…" in Quick add) — see Bulk add below.
+  - **+ Add several** next to + Add someone (also "Add several at once…" in Quick add) — opens the People grid (§7); **⇩ Import contacts** beside it.
   - **Coming up** (30 days): birthdays ("turns 41"), wedding / engagement anniversaries and memorials, with "today" / "tomorrow" / days to go; link to the Calendar.
   - **On this day**: things from past years on today's date — life events ("You met Jane (at the lake) — 7 years ago"), tags and moves that started, links that began, people you added — plus "later this week, in past years". Exact-day dates only.
   - **Finish these entries**: people missing a birthday, a photo, a place met (not family), or any phone / email — pick one to see who.
@@ -315,8 +329,28 @@ Phase 2 (revisions 1–6) was built on a branch alongside rounds 5–6 and never
 - [x] Tags ↔ timeline: locations listed as tags; a category's lane appears once one of its tags has a date; "+ New category…" beside "Add a tag…"
 - [x] Dashboard: "remembered" opens the People list filtered to those who passed away; their pages read "Remembering Name, born – died"
 
+### Version 3 — done (Dec 2026)
+Design
+- [x] Type: **Nunito** (rounded sans, bundled via `@fontsource-variable/nunito`, works offline) for the logo, headings and greeting — no serif anywhere
+- [x] New logo: a white **P** whose bowl is a smiling face, with an orange P beside it (two people) and a green dot; PNG icons regenerated
+- [x] Whimsical colour icons (`src/components/icons.tsx`: cake, family, bell, pin, phone, mail, handshake, paw, ring, star, flower) replace emoji on contact pages; "Family" glows green
+- [x] The dashboard gradient sits behind every person's header
+- [x] Timeline: rounded frame with depth, gradient bars with soft shadows, glowing dots, orange "today" line, tinted lanes
+- [x] Families as bubbles (see §8); bold generation labels
+- [x] Animated rainbow border on the search boxes while focused and around Quick add; a short **confetti** burst when people are added (Quick add, grid, contacts import, creating from Linked people). Both respect "reduce motion".
+- [x] Field hints (placeholders) are a lighter grey than typed text
+- [x] No separate Dashboard tab — the People App logo is the way home
+Functionality
+- [x] People grid / edit matrix (see §7)
+- [x] Contacts import with review cards (see §7)
+Miscellaneous
+- [x] "Passed away" can be added with **no date** ("Great-grandpa Norman"): shows "passed away, date unknown", ✿ in the list, "remembered" instead of an age
+- [x] **Trash**: deleted people (with their timeline and links) are kept 30 days (7 / 30 / 90 / 365 in Settings); restore or empty from the People list footer or Settings
+- [x] Renaming a tag, location, life event or relationship word in Tags & types updates everyone who has it (renaming to an existing name offers to combine)
+- [x] Adding an address offers to put its city/state on the timeline as a location ("Add Duluth, MN to Kim's locations?"), asked once per city
+
 ### Ideas for next phases
-- [x] Import from phone contacts (vCard `.vcf`) — done in revision 6
+- [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [ ] Export vCard
 - [ ] Reminders / notifications for birthdays and anniversaries (the .ics export covers most of this for now)
 - [ ] Global timeline: "everyone tagged X over time" across people
