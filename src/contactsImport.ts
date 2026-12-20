@@ -1,5 +1,6 @@
 import { newPerson } from './defaults';
 import { update } from './store';
+import { withBatch } from './actions';
 import type { Database, LabeledValue, Person } from './types';
 import { displayName, nowStamp, parseLooseDate, uid } from './util';
 
@@ -236,10 +237,28 @@ export function contactStatus(c: ReviewContact): ContactStatus {
   return c.fields.some((f) => f.status === 'conflict') ? 'conflict' : 'merge';
 }
 
-export function buildReview(db: Database, people: Person[]): ReviewContact[] {
+/**
+ * Contacts apps often list the same number or email twice (e.g. "+1 (218) 555-1234" and
+ * "218-555-1234", or the same address under Home and Other). Keep the first of each.
+ */
+export function dedupeContact(p: Person): Person {
+  const uniq = (key: 'phones' | 'emails' | 'addresses' | 'links' | 'customFields') => {
+    const seen = new Set<string>();
+    return (p[key] || []).filter((x) => {
+      const k = key === 'phones' ? digits(x.value) : key === 'addresses' ? x.value.toLowerCase().replace(/[^a-z0-9]/g, '')
+        : key === 'customFields' ? `${x.label.toLowerCase()}|${x.value.trim().toLowerCase()}` : x.value.trim().toLowerCase().replace(/\/$/, '');
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  };
+  return { ...p, phones: uniq('phones'), emails: uniq('emails'), addresses: uniq('addresses'), links: uniq('links'), customFields: uniq('customFields') };
+}
+
+export function buildReview(db: Database, raw: Person[]): ReviewContact[] {
   const seen = new Set<string>();
   const out: ReviewContact[] = [];
-  for (const p of people) {
+  for (const p of raw.map(dedupeContact)) {
     const k = nameKey(p) + '|' + p.phones.map((x) => digits(x.value)).join(',') + '|' + p.emails.map((x) => x.value.toLowerCase()).join(',');
     if (seen.has(k)) continue; // the same card twice in one file
     seen.add(k);
@@ -252,7 +271,7 @@ export function buildReview(db: Database, people: Person[]): ReviewContact[] {
 }
 
 /** Bring in what's ticked, in one undo step. Returns the number added and updated. */
-export function applyReview(contacts: ReviewContact[]): { added: string[]; updated: number } {
+export function applyReview(contacts: ReviewContact[], source = ''): { added: string[]; updated: number } {
   const res = { added: [] as string[], updated: 0 };
   update((db) => {
     let people = db.people;
@@ -297,7 +316,10 @@ export function applyReview(contacts: ReviewContact[]): { added: string[]; updat
       res.updated++;
     }
     if (!add.length && !res.updated) return db;
-    return { ...db, people: [...people, ...add] };
+    // Remember who came in together (new and updated), to find them again later.
+    const ids = [...add.map((p) => p.id), ...contacts.filter((c) => c.include && c.matchId && c.fields.some((f) => f.checked && f.status !== 'same')).map((c) => c.matchId)];
+    return withBatch({ ...db, people: [...people, ...add] }, 'import',
+      `${add.length ? `${add.length} added` : ''}${add.length && res.updated ? ', ' : ''}${res.updated ? `${res.updated} updated` : ''}${source ? ` from ${source}` : ''}`, ids.length > 1 ? ids : []);
   });
   return res;
 }

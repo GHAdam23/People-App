@@ -654,7 +654,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
         <Section title="Favorites">
           <LabeledList items={person.favorites} onChange={(favorites) => set({ favorites }, 'favorites')}
             labelSuggestions={isPet ? ['Treat', 'Toy', 'Food', 'Activity', 'Place'] : db.favoriteTypes}
-            valuePlaceholder="e.g. Walleye" addText="Add favorite" />
+            valuePlaceholder="e.g. Walleye" addText="Add favorite" prefillLabel={false} labelPlaceholder="Favorite… (food, movie)" />
         </Section>
 
         <Section title="More details">

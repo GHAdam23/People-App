@@ -10,6 +10,8 @@ import { Avatar } from './ui';
 import { ReachOut } from './Reminders';
 import { setQuery, resetQuery } from '../peopleQuery';
 import { openContactsImport } from './ContactsImport';
+import { openPeopleGrid } from './PeopleGrid';
+import { forgetBatch } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
 
 const go = (hash: string) => { location.hash = hash; };
@@ -106,10 +108,14 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
   // ---- at a glance
   const humans = others.filter((p) => p.kind !== 'pet');
   const late = humans.filter((p) => passedAway(db, p.id));
-  const met = humans.filter((p) => p.met).length;
-  const unmet = humans.filter((p) => !p.met && !passedAway(db, p.id)).length;
+  // Living people are either met or not met yet; those who passed away are "remembered" —
+  // so met + not met yet + remembered = people. Pets are counted on their own.
+  const living = humans.filter((p) => !passedAway(db, p.id));
+  const met = living.filter((p) => p.met).length;
+  const unmet = living.length - met;
   const monthStart = today.slice(0, 7);
-  const addedThisMonth = others.filter((p) => p.createdAt.slice(0, 7) === monthStart).length;
+  const addedThisMonth = humans.filter((p) => p.createdAt.slice(0, 7) === monthStart).length;
+  const petsThisMonth = others.filter((p) => p.kind === 'pet' && p.createdAt.slice(0, 7) === monthStart).length;
   const families = familyGroups(db).length;
 
   // ---- coming up (next 30 days): birthdays, anniversaries, memorials
@@ -138,8 +144,8 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
   const flagged = others.filter((p) => p.listIds.includes(FLAGGED_LIST_ID));
 
   // ---- recently added / edited
-  const recentAdded = [...others].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
-  const recentEdited = [...others].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).filter((p) => !recentAdded.slice(0, 2).includes(p) || p.updatedAt !== p.createdAt).slice(0, 5);
+  const recentAdded = [...others].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10);
+  const recentEdited = [...others].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).filter((p) => !recentAdded.slice(0, 2).includes(p) || p.updatedAt !== p.createdAt).slice(0, 10);
 
   // ---- finish these entries (people only; family doesn't need a place met)
   const alive = humans.filter((p) => !passedAway(db, p.id));
@@ -172,22 +178,24 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
       </div>
 
       <section className="card dash-glance">
-        <a className="stat s-blue" href="#/people" onClick={() => resetQuery()}><strong>{humans.length}</strong><span>people</span></a>
-        <a className="stat s-green" href="#/people" onClick={() => { resetQuery(); setQuery({ met: 'yes', kind: 'person' }); }}><strong>{met}</strong><span>met</span></a>
+        <a className="stat s-blue" href="#/people" onClick={() => { resetQuery(); setQuery({ kind: 'person' }); }} title={`${met} met + ${unmet} not met yet + ${late.length} remembered`}><strong>{humans.length}</strong><span>people</span></a>
+        <a className="stat s-green" href="#/people" onClick={() => { resetQuery(); setQuery({ met: 'yes', kind: 'person', living: 'living' }); }}><strong>{met}</strong><span>met</span></a>
         <a className="stat s-orange" href="#/people" onClick={() => { resetQuery(); setQuery({ met: 'no', kind: 'person', living: 'living' }); }}><strong>{unmet}</strong><span>not met yet</span></a>
         {late.length > 0 && <a className="stat s-slate" href="#/people" onClick={() => { resetQuery(); setQuery({ living: 'remembered' }); }}><strong>{late.length}</strong><span>remembered</span></a>}
         {others.length > humans.length && (
           <a className="stat s-orange" href="#/people" onClick={() => { resetQuery(); setQuery({ kind: 'pet' }); }}><strong>{others.length - humans.length}</strong><span>pets</span></a>
         )}
         <a className="stat s-green" href="#/families"><strong>{families}</strong><span>{families === 1 ? 'family' : 'families'}</span></a>
-        <a className="stat s-blue" href="#/people" onClick={() => { resetQuery(); setQuery({ dateField: 'created', from: monthStart, to: monthStart }); }}>
+        <a className="stat s-blue" href="#/people" onClick={() => { resetQuery(); setQuery({ dateField: 'created', from: monthStart, to: monthStart, kind: 'person' }); }}
+          title={petsThisMonth ? `plus ${petsThisMonth} pet${petsThisMonth === 1 ? '' : 's'}` : undefined}>
           <strong>{addedThisMonth}</strong><span>added this month</span>
         </a>
       </section>
 
       <div className="dash-grid">
-        <section className="card">
+        <section className="card dash-card">
           <h3>Coming up <span className="muted small">next 30 days</span></h3>
+          <div className="dash-scroll">
           {coming.length === 0 ? <p className="muted">No birthdays or anniversaries in the next month.</p> : (
             <ul className="mini-list dash-list">
               {coming.map((c) => (
@@ -202,10 +210,12 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
             </ul>
           )}
           <a className="small" href="#/calendar">Open the calendar →</a>
+          </div>
         </section>
 
-        <section className="card">
+        <section className="card dash-card">
           <h3>On this day</h3>
+          <div className="dash-scroll">
           {mem.today.length === 0 && mem.week.length === 0 && (
             <p className="muted">Nothing from past years around today yet. Life events, tags and links with exact dates show up here on their anniversaries.</p>
           )}
@@ -236,10 +246,24 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
               </ul>
             </>
           )}
+          </div>
         </section>
 
-        <section className="card">
+        <section className="card dash-card">
+          <div className="dash-scroll">
+          <ReachOut />
+          {flagged.length > 0 && (
+            <>
+              <h4 className="dash-sub">Flagged ⚑ <a className="small" href="#/people" onClick={() => { resetQuery(); setQuery({ flagged: true }); }}>show all {flagged.length}</a></h4>
+              <ul className="mini-list dash-list">{flagged.slice(0, 5).map((p) => <PersonLink key={p.id} p={p} />)}</ul>
+            </>
+          )}
+          </div>
+        </section>
+
+        <section className="card dash-card">
           <h3>Finish these entries</h3>
+          <div className="dash-scroll">
           {missing.length === 0 ? <p className="muted">Everyone has a birthday, photo, place met and a way to reach them. Nice.</p> : (
             <>
               <div className="dash-pills">
@@ -250,25 +274,17 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
                 ))}
               </div>
               <ul className="mini-list dash-list">
-                {shownMissing!.people.slice(0, 7).map((p) => <PersonLink key={p.id} p={p}>{ageText(db, p) || (p.placeMet ? `met: ${p.placeMet}` : '')}</PersonLink>)}
+                {shownMissing!.people.slice(0, 40).map((p) => <PersonLink key={p.id} p={p}>{ageText(db, p) || (p.placeMet ? `met: ${p.placeMet}` : '')}</PersonLink>)}
               </ul>
-              {shownMissing!.people.length > 7 && <p className="muted small">and {plural(shownMissing!.people.length - 7, 'more')}</p>}
+              {shownMissing!.people.length > 40 && <p className="muted small">and {plural(shownMissing!.people.length - 40, 'more')}</p>}
             </>
           )}
+          </div>
         </section>
 
-        <section className="card">
-          <ReachOut />
-          {flagged.length > 0 && (
-            <>
-              <h4 className="dash-sub">Flagged ⚑ <a className="small" href="#/people" onClick={() => { resetQuery(); setQuery({ flagged: true }); }}>show all {flagged.length}</a></h4>
-              <ul className="mini-list dash-list">{flagged.slice(0, 5).map((p) => <PersonLink key={p.id} p={p} />)}</ul>
-            </>
-          )}
-        </section>
-
-        <section className="card">
+        <section className="card dash-card">
           <h3>Recently added</h3>
+          <div className="dash-scroll">
           <ul className="mini-list dash-list">
             {recentAdded.map((p) => <PersonLink key={p.id} p={p}>{shortDate(p.createdAt)}</PersonLink>)}
           </ul>
@@ -276,8 +292,48 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
           <ul className="mini-list dash-list">
             {recentEdited.map((p) => <PersonLink key={p.id} p={p}>{shortDate(p.updatedAt)}</PersonLink>)}
           </ul>
+          </div>
+        </section>
+        <section className="card dash-card">
+          <h3>Added together <span className="muted small">last 60 days</span></h3>
+          <div className="dash-scroll">
+            <Batches />
+          </div>
         </section>
       </div>
     </div>
+  );
+}
+
+/** Groups of people imported or added in the grid together — open them again to fill in details. */
+function Batches() {
+  const db = useDB();
+  const [open, setOpen] = useState('');
+  const batches = (db.batches || []).map((b) => ({ ...b, people: b.personIds.map((id) => db.people.find((p) => p.id === id)).filter(Boolean) as Person[] }))
+    .filter((b) => b.people.length);
+  if (!batches.length) return <p className="muted">When you import contacts or add several at once, the group shows up here for 60 days so you can come back and fill in details.</p>;
+  return (
+    <ul className="batch-list">
+      {batches.map((b) => (
+        <li key={b.id} className={open === b.id ? 'open' : ''}>
+          <div className="batch-head">
+            <button className="link batch-toggle" onClick={() => setOpen(open === b.id ? '' : b.id)} aria-expanded={open === b.id}>
+              <span className="batch-faces">{b.people.slice(0, 4).map((p) => <Avatar key={p.id} person={p} size={22} />)}</span>
+              <span className="batch-label">{b.source === 'import' ? '⇩ ' : '▦ '}{b.label}</span>
+            </button>
+            <span className="muted small">{shortDate(b.at)}</span>
+          </div>
+          {open === b.id && (
+            <>
+              <div className="row wrap batch-actions">
+                <button className="small primary hide-narrow" onClick={() => openPeopleGrid(b.people.map((p) => p.id))}>▦ Fill in, in the grid</button>
+                <button className="small link" onClick={() => confirm('Forget this group? (The people stay.)') && forgetBatch(b.id)}>Forget group</button>
+              </div>
+              <ul className="mini-list dash-list">{b.people.map((p) => <PersonLink key={p.id} p={p} />)}</ul>
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

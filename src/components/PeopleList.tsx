@@ -16,6 +16,7 @@ import { usePeopleResults } from './SearchView';
 import { filterCount, resetQuery, setQuery, useQuery } from '../peopleQuery';
 import { ChangeNameDialog } from './Names';
 import { openPeopleGrid } from './PeopleGrid';
+import { setPref, usePrefs } from '../prefs';
 import { PawIcon } from './icons';
 
 type Sort = 'last' | 'first' | 'added' | 'edited';
@@ -93,15 +94,19 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
   }, [menu]);
 
   const self = db.people.find((p) => p.id === db.selfId);
+  const { hideRemembered } = usePrefs();
+  // Settings → "Hide people who passed away": unless you're filtering for them on purpose.
+  const hiding = hideRemembered && (q.living || 'any') === 'any';
+  const hiddenCount = hiding ? results.filter((h) => h.person.id !== db.selfId && passedAway(db, h.person.id)).length : 0;
   const people = useMemo(() => {
-    const ps = results.map((h) => h.person).filter((p) => p.id !== db.selfId);
+    const ps = results.map((h) => h.person).filter((p) => p.id !== db.selfId && !(hiding && passedAway(db, p.id)));
     // "Ascending" = A→Z for names, oldest→newest for dates; the toggle flips it.
     const sorted = [...ps].sort((a, b) =>
       isName(sort) ? sortKey(a, sort as 'last' | 'first').localeCompare(sortKey(b, sort as 'last' | 'first'))
       : sort === 'added' ? a.createdAt.localeCompare(b.createdAt)
       : a.updatedAt.localeCompare(b.updatedAt));
     return desc ? sorted.reverse() : sorted;
-  }, [results, db.selfId, sort, desc]);
+  }, [results, db, sort, desc, hiding]);
   const total = db.people.length - (self ? 1 : 0);
 
   const [trashOpen, setTrashOpen] = useState(false);
@@ -174,7 +179,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
           <a className={`button small ${nFilters ? 'on' : ''}`} href="#/people?filters" title="Filter by tags, locations, life events, dates, met, flagged…">
             ⚲ Filters{nFilters ? ` (${nFilters})` : ''}
           </a>
-          {nFilters > 0 && <button className="link small" onClick={() => resetQuery(true)}>Clear filters</button>}
+          {(nFilters > 0 || filter) && <button className="small clear-search" onClick={() => resetQuery()} title="Clear the search box and every filter">✕ Clear search</button>}
           <span className="spacer" />
           <span className="muted small">{people.length} of {total}</span>
         </div>
@@ -240,6 +245,13 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
             <button className="danger-text" onClick={() => { setConfirmDel(menu.person); setMenu(null); }}>Delete…</button>
           )}
         </div>
+      )}
+      {hiddenCount > 0 && (
+        <p className="pl-hidden muted small">
+          {hiddenCount} who passed away {hiddenCount === 1 ? 'is' : 'are'} hidden ·{' '}
+          <button className="link small" onClick={() => setQuery({ living: 'remembered' })}>show them</button> ·{' '}
+          <button className="link small" onClick={() => setPref('hideRemembered', false)}>stop hiding</button>
+        </p>
       )}
       {(db.trash || []).length > 0 && (
         <button className="pl-trash" onClick={() => setTrashOpen(true)} title="Deleted people, kept for a while">🗑 Trash ({(db.trash || []).length})</button>

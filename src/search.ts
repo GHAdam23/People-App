@@ -84,6 +84,8 @@ export function runQuery(db: Database, q: Query): Hit[] {
   const to = expandDate(q.to, 'end') ?? Infinity;
   const hasRange = from !== -Infinity || to !== Infinity;
   const timelineFilters = q.tagIds.length || q.placeIds.length || q.eventTypes.length;
+  // A location also matches the people whose "Place met" is that location (it has no dates).
+  const placeNames = new Set(db.places.filter((p) => q.placeIds.includes(p.id)).map((p) => p.name.trim().toLowerCase()));
 
   const byPerson = new Map<string, TimelineItem[]>();
   for (const t of db.timeline) {
@@ -123,7 +125,8 @@ export function runQuery(db: Database, q: Query): Hit[] {
     if (timelineFilters) {
       // Each kind of filter must be met by at least one item inside the date range.
       const tagOk = !q.tagIds.length || own.some((t) => t.tagId && q.tagIds.includes(t.tagId) && inRange(t));
-      const placeOk = !q.placeIds.length || own.some((t) => t.placeId && q.placeIds.includes(t.placeId) && inRange(t));
+      const placeOk = !q.placeIds.length || own.some((t) => t.placeId && q.placeIds.includes(t.placeId) && inRange(t))
+        || (!(hasRange && q.dateField === 'timeline') && !!p.placeMet && placeNames.has(p.placeMet.trim().toLowerCase()));
       const evOk = !q.eventTypes.length || own.some((t) => t.eventType && q.eventTypes.includes(t.eventType) && inRange(t));
       if (!(tagOk && placeOk && evOk)) continue;
       items = own.filter(

@@ -1,7 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { birthStart, genderOf, kinLinks, kinWord, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
-import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
+import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { nowStamp, uid } from './util';
 
 const markDeleted = (db: Database, ids: string[]) => {
@@ -468,12 +468,14 @@ export function updateTag(id: string, patch: Partial<Tag>) {
 }
 export function deleteTag(id: string) {
   update((db) => {
-    const items = db.timeline.filter((t) => t.tagId === id).map((t) => t.id);
+    const items = db.timeline.filter((t) => t.tagId === id);
+    const who = new Set(items.map((t) => t.personId));
     return {
       ...db,
       tags: db.tags.filter((t) => t.id !== id),
+      people: db.people.map((p) => (who.has(p.id) ? { ...p, updatedAt: nowStamp() } : p)),
       timeline: db.timeline.filter((t) => t.tagId !== id),
-      deleted: markDeleted(db, [id, ...items]),
+      deleted: markDeleted(db, [id, ...items.map((t) => t.id)]),
     };
   });
 }
@@ -490,11 +492,22 @@ export function updatePlace(id: string, name: string) {
 }
 export function deletePlace(id: string) {
   update((db) => {
+    const place = db.places.find((p) => p.id === id);
+    const was = place?.name.trim().toLowerCase() || '\u0000';
     const items = db.timeline.filter((t) => t.placeId === id).map((t) => t.id);
+    // The name is also typed free text in "Place met" and "First met at …" — clear those too,
+    // or editing that person would quietly add the location back.
+    const touched = new Set([
+      ...db.people.filter((p) => p.placeMet?.trim().toLowerCase() === was).map((p) => p.id),
+      ...db.timeline.filter((t) => t.placeId === id || (t.laneId === 'lane-events' && t.text?.trim().toLowerCase() === was)).map((t) => t.personId),
+    ]);
     return {
       ...db,
       places: db.places.filter((t) => t.id !== id),
-      timeline: db.timeline.filter((t) => t.placeId !== id),
+      people: db.people.map((p) => (touched.has(p.id)
+        ? { ...p, placeMet: p.placeMet?.trim().toLowerCase() === was ? '' : p.placeMet, updatedAt: nowStamp() } : p)),
+      timeline: db.timeline.filter((t) => t.placeId !== id)
+        .map((t) => (t.laneId === 'lane-events' && t.text?.trim().toLowerCase() === was ? { ...t, text: '' } : t)),
       deleted: markDeleted(db, [id, ...items]),
     };
   });
@@ -813,7 +826,7 @@ export function gridRowOf(db: Database, p: Person): GridRow {
  * added (with `dates`) or removed, and new rows created (optionally linked to someone).
  * Returns how many were changed and the ids of the new people.
  */
-export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates?: BulkCommon['dates'], linkTo?: BulkCommon['linkTo']) {
+export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates?: BulkCommon['dates'], linkTo?: BulkCommon['linkTo'], batchLabel = '') {
   const result = { changed: 0, added: [] as string[] };
   update((db) => {
     let tags = db.tags, places = db.places;
@@ -894,12 +907,21 @@ export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates
     dropItems.forEach((id) => { deleted[id] = nowStamp(); });
     timeline = timeline.filter((t) => !dropItems.has(t.id));
     if (linkTo && newPeople.length) people = people.map((x) => (x.id === linkTo.personId ? { ...x, updatedAt: nowStamp() } : x));
-    return {
+    return withBatch({
       ...db, tags, places, deleted,
       people: [...people, ...newPeople],
       timeline: [...timeline, ...newItems],
       relationships: [...db.relationships, ...relationships],
-    };
+    }, 'grid', batchLabel || `${newPeople.length} added in the grid`, newPeople.length > 1 ? newPeople.map((p) => p.id) : []);
   });
   return result;
+}
+
+/** Add a "people added together" record to a database being updated (part of the same undo step). */
+export function withBatch(db: Database, source: Batch['source'], label: string, personIds: string[]): Database {
+  if (!personIds.length) return db;
+  return { ...db, batches: [{ id: uid(), at: nowStamp(), source, label, personIds }, ...(db.batches || [])].slice(0, 20) };
+}
+export function forgetBatch(id: string) {
+  update((db) => ({ ...db, batches: (db.batches || []).filter((b) => b.id !== id), deleted: markDeleted(db, [id]) }));
 }

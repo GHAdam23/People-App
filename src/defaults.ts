@@ -167,6 +167,8 @@ export function normalize(db: Partial<Database>): Database {
   // The trash keeps deleted people `trashDays` days (30 by default); older entries go for good.
   const keep = (db.trashDays || 30) * 86400000;
   out.trash = (db.trash || []).filter((e) => Date.now() - new Date(e.deletedAt).getTime() < keep);
+  // Recent batches of added people: 60 days, at most 20.
+  out.batches = (db.batches || []).filter((b) => Date.now() - new Date(b.at).getTime() < 60 * 86400000).slice(0, 20);
   // Keep-in-touch reminders set before v2 counted from when the entry was added; count from the last edit instead.
   out.people = out.people.map((p) => (p.keepInTouch && !p.keepInTouchSince ? { ...p, keepInTouchSince: p.updatedAt.slice(0, 10) } : p));
   for (const k of ['relationships', 'tags', 'places', 'timeline'] as const) {
@@ -302,6 +304,24 @@ export function normalize(db: Partial<Database>): Database {
  * "Duluth"; the copies are folded into the first and every entry pointing at them is moved.
  */
 export function dedupeNamed(db: Database): Database {
+  return dropOrphans(foldNamed(db));
+}
+
+/**
+ * Timeline entries whose tag, location or person no longer exists (e.g. deleted on another
+ * device while this one still had them) would linger as "(deleted …)" — drop them.
+ */
+function dropOrphans(db: Database): Database {
+  const tags = new Set(db.tags.map((t) => t.id)), places = new Set(db.places.map((p) => p.id)), people = new Set(db.people.map((p) => p.id));
+  const bad = db.timeline.filter((t) => (t.tagId && !tags.has(t.tagId)) || (t.placeId && !places.has(t.placeId)) || !people.has(t.personId));
+  if (!bad.length) return db;
+  const gone = new Set(bad.map((t) => t.id));
+  const deleted = { ...db.deleted };
+  gone.forEach((id) => { deleted[id] = deleted[id] || db.savedAt || new Date().toISOString(); });
+  return { ...db, timeline: db.timeline.filter((t) => !gone.has(t.id)), deleted };
+}
+
+function foldNamed(db: Database): Database {
   const fold = <T extends { id: string; name: string }>(xs: T[]) => {
     const byName = new Map<string, T>();
     const remap = new Map<string, string>();

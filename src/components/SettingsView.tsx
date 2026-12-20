@@ -20,18 +20,53 @@ import { disableDrive, driveAvailable, enableDrive, signIn, syncNow, useDrive } 
 import { getTheme, setTheme, type Theme } from '../theme';
 import { addressLookupOn, GEOAPIFY_HOST, geoapifyKey, LOOKUP_HOST, savedProvider, setAddressLookup, setAddressProvider, setGeoapifyKey, type AddressProvider } from './AddressInput';
 import { openContactsImport } from './ContactsImport';
+import { setPref, usePrefs } from '../prefs';
+import type { Query } from '../search';
+import { resetQuery, setQuery } from '../peopleQuery';
 import { openShareExport, openShareImport } from './ShareDialogs';
 
 /**
  * A name that's changed everywhere it's used once you finish typing (Enter or leaving the box),
  * so half-typed names never touch your entries.
  */
-function RenameInput({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+function RenameInput({ value, onCommit, autoFocus, onDone }: { value: string; onCommit: (v: string) => void; autoFocus?: boolean; onDone?: () => void }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
-  const commit = () => { if (text.trim() && text.trim() !== value) onCommit(text.trim()); else setText(value); };
-  return <input value={text} onChange={(e) => setText(e.target.value)} onBlur={commit}
-    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setText(value); }} />;
+  const cancelled = useRef(false);
+  const commit = () => {
+    if (!cancelled.current && text.trim() && text.trim() !== value) onCommit(text.trim()); else setText(value);
+    cancelled.current = false;
+    onDone?.();
+  };
+  return <input value={text} autoFocus={autoFocus} onFocus={(e) => autoFocus && e.target.select()} onChange={(e) => setText(e.target.value)} onBlur={commit}
+    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { cancelled.current = true; setText(value); (e.target as HTMLInputElement).blur(); } }} />;
+}
+
+/**
+ * A name in a Tags & types list: click it to see everyone who has it (People list, filtered);
+ * the ✎ pencil renames it (Enter or click away to save, Esc to cancel).
+ */
+function NamedItem({ value, onRename, onOpen, what }: { value: string; onRename: (v: string) => void; onOpen?: () => void; what: string }) {
+  const [editing, setEditing] = useState(false);
+  return editing ? (
+    <span className="named-item editing">
+      <RenameInput value={value} autoFocus onCommit={onRename} onDone={() => setEditing(false)} />
+    </span>
+  ) : (
+    <span className="named-item">
+      {onOpen
+        ? <button className="named-open" onClick={onOpen} title={`Show everyone with “${value}”`}>{value}</button>
+        : <span className="named-open plain">{value}</span>}
+      <button className="icon named-edit" onClick={() => setEditing(true)} title={`Rename this ${what}`} aria-label={`Rename ${value}`}>✎</button>
+    </span>
+  );
+}
+
+/** Open the People list filtered to one tag, location, life event… */
+function openFilter(patch: Partial<Query>) {
+  resetQuery();
+  setQuery(patch);
+  window.location.hash = '#/people?filters';
 }
 
 function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (v: string) => void }) {
@@ -249,7 +284,7 @@ function RelationshipTypesSection() {
           <tbody>
             {types.map((t, i) => (
               <tr key={i}>
-                <td><RenameInput value={t.name} onCommit={(v) => renameRelationshipType(t.name, v)} /></td>
+                <td><NamedItem value={t.name} what="relationship word" onOpen={() => openFilter({ relTypes: [t.name] })} onRename={(v) => renameRelationshipType(t.name, v)} /></td>
                 <td><input value={t.inverse} onChange={(e) => set(i, { inverse: e.target.value })} /></td>
                 <td>
                   <select value={!t.family ? 'no' : t.chosen ? 'chosen' : 'family'} aria-label="In family view"
@@ -294,14 +329,20 @@ function TrashSection() {
 
 function AppearanceSection() {
   const [t, setT] = useState<Theme>(getTheme());
+  const prefs = usePrefs();
   return (
-    <Section title="Appearance">
+    <Section title="Appearance &amp; list">
       <div className="seg">
         {([['system', '◐ Match my computer'], ['light', '☀ Light'], ['dark', '☾ Dark']] as const).map(([v, label]) => (
           <button key={v} className={t === v ? 'on' : ''} onClick={() => { setTheme(v); setT(v); }}>{label}</button>
         ))}
       </div>
       <p className="muted small">Also on the ◐ button at the top. Saved for this device.</p>
+      <label className="check">
+        <input type="checkbox" checked={prefs.hideRemembered} onChange={(e) => setPref('hideRemembered', e.target.checked)} />
+        Hide people who passed away from the people list
+      </label>
+      <p className="muted small">They stay in families, the calendar and search — and the list’s “Remembered” filter still shows them. Saved for this device.</p>
     </Section>
   );
 }
@@ -351,6 +392,13 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
   const db = useDB();
   const usage = (pred: (t: (typeof db.timeline)[number]) => boolean) =>
     new Set(db.timeline.filter(pred).map((t) => t.personId)).size;
+  // A location counts everyone who has it on their timeline or typed as their place met.
+  const placeUsers = (name: string, id: string) => {
+    const n = name.trim().toLowerCase();
+    return new Set([...db.timeline.filter((t) => t.placeId === id).map((t) => t.personId),
+      ...db.people.filter((p) => p.placeMet?.trim().toLowerCase() === n).map((p) => p.id)]).size;
+  };
+  const count = (n: number) => (n ? `${n} ${n === 1 ? 'person' : 'people'}` : 'not used');
 
   return (
     <div className="settings">
@@ -389,7 +437,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
                   {tags.map((t) => (
                     <li key={t.id}>
                       <input type="color" value={t.color} onChange={(e) => updateTag(t.id, { color: e.target.value })} />
-                      <RenameInput value={t.name} onCommit={(v) => (!db.tags.some((x) => x.id !== t.id && x.name.toLowerCase() === v.toLowerCase())
+                      <NamedItem value={t.name} what="tag" onOpen={() => openFilter({ tagIds: [t.id] })} onRename={(v) => (!db.tags.some((x) => x.id !== t.id && x.name.toLowerCase() === v.toLowerCase())
                         || confirm(`There's already a tag called “${v}”. Combine “${t.name}” into it on every contact?`)) && renameNamed('tag', t.id, v)} />
                       {tagCategories(db).length > 0 && (
                         <select className="cat-select" value={t.categoryId || ''} aria-label="Category" title="Tag category"
@@ -398,7 +446,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
                           {tagCategories(db).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                         </select>
                       )}
-                      <span className="muted small">{usage((x) => x.tagId === t.id)}</span>
+                      <span className="muted small use-count">{count(usage((x) => x.tagId === t.id))}</span>
                       <button className="icon" title="Delete tag" onClick={() => confirm(`Delete “${t.name}” and remove it from every timeline?`) && deleteTag(t.id)}>×</button>
                     </li>
                   ))}
@@ -411,12 +459,12 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
 
         <Section title="Locations">
           <ul className="edit-list">
-            {db.places.map((p) => (
+            {[...db.places].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })).map((p) => (
               <li key={p.id}>
-                <RenameInput value={p.name} onCommit={(v) => (!db.places.some((x) => x.id !== p.id && x.name.toLowerCase() === v.toLowerCase())
+                <NamedItem value={p.name} what="location" onOpen={() => openFilter({ placeIds: [p.id] })} onRename={(v) => (!db.places.some((x) => x.id !== p.id && x.name.toLowerCase() === v.toLowerCase())
                   || confirm(`There's already a location called “${v}”. Combine “${p.name}” into it on every contact?`)) && renameNamed('place', p.id, v)} />
-                <span className="muted small">{usage((x) => x.placeId === p.id)}</span>
-                <button className="icon" title="Delete location" onClick={() => confirm(`Delete “${p.name}” and remove it from every timeline?`) && deletePlace(p.id)}>×</button>
+                <span className="muted small use-count" title="People with it on their timeline or as their place met">{count(placeUsers(p.name, p.id))}</span>
+                <button className="icon" title="Delete location" onClick={() => confirm(`Delete “${p.name}”? It comes off every timeline, and out of “Place met” wherever it was typed.`) && deletePlace(p.id)}>×</button>
               </li>
             ))}
           </ul>
@@ -449,8 +497,8 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
           <ul className="edit-list">
             {db.eventTypes.map((e, i) => (
               <li key={i}>
-                <RenameInput value={e} onCommit={(v) => renameEventType(e, v)} />
-                <span className="muted small">{usage((x) => x.eventType === e)}</span>
+                <NamedItem value={e} what="life event" onOpen={() => openFilter({ eventTypes: [e] })} onRename={(v) => renameEventType(e, v)} />
+                <span className="muted small use-count">{count(usage((x) => x.eventType === e))}</span>
                 <button className="icon" onClick={() => setEventTypes(db.eventTypes.filter((_, j) => j !== i))} title="Remove from suggestions">×</button>
               </li>
             ))}
@@ -465,15 +513,14 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
               const used = db.people.filter((p) => p.favorites.some((x) => x.label.toLowerCase() === f.toLowerCase())).length;
               return (
                 <li key={i}>
-                  <input value={f} onChange={(ev) => {
+                  <NamedItem value={f} what="favorite" onOpen={() => openFilter({ text: f })} onRename={(name) => {
                     const old = f;
-                    const name = ev.target.value;
                     setFavoriteTypes(db.favoriteTypes.map((x, j) => (j === i ? name : x)));
                     // renaming updates the favorites already filled in under it
                     update((d) => ({ ...d, people: d.people.map((p) => p.favorites.some((x) => x.label === old)
-                      ? { ...p, favorites: p.favorites.map((x) => (x.label === old ? { ...x, label: name } : x)) } : p) }), 'favoriteTypes');
+                      ? { ...p, favorites: p.favorites.map((x) => (x.label === old ? { ...x, label: name, }: x)), updatedAt: new Date().toISOString() } : p) }));
                   }} />
-                  <span className="muted small">{used ? `${used} ${used === 1 ? 'person' : 'people'}` : ''}</span>
+                  <span className="muted small use-count">{count(used)}</span>
                   <button className="icon" disabled={i === 0} title="Move up" onClick={() => { const xs = [...db.favoriteTypes]; [xs[i - 1], xs[i]] = [xs[i], xs[i - 1]]; setFavoriteTypes(xs); }}>↑</button>
                   <button className="icon" onClick={() => setFavoriteTypes(db.favoriteTypes.filter((_, j) => j !== i))} title="Remove from the list">×</button>
                 </li>

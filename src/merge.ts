@@ -48,6 +48,8 @@ export function mergeDatabases(local: Database, remote: Database): Database {
     dismissedSuggestions: [...new Set([...(local.dismissedSuggestions || []), ...(remote.dismissedSuggestions || [])])],
     trash: mergeById(local.trash || [], remote.trash || [], deleted, remoteNewer),
     trashDays: newer.trashDays ?? local.trashDays ?? remote.trashDays,
+    batches: mergeById((local.batches || []).map((b) => ({ ...b, updatedAt: b.at })), (remote.batches || []).map((b) => ({ ...b, updatedAt: b.at })), deleted, remoteNewer)
+      .map(({ updatedAt: _u, ...b }) => b).sort((a, b) => b.at.localeCompare(a.at)),
     deleted,
     savedAt: newer.savedAt,
   });

@@ -166,6 +166,9 @@ export interface TimelineItem {
   withId?: string;
 }
 
+/** People added in one go: "12 from contacts.vcf", "5 in the grid". */
+export interface Batch { id: string; at: string; source: 'import' | 'grid'; label: string; personIds: string[] }
+
 /** A deleted person kept for a while (with their timeline and links) so they can be restored. */
 export interface TrashEntry {
   id: string;
@@ -198,5 +201,7 @@ export interface Database {
   /** deleted people, kept `trashDays` days (default 30) */
   trash?: TrashEntry[];
   trashDays?: number;
+  /** groups of people added together (contacts import, the grid), kept a while so you can find them again */
+  batches?: Batch[];
   savedAt: string;
 }

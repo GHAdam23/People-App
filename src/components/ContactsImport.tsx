@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  applyReview, buildReview, canPickContacts, contactStatus, csvToPeople, pickPhoneContacts, reviewFields,
+  applyReview, buildReview, canPickContacts, findMatch, contactStatus, csvToPeople, pickPhoneContacts, reviewFields,
   type ContactStatus, type ReviewContact,
 } from '../contactsImport';
 import { undo, useDB } from '../store';
@@ -52,6 +52,14 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
   };
 
   const setContact = (key: string, fn: (c: ReviewContact) => ReviewContact) => setContacts((cs) => cs!.map((c) => (c.key === key ? fn(c) : c)));
+  /** Fix the name as it'll be saved ("Kim Park – Park Realty" → Kim / Park); looks for a match again. */
+  const rename = (c: ReviewContact, patch: { firstName?: string; lastName?: string }) => {
+    const incoming = { ...c.incoming, ...patch };
+    const m = findMatch(db, incoming);
+    const matchId = m?.id || '';
+    const next = { ...c, incoming, matchId, fields: reviewFields(incoming, m) };
+    return { ...next, include: contactStatus(next) !== 'duplicate' || c.include };
+  };
   const rematch = (c: ReviewContact, matchId: string) => {
     const m = db.people.find((p) => p.id === matchId);
     const next = { ...c, matchId, fields: reviewFields(c.incoming, m) };
@@ -68,7 +76,7 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
 
   const save = () => {
     if (!contacts) return;
-    const res = applyReview(contacts);
+    const res = applyReview(contacts, name);
     onClose();
     const parts = [res.added.length && `added ${res.added.length}`, res.updated && `updated ${res.updated}`].filter(Boolean).join(', ');
     showToast({ text: parts ? `Contacts: ${parts}.` : 'Nothing to bring in.', action: parts ? { label: 'Undo', run: () => undo() } : undefined, ms: 9000 });
@@ -143,7 +151,12 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
                     <input type="checkbox" checked={c.include} onChange={(e) => setContact(c.key, (x) => ({ ...x, include: e.target.checked }))} aria-label={`Bring in ${displayName(c.incoming)}`} />
                     <Avatar person={match || c.incoming} size={34} />
                     <div className="ci-name">
-                      <b>{displayName(c.incoming)}</b>
+                      <span className="ci-name-edit" title="Edit the name as it should be saved">
+                        <input value={c.incoming.firstName} aria-label="First name" placeholder="First"
+                          onChange={(e) => setContact(c.key, (x) => rename(x, { firstName: e.target.value }))} />
+                        <input value={c.incoming.lastName} aria-label="Last name" placeholder="Last"
+                          onChange={(e) => setContact(c.key, (x) => rename(x, { lastName: e.target.value }))} />
+                      </span>
                       <span className={`ci-badge b-${st}`}>{STATUS_TEXT[st]}</span>
                     </div>
                   </div>
@@ -160,7 +173,7 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
                   ) : (
                     <table className="ci-fields">
                       <tbody>
-                        {c.fields.map((f) => (
+                        {c.fields.filter((f) => f.key !== 'firstName' && f.key !== 'lastName').map((f) => (
                           <tr key={f.id} className={`f-${f.status}`}>
                             <td className="ci-check">
                               {f.status === 'same' ? <span className="ci-same" title="Already in People App">✓</span>
