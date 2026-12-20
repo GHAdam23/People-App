@@ -361,6 +361,20 @@ Miscellaneous
 - [x] Grid: "Link new rows to someone" adds an **"Is your…"** column next to the names, one relationship per row (Mother, Brother, Daughter…), with the card's word as the default; the other side is filled in automatically and known words keep their spelling
 - [x] Families: an open tree no longer shows the family list — a larger "← Back to all families" button instead; trees wider than the page open centred on the person in focus
 
+### Version 3.2 — done (Dec 2026)
+- [x] Sync badge shows when it last synced or saved ("Synced 5 min ago", "Saved 2:14 PM"), full time on hover
+- [x] Dashboard counts add up: met + not met yet + remembered = people; pets counted on their own; "added this month" counts people only
+- [x] Settings → Appearance & list: **hide people who passed away** from the people list (a note says how many are hidden, with "show them")
+- [x] Dashboard cards are all the same height and scroll inside, so rows line up
+- [x] A clear **✕ Clear search** button in the people list and on the search page
+- [x] Tags & types: locations sorted A–Z; clicking any tag, location, life event, favorite or relationship word opens the people list filtered by it; ✎ on the right renames it
+- [x] Deleting a tag or location removes it from every record (timeline items, "Place met", "First met" text); orphaned timeline items are cleaned on load and sync
+- [x] Location counts include people whose "Place met" is that location
+- [x] Favorites: a new row starts with an empty label (placeholder suggests food, movie…) instead of "Food"
+- [x] Import: duplicate phones, emails, links and addresses inside one contact are merged; the name can be edited right on the review card
+- [x] **Added together**: each import or grid save of several people is kept as a group for 60 days on the dashboard — open it in the grid to fill in details, or forget the group
+- [x] Grid keys: Enter goes to the first name of the next row; ↑/↓ move between rows, ←/→ move between cells at the start/end of the text, and the cell is ready for typing
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

@@ -76,8 +76,12 @@ export function LabeledList(props: {
   linkPrefix?: string;
   /** custom value editor (e.g. an address box with suggestions) */
   valueInput?: (value: string, onChange: (v: string) => void) => ReactNode;
+  /** start a new row with the first suggestion as its label (phones: "Mobile"); off = an empty label to choose */
+  prefillLabel?: boolean;
+  labelPlaceholder?: string;
 }) {
   const listId = useId();
+  const [fresh, setFresh] = useState('');
   const set = (id: string, patch: Partial<LabeledValue>) =>
     props.onChange(props.items.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   return (
@@ -87,7 +91,7 @@ export function LabeledList(props: {
       </datalist>
       {props.items.map((x) => (
         <div className="lv-row" key={x.id}>
-          <input className="lv-label" value={x.label} list={listId} placeholder="Label"
+          <input className="lv-label" value={x.label} list={listId} placeholder={props.labelPlaceholder || 'Label'} autoFocus={x.id === fresh}
             onChange={(e) => set(x.id, { label: e.target.value })} />
           {props.valueInput ? props.valueInput(x.value, (value) => set(x.id, { value }))
           : props.multiline ? (
@@ -103,7 +107,11 @@ export function LabeledList(props: {
           <button className="icon" title="Remove" onClick={() => props.onChange(props.items.filter((y) => y.id !== x.id))}>×</button>
         </div>
       ))}
-      <button className="link" onClick={() => props.onChange([...props.items, { id: uid(), label: props.labelSuggestions[0] || '', value: '' }])}>
+      <button className="link" onClick={() => {
+        const id = uid();
+        setFresh(id);
+        props.onChange([...props.items, { id, label: props.prefillLabel === false ? '' : props.labelSuggestions[0] || '', value: '' }]);
+      }}>
         + {props.addText}
       </button>
     </div>

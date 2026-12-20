@@ -50,16 +50,35 @@ function parseHash(): Route {
 
 const go = (hash: string) => { location.hash = hash; };
 
-const clock = (iso: string) => iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+/** "just now", "4 min ago", "2:15 PM", "Dec 19" — when something last synced. */
+function ago(iso: string): string {
+  if (!iso) return '';
+  const d = new Date(iso), mins = Math.round((Date.now() - d.getTime()) / 60000);
+  if (isNaN(mins)) return '';
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+/** Re-render every 30 s so "4 min ago" stays true. */
+function useTick(ms = 30000) {
+  const [, set] = useState(0);
+  useEffect(() => { const t = setInterval(() => set((n) => n + 1), ms); return () => clearInterval(t); }, [ms]);
+}
+
 
 function SyncBadge() {
   const s = useSync();
   const d = useDrive();
+  useTick();
   if (d.status !== 'off') {
     if (d.status === 'signin') return <button className="sync warn" onClick={() => signIn(false)} title="Sign in to Google again to keep syncing">●<span className="sync-label"> Sign in to sync</span></button>;
-    const label = { syncing: 'Syncing…', synced: 'Google Drive', offline: 'Offline', error: 'Sync problem' }[d.status];
+    const label = { syncing: 'Syncing…', synced: 'Synced', offline: 'Offline', error: 'Sync problem' }[d.status];
+    const when = d.status === 'syncing' ? '' : ago(d.lastSync);
     return <a className={`sync ${d.status === 'synced' || d.status === 'syncing' ? 'ok' : d.status === 'error' ? 'err' : 'warn'}`} href="#/settings"
-      title={d.status === 'error' ? d.error : 'Synced with your Google Drive'}>●<span className="sync-label"> {label}</span></a>;
+      title={d.status === 'error' ? d.error : `Google Drive${d.lastSync ? ` · last synced ${new Date(d.lastSync).toLocaleString()}` : ''}`}>
+      {d.status === 'syncing' ? '◌' : '●'}<span className="sync-label"> {label}</span>{when && <span className="sync-time">{d.status === 'synced' ? '' : 'last '}{when}</span>}
+    </a>;
   }
   // Saving… while a change is on its way; then ✓ Saved and the time of the last write.
   if (s.fileStatus === 'linked') {
@@ -67,7 +86,7 @@ function SyncBadge() {
       ? <a className="sync saving" href="#/settings" title={`Writing to ${s.fileName}…`}>◌<span className="sync-label"> Saving…</span></a>
       : <a className="sync ok" href="#/settings"
           title={`Saved to ${s.fileName}${s.lastFileWrite ? ` at ${new Date(s.lastFileWrite).toLocaleTimeString()}` : ''}. Your cloud drive app (iCloud, OneDrive…) uploads it from there, usually within a minute.`}>
-          ✓<span className="sync-label"> Saved {clock(s.lastFileWrite)}</span>
+          ✓<span className="sync-label"> Saved</span>{s.lastFileWrite && <span className="sync-time">{ago(s.lastFileWrite)}</span>}
         </a>;
   }
   if (s.fileStatus === 'needs-permission')

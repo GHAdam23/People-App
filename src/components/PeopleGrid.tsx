@@ -125,7 +125,7 @@ function ChipCell({ values, options, onAdd, onRemove, place, label }: {
         onFocus={() => setFocused(true)}
         onKeyDown={(e) => {
           if (hits.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setActive((a) => (a + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length); return; }
-          if (e.key === 'Enter' || e.key === ',' || (e.key === 'Tab' && text.trim())) {
+          if ((e.key === 'Enter' && text.trim()) || e.key === ',' || (e.key === 'Tab' && text.trim())) {
             if (e.key !== 'Tab') e.preventDefault();
             e.stopPropagation();
             add(hits.length && !exact ? hits[active] : text);
@@ -250,14 +250,44 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
     commit(next);
   };
 
-  // Enter moves down the same column, like a spreadsheet.
-  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const td = (e.target as HTMLElement).closest('td')!;
-    const col = [...td.parentElement!.children].indexOf(td);
-    const tr = td.parentElement!.nextElementSibling;
-    setTimeout(() => (tr || table.current?.querySelector('tbody tr:last-child'))?.children[col]?.querySelector('input')?.focus(), 0);
+  // Keyboard, like a spreadsheet: Enter → first name of the next row; ↑ ↓ move up and down a column;
+  // ← → move to the cell beside once the cursor is at the start / end of the text. (A suggestion list
+  // that's open keeps ↑ ↓ Enter for itself.)
+  const onGridKey = (e: React.KeyboardEvent<HTMLTableElement>) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const el = e.target as HTMLElement;
+    if (!(el instanceof HTMLInputElement) || el.type === 'checkbox') return;
+    const td = el.closest('td'), tr = td?.parentElement as HTMLTableRowElement | null;
+    if (!td || !tr) return;
+    const cells = [...tr.children] as HTMLElement[];
+    const col = cells.indexOf(td);
+    const field = (cell?: Element | null) => cell?.querySelector<HTMLInputElement>('input:not([type=checkbox])') || null;
+    const focus = (input: HTMLInputElement | null) => {
+      if (!input) return false;
+      input.focus();
+      const n = input.value.length;
+      try { input.setSelectionRange(n, n); } catch { /* email/tel boxes don't support it */ }
+      return true;
+    };
+    const rowsEls = () => [...(table.current?.querySelectorAll('tbody tr') || [])] as HTMLTableRowElement[];
+    const caret = (() => { try { return [el.selectionStart ?? 0, el.selectionEnd ?? 0]; } catch { return [0, el.value.length]; } })();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // after React adds the next blank row
+      setTimeout(() => {
+        const all = rowsEls();
+        const next = all[all.indexOf(tr) + 1] || all[all.length - 1];
+        focus(next.querySelector<HTMLInputElement>('input[aria-label$="firstName"]'));
+      }, 0);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const all = rowsEls();
+      const other = all[all.indexOf(tr) + (e.key === 'ArrowDown' ? 1 : -1)];
+      if (other && focus(field(other.children[col]))) e.preventDefault();
+    } else if (e.key === 'ArrowRight' && (caret[0] === el.value.length && caret[1] === el.value.length)) {
+      for (let c = col + 1; c < cells.length; c++) if (focus(field(cells[c]))) { e.preventDefault(); break; }
+    } else if (e.key === 'ArrowLeft' && caret[0] === 0 && caret[1] === 0) {
+      for (let c = col - 1; c >= 0; c--) if (focus(field(cells[c]))) { e.preventDefault(); break; }
+    }
   };
 
   // Ctrl+Z / Ctrl+Y step through the grid's own edits while it's open.
@@ -333,7 +363,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
     : `${fmtFuzzy(range.start.date, range.start.precision, range.start.approx)} → ${!range.end || range.end === 'present' ? 'present' : fmtFuzzy(range.end.date, range.end.precision, range.end.approx)}`;
 
   const text = (r: GridRow, f: TextField, i: number, extra: Partial<React.InputHTMLAttributes<HTMLInputElement>> = {}) => (
-    <input value={r[f]} onChange={(e) => setField(r.key, f, e.target.value)} onKeyDown={onKey} onBlur={() => { lastEdit.current = ''; }}
+    <input value={r[f]} onChange={(e) => setField(r.key, f, e.target.value)} onBlur={() => { lastEdit.current = ''; }}
       aria-label={`Row ${i + 1} ${f}`} {...extra} />
   );
 
@@ -392,7 +422,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
         </div>
 
         <div className="table-wrap grid-wrap">
-          <table className="bulk-grid edit-grid" ref={table}>
+          <table className="bulk-grid edit-grid" ref={table} onKeyDown={onGridKey}>
             <thead>
               <tr className="grid-groups">
                 <th colSpan={2} />
@@ -442,7 +472,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                     <td>{text(r, 'nickname', i)}</td>
                     {linking && (
                       <td className="grid-rel">
-                        {isNew ? <SuggestInput value={r.rel ?? ''} options={relNames} placeholder={relType || 'e.g. Mother'} onKeyDown={onKey}
+                        {isNew ? <SuggestInput value={r.rel ?? ''} options={relNames} placeholder={relType || 'e.g. Mother'}
                           onChange={(v) => setRel(r.key, v)} onBlur={() => { lastEdit.current = ''; }} aria-label={`Row ${i + 1} relationship`} />
                           : <span className="muted small">—</span>}
                       </td>
@@ -450,7 +480,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                     <td>{text(r, 'birthday', i, { placeholder: i === 0 ? '6/15/1980' : '', 'aria-invalid': bdayISO(r.birthday) === null })}</td>
                     <td>{text(r, 'phone', i, { type: 'tel' })}</td>
                     <td>{text(r, 'email', i, { type: 'email' })}</td>
-                    <td><SuggestInput value={r.placeMet} options={placeNames} onChange={(v) => setField(r.key, 'placeMet', v)} onKeyDown={onKey} onBlur={() => { lastEdit.current = ''; }} aria-label={`Row ${i + 1} place met`} /></td>
+                    <td><SuggestInput value={r.placeMet} options={placeNames} onChange={(v) => setField(r.key, 'placeMet', v)} onBlur={() => { lastEdit.current = ''; }} aria-label={`Row ${i + 1} place met`} /></td>
                     <td className="grid-met"><input type="checkbox" checked={r.met} onChange={(e) => setField(r.key, 'met', e.target.checked)} aria-label={`Row ${i + 1} met`} /></td>
                     <td><ChipCell values={r.tags} options={tagNames} label={`Row ${i + 1} tags`} onAdd={(v) => addChip(r.key, 'tags', v)} onRemove={(v) => removeChip(r.key, 'tags', v)} /></td>
                     <td><ChipCell values={r.places} options={placeNames} place label={`Row ${i + 1} locations`} onAdd={(v) => addChip(r.key, 'places', v)} onRemove={(v) => removeChip(r.key, 'places', v)} /></td>

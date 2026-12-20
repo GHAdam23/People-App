@@ -101,7 +101,7 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
     <div className="search-view">
       <div className="search-filters card">
         <div className="row"><h2>Filters</h2><span className="spacer" />
-          <button className="small" onClick={() => resetQuery()} disabled={!active}>Clear all</button>
+          <button className="small clear-search" onClick={() => resetQuery()} disabled={!active}>✕ Clear search</button>
         </div>
         <p className="muted small hide-narrow">The people list on the left shows everyone who matches. Type names or any text in its search box.</p>
         <label className="field narrow-only">
@@ -181,6 +181,7 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
           <div className="total">
             <strong>{hits.length}</strong> {active ? (hits.length === 1 ? 'person matches' : 'people match') : (hits.length === 1 ? 'person' : 'people')}
             {active && <span className="muted"> of {db.people.filter((p) => p.id !== db.selfId).length}</span>}
+            {active && <button className="small clear-search" onClick={() => resetQuery()}>✕ Clear search</button>}
             {hits.length > 0 && (() => {
               const others = hits.filter((h) => h.person.id !== db.selfId);
               const met = others.filter((h) => h.person.met).length;
