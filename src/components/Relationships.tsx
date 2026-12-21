@@ -3,7 +3,7 @@ import { acceptSuggestions, addPerson, addRelationship, dismissSuggestion, delet
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
 import { birthStart, genderedWord, genderOf, guessType, kinGendered, kinLinks, kinWord, suggestLinks, type SuggestedLink } from '../kinship';
-import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type LooseDate, matchPeople, siblingGroup } from '../util';
+import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type LooseDate, matchPeople, passedAway, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
 import { confetti } from '../confetti';
 import { Avatar, LooseDateInput, Modal } from './ui';
@@ -205,13 +205,26 @@ export function relationshipBars(db: Database, person: Person): RelBar[] {
       const died = [deathDate(db, other.id), deathDate(db, person.id)].filter(Boolean).sort((a, b) => a!.start.localeCompare(b!.start))[0];
       if (died) { end = died.start; endPrecision = died.startPrecision; }
     }
+    // Passed away, but when isn't known: the bar can't run on to today. It stops at the last
+    // date we know them by (else where it starts), faded like an estimate, with a note.
+    let unknownEnd = false;
+    if (end === 'present') {
+      const gone = [other.id, person.id].find((id) => passedAway(db, id) && !deathDate(db, id));
+      if (gone) {
+        const known = db.timeline.filter((t) => t.personId === gone && t.start && !t.start.startsWith('--'))
+          .flatMap((t) => [t.start, t.end && t.end !== 'present' ? t.end : '']).filter((d) => d && d >= start).sort();
+        end = known[known.length - 1] || start;
+        endPrecision = undefined;
+        unknownEnd = true;
+      }
+    }
     // No time together (a grandparent who passed before this person was born): nothing to draw.
     if (end !== 'present' && end < start) continue;
     out.push({
       link, auto, autoFrom,
       item: {
         id: `rel-${rel.id}`, personId: person.id, laneId: 'lane-people', start, end, startPrecision, endPrecision,
-        approx: rel.approx, note: '', text: `${other.kind === 'pet' ? '🐾 ' : ''}${other.id === db.selfId ? 'You' : displayName(other)} · ${label}`,
+        approx: rel.approx || unknownEnd, note: '', text: `${other.kind === 'pet' ? '🐾 ' : ''}${other.id === db.selfId ? 'You' : displayName(other)} · ${label}${unknownEnd ? ' · until ? (passed away, date not known)' : ''}`,
       },
     });
   }

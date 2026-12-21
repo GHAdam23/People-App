@@ -1,5 +1,47 @@
 import type { Database, Person, TimelineItem } from './types';
 import { dayNum, overlaps, passedAway, previousNamesText } from './util';
+import { genderOf, inferKinWord, parseKin, type Kin } from './kinship';
+import { yourFamily } from './components/FamilyView';
+
+/** Everyday words for each family tie, so "mom", "grandma" or "auntie" find the right people. */
+const FAMILY_WORDS: Partial<Record<Kin, [string, string, string]>> = {
+  parent: ['parent parents', 'mom mum mama mommy mother', 'dad daddy papa father'],
+  grandparent: ['grandparent grandparents', 'grandma granny nana grandmother', 'grandpa granddad gramps grandfather'],
+  greatgrandparent: ['great-grandparent great grandparent', 'great-grandma great grandma great-grandmother', 'great-grandpa great grandpa great-grandfather'],
+  sibling: ['sibling siblings', 'sister sis', 'brother bro'],
+  child: ['child children kid kids', 'daughter', 'son'],
+  grandchild: ['grandchild grandkid grandkids', 'granddaughter', 'grandson'],
+  spouse: ['spouse', 'wife', 'husband'],
+  partner: ['partner', 'partner', 'partner'],
+  auntuncle: ['', 'aunt auntie', 'uncle'],
+  niecenephew: ['', 'niece', 'nephew'],
+  cousin: ['cousin cousins', 'cousin', 'cousin'],
+  parentinlaw: ['in-law in law inlaws', 'mother-in-law', 'father-in-law'],
+  childinlaw: ['in-law in law inlaws', 'daughter-in-law', 'son-in-law'],
+  siblinginlaw: ['in-law in law inlaws', 'sister-in-law', 'brother-in-law'],
+  stepparent: ['step-parent stepparent', 'stepmom stepmother', 'stepdad stepfather'],
+  stepchild: ['stepchild', 'stepdaughter', 'stepson'],
+  stepsibling: ['stepsibling', 'stepsister', 'stepbrother'],
+};
+const familyCache = new WeakMap<Database, Map<string, string>>();
+/** "family aunt auntie …" for everyone in your family, by what they are to you. */
+function familyText(db: Database, personId: string): string {
+  let m = familyCache.get(db);
+  if (!m) {
+    m = new Map();
+    const fam = db.selfId ? yourFamily(db) : new Map<string, string>();
+    for (const [id, direct] of fam) {
+      const word = direct || inferKinWord(db, db.selfId!, id) || '';
+      const k = parseKin(word);
+      const g = genderOf(db, id);
+      const w = k && FAMILY_WORDS[k.kin];
+      const extra = w ? [w[0], g === 'f' ? w[1] : g === 'm' ? w[2] : `${w[1]} ${w[2]}`].join(' ') : '';
+      m.set(id, `family relative relatives ${word} ${extra}`);
+    }
+    familyCache.set(db, m);
+  }
+  return m.get(personId) || '';
+}
 
 export interface Query {
   text: string;
@@ -69,6 +111,7 @@ export function personText(p: Person, db: Database): string {
     lv(p.phones), lv(p.emails), lv(p.addresses), lv(p.favorites), lv(p.customFields), lv(p.links || []),
     p.attachments.map((a) => a.name).join(' '),
     items.map((t) => `${t.text || ''} ${t.note} ${t.eventType || ''}`).join(' '),
+    familyText(db, p.id),
   ].join(' ').toLowerCase();
 }
 

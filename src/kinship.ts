@@ -271,7 +271,16 @@ export function suggestLinks(db: Database, personIds?: string[]): SuggestedLink[
     for (const { otherId: x, kin: a } of links(p.id)) {
       if (pets.has(x)) continue;
       for (const { otherId: y, kin: b } of links(x)) {
-        if (y === p.id || pets.has(y)) continue;
+        if (y === p.id) continue;
+        if (pets.has(y)) {
+          // A pet of your spouse or partner is probably yours too: ask.
+          if ((a === 'spouse' || a === 'partner') && b === 'pet') {
+            const key = suggestionKey(p.id, y);
+            if (linked.has(key) || dismissed.has(key) || out.has(key)) continue;
+            out.set(key, { key, aId: p.id, bId: y, via: x, aToB: 'Pet', bToA: 'Owner', likely: true, alts: [] });
+          }
+          continue;
+        }
         const k = COMPOSE[a]?.[b];
         const likely = k ? undefined : LIKELY[a]?.[b];
         if (!k && !likely) continue;
