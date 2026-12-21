@@ -1369,3 +1369,24 @@ input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--mute
   .family-tree, .side-legend { --side-father: #60a5fa; --side-mother: #fb7185; --side-self: #2dd4bf; --side-partner: #a78bfa; }
 }
 .suggested-links li.suggest-ask { background: var(--panel); border-radius: 8px; padding: 4px 8px; }
+.family-tree, .side-legend { --side-unknown: #8a94a6; }
+.side-chip.side-unknown { --c: var(--side-unknown); }
+.family-card.side-unknown { --c: var(--side-unknown); }
+.family-lines .side-unknown { stroke: var(--side-unknown); }
+
+/* v3.4 tree polish */
+.family-tree { gap: 62px; padding-top: 26px; }
+.family-row { position: relative; }
+.family-row .gen-label { position: absolute; top: -22px; margin: 0; white-space: nowrap; font-size: 0.74rem; z-index: 2; padding: 0 6px 0 0; background: var(--panel); border-radius: 4px; }
+.family-card { white-space: normal; min-width: 0; }
+.family-card .fc-name, .family-card .fc-rel { overflow-wrap: anywhere; hyphens: auto; max-width: 100%; }
+.family-card.unit-start { margin-left: 22px; }
+.tree-legend { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 6px; }
+.line-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.line-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.line-legend svg { overflow: visible; }
+.line-legend path, .line-legend line { fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linejoin: round; }
+.line-legend line.thick { stroke-width: 3.2; }
+.line-legend path.dash { stroke-dasharray: 3 3; stroke-width: 1.8; }
+.line-legend .dash-card { display: inline-block; width: 20px; height: 14px; border: 1.5px dashed var(--muted); border-radius: 4px; }
+.gender-field .seg { align-self: flex-start; width: auto; }

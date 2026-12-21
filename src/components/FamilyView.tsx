@@ -122,8 +122,12 @@ export function familyGroups(db: Database): FamilyGroup[] {
 const PETS_ROW = 99;
 
 /** Which side of the family someone is on, seen from the person in focus. */
-export type Side = 'father' | 'mother' | 'self' | 'partner';
-const SIDE_RANK: Record<Side, number> = { father: 0, self: 1, mother: 2, partner: 3 };
+export type Side = 'father' | 'mother' | 'self' | 'partner' | 'unknown';
+const SIDE_RANK: Record<Side, number> = { father: 0, self: 1, mother: 2, partner: 3, unknown: 4 };
+/** How far a link carries a side: blood ties are nearer than step-family, which is nearer than marriage. */
+const tieCost = (k: Kin) =>
+  ['spouse', 'partner', 'exspouse', 'inlaw', 'parentinlaw', 'childinlaw', 'siblinginlaw'].includes(k) ? 3
+  : ['stepparent', 'stepchild', 'stepsibling'].includes(k) ? 2 : 1;
 /** Links that stay in your own line: your siblings, children and their families. */
 const OWN_LINE: Kin[] = ['child', 'grandchild', 'greatgrandchild', 'sibling', 'stepchild', 'stepsibling', 'niecenephew', 'childinlaw', 'spouse', 'partner', 'exspouse'];
 
@@ -165,16 +169,61 @@ export function familySides(db: Database, members: Map<string, number>, focusId:
       q.push(l.otherId);
     }
   }
-  // Then each parent's and partner's relatives, nearest side first.
-  const fq: [string, Side][] = [];
-  const seed = (id: string | undefined, s: Side) => { if (id) { side.set(id, s); fq.push([id, s]); } };
+  // Then each parent's and partner's relatives, by the closest tie. Blood ties count as
+  // nearer than marriage, so an aunt stays on her sister's side even when she's also linked
+  // to her brother-in-law.
+  const dist = new Map<string, number>();
+  const heap: [number, string, Side][] = [];
+  const grow = () => {
+    while (heap.length) {
+      heap.sort((x, y) => x[0] - y[0]);
+      const [d, id, s] = heap.shift()!;
+      if (d > (dist.get(id) ?? Infinity)) continue;
+      for (const l of nb(id)) {
+        if (l.otherId === focusId || (side.has(l.otherId) && !dist.has(l.otherId))) continue;
+        const nd = d + tieCost(l.kin);
+        if (nd < (dist.get(l.otherId) ?? Infinity)) { dist.set(l.otherId, nd); side.set(l.otherId, s); heap.push([nd, l.otherId, s]); }
+      }
+    }
+  };
+  const seed = (id: string | undefined, s: Side) => { if (id) { side.set(id, s); dist.set(id, 0); heap.push([0, id, s]); } };
   seed(father, 'father');
   seed(mother, 'mother');
   for (const p of parents) if (p !== father && p !== mother) seed(p, genderOf(db, p) === 'f' ? 'mother' : 'father');
-  partners.forEach((p) => fq.push([p, 'partner']));
-  while (fq.length) {
-    const [id, s] = fq.shift()!;
-    for (const l of nb(id)) if (!side.has(l.otherId)) { side.set(l.otherId, s); fq.push([l.otherId, s]); }
+  partners.forEach((p) => seed(p, 'partner'));
+  grow();
+  // People reached only through someone already placed (your child's in-laws…) join that side.
+  for (const [id, s] of side) if (id !== focusId && !dist.has(id)) { dist.set(id, 0); heap.push([0, id, s]); }
+  grow();
+  // Anyone left is linked only to the person in focus ("Janet is Adam's Grandmother", with no
+  // link to Adam's mother): a group of them goes to the side whose surnames they share
+  // (maiden names count), or stays "side not known" — grey — until they're linked to a parent.
+  const left = [...members.keys()].filter((id) => !side.has(id) && !pets.has(id));
+  if (left.length) {
+    const surnames = (id: string) => {
+      const p = db.people.find((x) => x.id === id);
+      return p ? [p.lastName, ...(p.previousNames || []).map((n) => n.lastName)].map((n) => n.trim().toLowerCase()).filter(Boolean) : [];
+    };
+    const onSide = (s: Side) => new Set([...side].filter(([, x]) => x === s).flatMap(([id]) => surnames(id)));
+    const fNames = onSide('father'), mNames = onSide('mother');
+    const done = new Set<string>();
+    for (const start of left) {
+      if (done.has(start)) continue;
+      const group: string[] = [];
+      const stack = [start];
+      while (stack.length) {
+        const id = stack.pop()!;
+        if (done.has(id)) continue;
+        done.add(id);
+        group.push(id);
+        for (const l of nb(id)) if (l.otherId !== focusId && !side.has(l.otherId)) stack.push(l.otherId);
+      }
+      const names = new Set(group.flatMap(surnames));
+      const f = [...names].filter((n) => fNames.has(n) && !mNames.has(n)).length;
+      const m = [...names].filter((n) => mNames.has(n) && !fNames.has(n)).length;
+      const s: Side = f > m ? 'father' : m > f ? 'mother' : 'unknown';
+      group.forEach((id) => side.set(id, s));
+    }
   }
   for (const id of members.keys()) if (!side.has(id)) side.set(id, 'self');
   return { side, father, mother, partners };
@@ -305,6 +354,17 @@ function orderRows(db: Database, members: Map<string, number>, edges: FamilyGrap
     .concat(pets.length ? [{ g: PETS_ROW, ids: pets.sort((a, b) => (a === focusId ? -1 : b === focusId ? 1 : 0)), side: [] as string[] }] : []);
 }
 
+/** Card positions just before a click switched the point of view (for keeping your place). */
+let lastClick: { id: string; rects: Map<string, DOMRect> } | null = null;
+
+/** Note where every card is, then show the family from `id`'s point of view. */
+function switchTo(id: string) {
+  const rects = new Map<string, DOMRect>();
+  document.querySelectorAll<HTMLElement>('.family-tree [data-pid]').forEach((c) => rects.set(c.dataset.pid!, c.getBoundingClientRect()));
+  lastClick = rects.has(id) ? { id, rects } : null;
+  location.hash = `#/families/${id}`;
+}
+
 function FamilyTree({ focusId }: { focusId: string }) {
   const db = useDB();
   const { members, edges, chosen } = useMemo(() => buildFamily(db, focusId), [db, focusId]);
@@ -325,6 +385,7 @@ function FamilyTree({ focusId }: { focusId: string }) {
   };
   const [lines, setLines] = useState<{ x1: number; y1: number; x2: number; y2: number; kind: string; side: Side; ym?: number }[]>([]);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const [labelX, setLabelX] = useState<number[]>([]);
 
   // Group by generation, then order each row so children sit under their parents,
   // partners side by side and siblings together (a few up-and-down sweeps).
@@ -335,7 +396,11 @@ function FamilyTree({ focusId }: { focusId: string }) {
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    let later = 0;
     const measure = () => {
+      // Cards still gliding to their new places: measure once they've arrived.
+      const wait = gliding.current - performance.now();
+      if (wait > 0) { clearTimeout(later); later = window.setTimeout(measure, wait + 20); return; }
       // Positions in the tree's own (unzoomed) pixels, so the lines scale with the cards.
       const z = zoomRef.current;
       const base = el.getBoundingClientRect();
@@ -389,16 +454,21 @@ function FamilyTree({ focusId }: { focusId: string }) {
       for (const [y2, group] of byRow) {
         const sources = [...new Set(group.map((l) => `${Math.round(l.x1)}|${Math.round(l.y1)}`))]
           .sort((a, b) => Number(a.split('|')[0]) - Number(b.split('|')[0]));
-        const step = sources.length > 1 ? Math.min(9, 30 / (sources.length - 1)) : 0;
-        for (const l of group) l.ym = y2 - 12 - step * sources.indexOf(`${Math.round(l.x1)}|${Math.round(l.y1)}`);
+        const step = sources.length > 1 ? Math.min(9, 28 / (sources.length - 1)) : 0;
+        for (const l of group) l.ym = y2 - 18 - step * sources.indexOf(`${Math.round(l.x1)}|${Math.round(l.y1)}`);
       }
       setLines(ls);
+      // Each generation's label sits just above that row's first card.
+      setLabelX([...el.querySelectorAll<HTMLElement>('.family-row')].map((row) => {
+        const c = row.querySelector<HTMLElement>('.family-card');
+        return c ? (c.getBoundingClientRect().left - base.left) / z : 0;
+      }));
       setSize({ w: el.offsetWidth, h: el.offsetHeight });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); clearTimeout(later); };
   }, [rows, edges, zoom, sides]);
 
   // Start fitted to the width on small screens (a phone can't show a wide family at full size).
@@ -411,16 +481,40 @@ function FamilyTree({ focusId }: { focusId: string }) {
   // Open centred: a tree wider than the page scrolls so its middle (the person in focus, when
   // there's room) is in the middle of the view, instead of starting at the left edge.
   const centredFor = useRef('');
+  const gliding = useRef(0); // until when cards are animating to new places
   useLayoutEffect(() => {
     const v = view.current, el = box.current;
     if (!v || !el || !size.w || centredFor.current === focusId) return;
     centredFor.current = focusId;
-    if (v.scrollWidth <= v.clientWidth + 2) return;
     const card = el.querySelector<HTMLElement>(`[data-pid="${focusId}"]`);
+    const snap = lastClick;
+    lastClick = null;
+    if (snap && snap.id === focusId && card) {
+      // Switched point of view by clicking someone: keep them where they were clicked, as far
+      // as scrolling allows, and let everyone else glide from their old place to their new one.
+      const r = card.getBoundingClientRect();
+      v.scrollLeft += r.left - snap.rects.get(focusId)!.left;
+      window.scrollBy(0, r.top - snap.rects.get(focusId)!.top);
+      gliding.current = performance.now() + 520;
+      for (const c of el.querySelectorAll<HTMLElement>('[data-pid]')) {
+        const was = snap.rects.get(c.dataset.pid!);
+        if (!was) { c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: 'ease-out' }); continue; }
+        const now = c.getBoundingClientRect();
+        const z = zoomRef.current;
+        const dx = (was.left - now.left) / z, dy = (was.top - now.top) / z;
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) c.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.2,.7,.2,1)' });
+      }
+      el.querySelector('.family-lines')?.animate([{ opacity: 0 }, { opacity: 0 }, { opacity: 1 }], { duration: 650 });
+      card.animate([{ boxShadow: '0 0 0 10px color-mix(in srgb, var(--c) 35%, transparent)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 1200, delay: 300, easing: 'ease-out' });
+      return;
+    }
+    if (v.scrollWidth <= v.clientWidth + 2) return;
     const vr = v.getBoundingClientRect();
     const mid = card ? card.getBoundingClientRect().left - vr.left + v.scrollLeft + card.getBoundingClientRect().width / 2 : v.scrollWidth / 2;
     v.scrollLeft = Math.max(0, mid - v.clientWidth / 2);
   }, [size, focusId]);
+
+
 
   // Two-finger pinch (phones) and Ctrl + scroll (computers) zoom the tree.
   useEffect(() => {
@@ -452,6 +546,9 @@ function FamilyTree({ focusId }: { focusId: string }) {
     ?? (g < 0 ? `${-g} generations up` : `${g} generations down`);
 
   const linkLabels = new Map(linksFor(db, focusId).map((l) => [l.other.id, l.label]));
+  const partnerPairs = new Set(edges.filter((e) => e.kind === 'partner').map((e) => [e.a, e.b].sort().join('|')));
+  // On your own tree the card just says "Grandmother"; on someone else's, "Julie’s Mother".
+  const relTo = (word: string) => (focusId === db.selfId ? word : `${focusName}’s ${word}`);
   // "Kim's Godchild" for chosen family linked to someone other than the focus.
   const chosenLabel = (id: string) => {
     const e = edges.find((x) => x.kind === 'chosen' && (x.a === id || x.b === id));
@@ -486,15 +583,15 @@ function FamilyTree({ focusId }: { focusId: string }) {
             // Square "bus" lines: down from the parents, across, down to the child.
             <path key={i} className={`side-${l.side}`} d={elbow(l.x1, l.y1, l.x2, l.y2, l.ym)} />
           ) : l.kind === 'sibling' ? (
-            <path key={i} className={`sibling side-${l.side}`} d={`M${l.x1},${l.y1} L${l.x1},${l.y1 - 12} L${l.x2},${l.y2 - 12} L${l.x2},${l.y2}`} />
+            <path key={i} className={`sibling side-${l.side}`} d={`M${l.x1},${l.y1} L${l.x1},${l.y1 - 7} L${l.x2},${l.y2 - 7} L${l.x2},${l.y2}`} />
           ) : (
             <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} className={`partner side-${l.side}`} />
           ),
         )}
       </svg>
-      {rows.map(({ g, ids, side }) => (
+      {rows.map(({ g, ids, side }, ri) => (
         <div className="family-row" key={g}>
-          <div className="gen-label muted small">{genName(g)}</div>
+          <div className="gen-label muted small" style={{ left: labelX[ri] ?? 0 }}>{genName(g)}</div>
           <div className="family-cards">
             {[...ids, ...(side.length && ids.length ? ['|'] : []), ...side].map((id) => {
               if (id === '|') return <span key="sep" className="chosen-sep" aria-hidden="true" />;
@@ -502,15 +599,19 @@ function FamilyTree({ focusId }: { focusId: string }) {
               const p = db.people.find((x) => x.id === id);
               if (!p) return null;
               const pos = isChosen || p.kind === 'pet' ? null : birthPosition(siblingGroup(db, id), p);
+              // Couples stand close; there's more room between one couple (or single) and the next.
+              const all = [...ids, ...side];
+              const prev = all[all.indexOf(id) - 1];
+              const newUnit = prev !== undefined && !partnerPairs.has([prev, id].sort().join('|'));
               return (
-                <button key={id} data-pid={id} className={`family-card side-${isChosen || p.kind === 'pet' ? 'none' : sideOf(id)} ${id === focusId ? 'focus' : ''} ${p.kind === 'pet' ? 'pet' : ''} ${isChosen ? 'chosen' : ''}`} onClick={() => (location.hash = `#/families/${id}`)}
-                  onDoubleClick={() => (location.hash = `#/person/${id}`)} title="Click to centre · double-click to open">
+                <button key={id} data-pid={id} className={`${newUnit ? 'unit-start ' : ''}family-card side-${isChosen || p.kind === 'pet' ? 'none' : sideOf(id)} ${id === focusId ? 'focus' : ''} ${p.kind === 'pet' ? 'pet' : ''} ${isChosen ? 'chosen' : ''}`} onClick={() => id !== focusId && switchTo(id)}
+                  onDoubleClick={() => (location.hash = `#/person/${id}`)} title={id === focusId ? 'Double-click to open their page' : `Click to see the family from ${p.firstName || displayName(p)}’s point of view · double-click to open their page`}>
                   <Avatar person={p} size={46} />
                   <strong className="fc-name">{displayName(p)}</strong>
                   <span className="fc-rel">
                     {id === focusId ? (id === db.selfId ? 'You' : 'Selected') : p.kind === 'pet' ? `${p.breed || p.species || 'Pet'}${ownersOf(id).length ? ` of ${ownersOf(id).join(' & ')}` : ''}`
-                      : linkLabels.get(id) ? `${focusName}’s ${linkLabels.get(id)}` : isChosen ? chosenLabel(id)
-                      : inferKinWord(db, focusId, id) ? `${focusName}’s ${inferKinWord(db, focusId, id)}` : '\u00a0'}
+                      : linkLabels.get(id) ? relTo(linkLabels.get(id)!) : isChosen ? chosenLabel(id)
+                      : inferKinWord(db, focusId, id) ? relTo(inferKinWord(db, focusId, id)!) : '\u00a0'}
                   </span>
                   <span className="muted small fc-meta">{[lifeYears(db, p) || ageText(db, p), pos].filter(Boolean).join(' · ') || '\u00a0'}</span>
                 </button>
@@ -560,10 +661,20 @@ function SideLegend({ db, focusId, sides }: { db: Database; focusId: string; sid
   items.push(['self', focusId === db.selfId ? 'You, your siblings and children' : `${focusName}, siblings and children`]);
   if (sides.mother) items.push(['mother', `${first(sides.mother)}’s side${focusId === db.selfId ? ' — your mother’s' : ''}`]);
   if (sides.partners.length && has('partner')) items.push(['partner', `${sides.partners.map(first).join(' & ')}’s family`]);
-  if (items.length < 2) return null;
+  if (has('unknown')) items.push(['unknown', 'Side not known yet — link them to a parent']);
   return (
-    <div className="side-legend small" aria-label="Sides of the family">
-      {items.map(([s, label]) => <span key={s} className={`side-chip side-${s}`}><i />{label}</span>)}
+    <div className="tree-legend small">
+      {items.length > 1 && (
+        <div className="side-legend" aria-label="Sides of the family">
+          {items.map(([s, label]) => <span key={s} className={`side-chip side-${s}`}><i />{label}</span>)}
+        </div>
+      )}
+      <div className="line-legend muted" aria-label="What the lines mean">
+        <span><svg width="34" height="14"><path d="M4 2 V7 H30 V12" /></svg>parent to child</span>
+        <span><svg width="34" height="14"><line className="thick" x1="2" y1="7" x2="32" y2="7" /></svg>married / partners</span>
+        <span><svg width="34" height="14"><path className="dash" d="M4 12 V5 H30 V12" /></svg>brothers &amp; sisters (no parents linked)</span>
+        <span><i className="dash-card" />pet or chosen family</span>
+      </div>
     </div>
   );
 }
@@ -600,13 +711,16 @@ export function FamilyView({ focusId }: { focusId?: string }) {
           <>
             <a className="button family-back" href="#/families">← Back to all families</a>
             <div className="row">
-              <h2>{focus.id === db.selfId ? 'Your family' : `Family of ${displayName(focus)}`}</h2>
+              <h2>{focus.id === db.selfId ? 'Your family' : `Family from ${focus.firstName || displayName(focus)}’s point of view`}</h2>
+              {focus.id !== db.selfId && db.selfId && yourFamily(db).has(focus.id) && (
+                <button className="small" onClick={() => switchTo(db.selfId!)} title="Show the family from your own point of view again">← Back to your view</button>
+              )}
               <span className="spacer" />
               {siblingGroup(db, focus.id).length > 1 && <button onClick={() => setOrdering(true)}>Birth order…</button>}
               <a className="button" href={`#/person/${focus.id}`}>Open {focus.firstName || 'person'}</a>
             </div>
             {ordering && <BirthOrderDialog personId={focus.id} onClose={() => setOrdering(false)} />}
-            <p className="muted small">Click anyone to centre the tree on them · double-click to open their page.</p>
+            <p className="muted small">Click anyone to see the family from their point of view — labels, generations and sides change to theirs · double-click to open their page.</p>
             <FamilyTree focusId={focus.id} />
           </>
         ) : null}

@@ -1,5 +1,5 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
-import { birthStart, genderOf, kinLinks, kinWord, typesFor, type Kin, type SuggestedLink } from './kinship';
+import { birthStart, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { nowStamp, uid } from './util';
@@ -265,9 +265,28 @@ export function addRelationship(fromId: string, toId: string, type: string, also
   });
 }
 
+/**
+ * She / he for one person. Links that call them by the other gender's word ("Stephanie is
+ * Larry's Brother", saved from an earlier guess) are corrected to match, in the same step.
+ */
+export function withGender(db: Database, personId: string, gender: 'f' | 'm' | undefined): Database {
+  const fixed = gender ? db.relationships.map((r) => (r.toId === personId && regender(r.type, gender) !== r.type ? { ...r, type: regender(r.type, gender) } : r)) : db.relationships;
+  const words = fixed.filter((r, i) => r !== db.relationships[i]).map((r) => r.type);
+  return {
+    ...db,
+    relationships: fixed,
+    relationshipTypes: [...db.relationshipTypes, ...typesFor(db, words)],
+    people: db.people.map((p) => (p.id === personId ? { ...p, gender, updatedAt: nowStamp() } : p)),
+  };
+}
+export function setGender(personId: string, gender: 'f' | 'm' | undefined) {
+  update((db) => withGender(db, personId, gender));
+}
+
 /** Add inferred family links (both directions), and any new relationship words, as one undo step. */
-export function acceptSuggestions(list: SuggestedLink[]) {
-  update((db) => {
+export function acceptSuggestions(list: SuggestedLink[], genders: Record<string, 'f' | 'm'> = {}) {
+  update((db0) => {
+    const db = Object.entries(genders).reduce((d, [id, g]) => withGender(d, id, g), db0);
     const rels = [...db.relationships];
     for (const s of list) {
       const pairId = uid();

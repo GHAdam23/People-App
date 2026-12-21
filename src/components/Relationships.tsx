@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { acceptSuggestions, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
-import { birthStart, guessType, suggestLinks, type SuggestedLink } from '../kinship';
+import { birthStart, genderedWord, genderOf, guessType, kinGendered, kinLinks, kinWord, suggestLinks, type SuggestedLink } from '../kinship';
 import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type LooseDate, matchPeople, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
 import { confetti } from '../confetti';
@@ -312,9 +312,10 @@ export function LinkForm({ person, onDone, initialStart }: {
 
   const save = () => {
     if (!target || !type.trim()) return;
-    const t = type.trim();
-    const inv = inverse.trim();
     const cur = getDB();
+    // "Sibling" for someone known to be a she is saved as "Sister" (and the other way round).
+    const t = genderedWord(type.trim(), genderOf(cur, target.id));
+    const inv = genderedWord(inverse.trim(), genderOf(cur, person.id));
     // Remember new relationship words for next time.
     const add = [];
     if (!cur.relationshipTypes.some((r) => r.name.toLowerCase() === t.toLowerCase())) add.push({ name: t, inverse: inv, family, generation: family ? guessType(t).generation : 0 });
@@ -437,6 +438,10 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
   const accept = (xs: SuggestedLink[]) => acceptSuggestions(xs);
   const isAre = (id: string) => (id === db.selfId ? 'are' : 'is');
   const whose = (id: string) => (id === db.selfId ? 'your' : `${name(id)}’s`);
+  // Not known whether they're a she or a he: offer both words (Sister / Brother) instead of
+  // guessing; the choice is remembered on their page.
+  const pickGender = (s: SuggestedLink): ('f' | 'm')[] | null =>
+    s.kin && kinGendered(s.kin) && !genderOf(db, s.bId) && db.people.find((p) => p.id === s.bId)?.kind !== 'pet' ? ['f', 'm'] : null;
   const sure = list.filter((s) => !s.likely);
   const asks = list.filter((s) => s.likely);
   return (
@@ -451,9 +456,12 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
         {asks.map((s) => (
           <li key={s.key} className="suggest-ask">
             <span className="suggest-text">{s.bId === db.selfId ? 'Are you' : `Is ${name(s.bId)}`} {s.aId === db.selfId ? 'your' : `${name(s.aId)}’s`} <strong>{s.aToB}</strong>?
-              <span className="muted small"> ({askWhy(s, name, whose)})</span></span>
+              <span className="muted small"> ({askWhy(db, s, name, whose)})</span></span>
             <span className="suggest-actions">
-              <button className="small primary" onClick={() => accept([s])}>Yes</button>
+              {pickGender(s) ? pickGender(s)!.map((g) => (
+                <button key={g} className="small primary" title={`Yes — and remember ${name(s.bId)} is ${g === 'f' ? 'a woman' : 'a man'}`}
+                  onClick={() => acceptSuggestions([{ ...s, aToB: kinWord(s.kin!, g) }], { [s.bId]: g })}>Yes, {kinWord(s.kin!, g)}</button>
+              )) : <button className="small primary" onClick={() => accept([s])}>Yes</button>}
               {s.alts?.map((a) => (
                 <button key={a.label} className="small" onClick={() => accept([{ ...s, aToB: a.aToB, bToA: a.bToA }])}>{a.label}</button>
               ))}
@@ -466,7 +474,10 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
             <span className="suggest-text">{name(s.bId)} {isAre(s.bId)} {whose(s.aId)} <strong>{s.aToB}</strong>
               <span className="muted small"> (via {s.via === db.selfId ? "you" : name(s.via)})</span></span>
             <span className="suggest-actions">
-              <button className="small primary" onClick={() => accept([s])}>Add</button>
+              {pickGender(s) ? pickGender(s)!.map((g) => (
+                <button key={g} className="small primary" title={`Add — and remember ${name(s.bId)} is ${g === 'f' ? 'a woman' : 'a man'}`}
+                  onClick={() => acceptSuggestions([{ ...s, aToB: kinWord(s.kin!, g) }], { [s.bId]: g })}>{kinWord(s.kin!, g)}</button>
+              )) : <button className="small primary" onClick={() => accept([s])}>Add</button>}
               <button className="small" title="Don’t suggest this again" onClick={() => dismissSuggestion(s.key)}>Not right</button>
             </span>
           </li>
@@ -476,11 +487,11 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
   );
 }
 
-/** Why we're asking: "married to Tom", "Kim's other parent". */
-function askWhy(s: SuggestedLink, name: (id: string) => string, whose: (id: string) => string): string {
-  const w = s.aToB.toLowerCase();
-  if (/spouse|wife|husband/.test(w)) return `both are parents of ${s.via === s.aId ? 'them' : name(s.via)}`;
-  if (/child|son|daughter/.test(w)) return `${whose(s.via)} child`.replace(/^your/, 'Your');
-  return `${whose(s.via)} spouse or partner`.replace(/^your/, 'Your');
+/** Why we're asking: "both are parents of Max", "Janet is your Grandmother". */
+function askWhy(db: Database, s: SuggestedLink, name: (id: string) => string, whose: (id: string) => string): string {
+  if (/spouse|wife|husband/i.test(s.aToB)) return `both are parents of ${s.via === db.selfId ? 'you' : name(s.via)}`;
+  const l = kinLinks(db, s.via).find((x) => x.otherId === s.bId);
+  const who = s.bId === db.selfId ? 'you are' : `${name(s.bId)} is`;
+  return l ? `${who} ${whose(s.via)} ${kinWord(l.kin, genderOf(db, s.bId))}` : `through ${name(s.via)}`;
 }
 
