@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDB } from '../store';
 import type { Database, Person } from '../types';
 import { genderOf, inferKinWord, kinLinks, kinOf, type Kin } from '../kinship';
-import { ageText, birthPosition, displayName, isOlder, lifeYears, siblingGroup } from '../util';
+import { ageText, birthPosition, displayName, fullNameIn, shortNameIn, isOlder, lifeYears, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
 import { linksFor, SuggestedLinks } from './Relationships';
 import { Avatar } from './ui';
-import { PawIcon, RingIcon } from './icons';
+import { PawIcon } from './icons';
+import { FamilyMap, familyHouseholds, type FamilyMapData } from './FamilyMap';
 
 interface FamilyGraph {
   members: Map<string, number>; // personId → generation (0 = focus)
@@ -99,7 +100,7 @@ export function yourFamily(db: Database): Map<string, string> {
 
 /** All family groups (connected through family links), largest first. */
 export type FamilyBranch = { name: string; people: Person[]; focus: Person; size: number; pets: number; married: boolean; linked: boolean };
-export type FamilyGroup = { focus: Person; size: number; pets: number; name: string; people: Person[]; branches: FamilyBranch[] };
+export type FamilyGroup = { focus: Person; size: number; pets: number; name: string; people: Person[]; branches: FamilyBranch[]; map: FamilyMapData };
 
 /** The surname someone was born with: their first (oldest) previous name, else their name now. */
 const birthSurname = (p: Person) => ((p.previousNames || [])[0]?.lastName || p.lastName || '').trim();
@@ -168,7 +169,13 @@ export function familyGroups(db: Database): FamilyGroup[] {
     }).filter((b2) => b2.size > 0 || b2.pets > 0);
     const named = branches.filter((b2) => b2.name);
     const title = named.length > 1 ? named.slice(0, 3).map((b2) => b2.name).join(' · ') + (named.length > 3 ? ` + ${named.length - 3}` : '') : named[0]?.name || displayName(oldest(people));
-    out.push({ focus: oldest(people), size: humans.length, pets: people.length - humans.length, name: title, people, branches });
+    const map = familyHouseholds(db, people, members);
+    // Name the family after its households' surnames, the most common first.
+    const count = new Map<string, number>();
+    humans.forEach((x) => { const n = birthSurname(x); if (n) count.set(n, (count.get(n) || 0) + 1); });
+    const hn = [...new Set(map.households.flatMap((h) => h.name.split(' · ')))].sort((x, y) => (count.get(y) || 0) - (count.get(x) || 0));
+    const name = hn.length ? hn.slice(0, 3).join(' · ') + (hn.length > 3 ? ` + ${hn.length - 3}` : '') : title;
+    out.push({ focus: oldest(people), size: humans.length, pets: people.length - humans.length, name, people, branches, map });
   }
   return out.sort((a, b) => b.size - a.size);
 }
@@ -176,13 +183,14 @@ export function familyGroups(db: Database): FamilyGroup[] {
 const PETS_ROW = 99;
 
 /** Which side of the family someone is on, seen from the person in focus. */
-export type Side = 'father' | 'mother' | 'self' | 'partner' | 'unknown';
-const SIDE_RANK: Record<Side, number> = { father: 0, self: 1, mother: 2, partner: 3, unknown: 4 };
+export type Side = 'father' | 'mother' | 'self' | 'partner' | 'inlaw' | 'unknown';
+const SIDE_RANK: Record<Side, number> = { father: 0, self: 1, mother: 2, partner: 3, inlaw: 4, unknown: 5 };
 /** How far a link carries a side: blood ties are nearer than step-family, which is nearer than marriage. */
 const tieCost = (k: Kin) =>
   ['spouse', 'partner', 'exspouse', 'inlaw', 'parentinlaw', 'childinlaw', 'siblinginlaw'].includes(k) ? 3
   : ['stepparent', 'stepchild', 'stepsibling'].includes(k) ? 2 : 1;
 /** Links that stay in your own line: your siblings, children and their families. */
+const MARRIAGE: Kin[] = ['spouse', 'partner', 'exspouse', 'childinlaw'];
 const OWN_LINE: Kin[] = ['child', 'grandchild', 'greatgrandchild', 'sibling', 'stepchild', 'stepsibling', 'niecenephew', 'childinlaw', 'spouse', 'partner', 'exspouse'];
 
 /**
@@ -215,10 +223,15 @@ export function familySides(db: Database, members: Map<string, number>, focusId:
   for (const par of [father, mother]) if (par) for (const l of nb(par)) {
     if ((l.kin === 'child' || l.kin === 'stepchild') && !side.has(l.otherId)) { side.set(l.otherId, 'self'); q.push(l.otherId); }
   }
+  // Someone who married into your line (a son-in-law) is on it, but their own brothers and
+  // sisters aren't — from them only their children follow.
+  const married = new Set<string>();
   while (q.length) {
     const id = q.shift()!;
     for (const l of nb(id)) {
       if (side.has(l.otherId) || !OWN_LINE.includes(l.kin) || (members.get(l.otherId) ?? 0) < (members.get(focusId) ?? 0)) continue;
+      if (married.has(id) && l.kin !== 'child' && l.kin !== 'stepchild') continue;
+      if (MARRIAGE.includes(l.kin)) married.add(l.otherId);
       side.set(l.otherId, 'self');
       q.push(l.otherId);
     }
@@ -228,15 +241,21 @@ export function familySides(db: Database, members: Map<string, number>, focusId:
   // to her brother-in-law.
   const dist = new Map<string, number>();
   const heap: [number, string, Side][] = [];
-  const grow = () => {
+  const grow = (onlyNew = false) => {
+    const placed = new Set(side.keys());
     while (heap.length) {
       heap.sort((x, y) => x[0] - y[0]);
       const [d, id, s] = heap.shift()!;
       if (d > (dist.get(id) ?? Infinity)) continue;
       for (const l of nb(id)) {
         if (l.otherId === focusId || (side.has(l.otherId) && !dist.has(l.otherId))) continue;
+        // Second pass: only people no side has reached yet (never re-colour someone placed —
+        // e.g. an uncle-by-marriage linked straight to you as "Uncle" stays on his side).
+        if (onlyNew && placed.has(l.otherId)) continue;
         const nd = d + tieCost(l.kin);
-        if (nd < (dist.get(l.otherId) ?? Infinity)) { dist.set(l.otherId, nd); side.set(l.otherId, s); heap.push([nd, l.otherId, s]); }
+        // Second pass from your own line: your children's in-laws aren't your blood line.
+        const s2: Side = onlyNew && s === 'self' ? 'inlaw' : s;
+        if (nd < (dist.get(l.otherId) ?? Infinity)) { dist.set(l.otherId, nd); side.set(l.otherId, s2); heap.push([nd, l.otherId, s2]); }
       }
     }
   };
@@ -248,7 +267,7 @@ export function familySides(db: Database, members: Map<string, number>, focusId:
   grow();
   // People reached only through someone already placed (your child's in-laws…) join that side.
   for (const [id, s] of side) if (id !== focusId && !dist.has(id)) { dist.set(id, 0); heap.push([0, id, s]); }
-  grow();
+  grow(true);
   // Anyone left is linked only to the person in focus ("Janet is Adam's Grandmother", with no
   // link to Adam's mother): a group of them goes to the side whose surnames they share
   // (maiden names count), or stays "side not known" — grey — until they're linked to a parent.
@@ -423,7 +442,9 @@ function FamilyTree({ focusId }: { focusId: string }) {
   const db = useDB();
   const { members, edges, chosen } = useMemo(() => buildFamily(db, focusId), [db, focusId]);
   const focus = db.people.find((p) => p.id === focusId)!;
-  const focusName = focus.firstName || displayName(focus);
+  // Short names on cards (first name unless someone in the family shares it); the heading uses the full name.
+  const short = (p: Person) => shortNameIn(db.people.filter((x) => members.has(x.id)), p);
+  const focusName = short(focus);
   const box = useRef<HTMLDivElement>(null); // the zoomed tree (cards + lines)
   const view = useRef<HTMLDivElement>(null); // the scrolling window onto it
   // Zoom: phones start zoomed out to fit the width; − / + / Fit, pinch, or Ctrl + scroll.
@@ -612,11 +633,11 @@ function FamilyTree({ focusId }: { focusId: string }) {
     const otherId = e.a === id ? e.b : e.a;
     const other = db.people.find((p) => p.id === otherId);
     const l = linksFor(db, otherId).find((x) => x.other.id === id);
-    return other && l ? `${other.firstName || displayName(other)}’s ${l.label}` : '';
+    return other && l ? `${short(other)}’s ${l.label}` : '';
   };
   const ownersOf = (petId: string) => edges.filter((e) => e.kind === 'pet' && (e.a === petId || e.b === petId))
     .map((e) => (e.a === petId ? e.b : e.a)).filter((id) => !petIds(db).has(id))
-    .map((id) => db.people.find((p) => p.id === id)?.firstName).filter(Boolean);
+    .map((id) => db.people.find((p) => p.id === id)).filter((p): p is Person => !!p).map(short);
 
   return (
     <>
@@ -661,7 +682,7 @@ function FamilyTree({ focusId }: { focusId: string }) {
               const newUnit = prev !== undefined && !partnerPairs.has([prev, id].sort().join('|'));
               return (
                 <button key={id} data-pid={id} className={`${newUnit ? 'unit-start ' : ''}family-card side-${isChosen || p.kind === 'pet' ? 'none' : sideOf(id)} ${id === focusId ? 'focus' : ''} ${p.kind === 'pet' ? 'pet' : ''} ${isChosen ? 'chosen' : ''}`} onClick={() => id !== focusId && switchTo(id)}
-                  onDoubleClick={() => (location.hash = `#/person/${id}`)} title={id === focusId ? 'Double-click to open their page' : `Click to see the family from ${p.firstName || displayName(p)}’s point of view · double-click to open their page`}>
+                  onDoubleClick={() => (location.hash = `#/person/${id}`)} title={id === focusId ? 'Double-click to open their page' : `Click to see the family from ${fullNameIn(db.people, p)}’s point of view · double-click to open their page`}>
                   <Avatar person={p} size={46} />
                   <strong className="fc-name">{displayName(p)}</strong>
                   <span className="fc-rel">
@@ -709,7 +730,7 @@ function elbow(x1: number, y1: number, x2: number, y2: number, ym = y2 - 20): st
 
 /** Colour key: "Tom's side (father)", "Julie's side (mother)"… only for sides that are there. */
 function SideLegend({ db, focusId, sides }: { db: Database; focusId: string; sides: ReturnType<typeof familySides> }) {
-  const first = (id?: string) => { const p = id && db.people.find((x) => x.id === id); return p ? p.firstName || displayName(p) : ''; };
+  const first = (id?: string) => { const p = id && db.people.find((x) => x.id === id); return p ? shortNameIn(db.people.filter((x) => sides.side.has(x.id)), p) : ''; };
   const has = (s: Side) => [...sides.side.values()].filter((x) => x === s).length > 0;
   const focusName = first(focusId);
   const items: [Side, string][] = [];
@@ -717,6 +738,7 @@ function SideLegend({ db, focusId, sides }: { db: Database; focusId: string; sid
   items.push(['self', focusId === db.selfId ? 'You, your siblings and children' : `${focusName}, siblings and children`]);
   if (sides.mother) items.push(['mother', `${first(sides.mother)}’s side${focusId === db.selfId ? ' — your mother’s' : ''}`]);
   if (sides.partners.length && has('partner')) items.push(['partner', `${sides.partners.map(first).join(' & ')}’s family`]);
+  if (has('inlaw')) items.push(['inlaw', focusId === db.selfId ? 'Your family’s in-laws' : `${focusName}’s family’s in-laws`]);
   if (has('unknown')) items.push(['unknown', 'Side not known yet — link them to a parent']);
   return (
     <div className="tree-legend small">
@@ -745,47 +767,34 @@ export function FamilyView({ focusId }: { focusId?: string }) {
       {!focus && (
         <div className="family-intro">
           <h1 className="page-title">Families</h1>
-          <p className="muted small">Built from family links (spouse, parent, child, sibling…). Tap a bubble to open its tree. Edit relationship words in <a href="#/lists">Tags &amp; types</a>.</p>
+          <p className="muted small">Each bubble is a household — a couple (or single parent) and their children, named by both partners’ family names. Lines show where each partner grew up. Tap a household to open its tree. Edit relationship words in <a href="#/lists">Tags &amp; types</a>.</p>
           {groups.length === 0 && <p className="muted">No families yet — link family members on a person’s page.</p>}
         </div>
       )}
       {!focus && <div className="family-bubbles">
-        {groups.map((g, gi) => {
-          // One bubble per family branch (birth surname); branches joined by marriage touch,
-          // with a ring between them. A family with one surname is a single bubble.
-          const parts = g.branches.filter((b) => b.size > 0).length > 1 ? g.branches.filter((b) => b.size > 0) : [{ name: g.name, people: g.people, focus: g.focus, size: g.size, pets: g.pets, married: false, linked: false }];
-          return (
-            <div key={g.focus.id} className={`family-cluster ${parts.length > 1 ? 'multi' : ''}`} title={parts.length > 1 ? `${g.size} people in one family, joined by marriage` : undefined}>
-              {parts.length > 1 && <div className="fc-title">One family · {g.size} people</div>}
-              <div className="fc-bubbles">
-                {parts.map((b, i) => {
-                  const shown = b.people.filter((x) => x.kind !== 'pet').slice(0, 5);
-                  const big = Math.round(150 + Math.min(70, b.size * 8));
-                  return (
-                    <span key={b.name + i} className="fc-part">
-                      {i > 0 && (b.married || b.linked
-                        ? <span className={`fc-join ${b.married ? 'married' : ''}`} title={b.married ? 'Joined by marriage' : 'Related by birth'}>{b.married ? <RingIcon size={18} /> : '·'}</span>
-                        : <span className="fc-gap" />)}
-                      <a href={`#/families/${b.focus.id}`} className={`family-bubble fb-${(gi * 2 + i) % 6}`}
-                        style={{ ['--i' as string]: gi + i, width: big, height: big }} title={`${b.name || 'Family'} · ${b.size} ${b.size === 1 ? 'person' : 'people'} — open the tree`}>
-                        <span className="fb-faces">{shown.map((x) => <Avatar key={x.id} person={x} size={36} />)}</span>
-                        <span className="fb-name">{b.name || displayName(b.focus)}</span>
-                        <span className="fb-count">{b.size} {b.size === 1 ? 'person' : 'people'}{b.pets ? <> · {b.pets} <PawIcon size={13} /></> : ''}</span>
-                      </a>
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+        {groups.map((g, gi) => g.map.households.length ? (
+          <section key={g.focus.id} className="family-group card">
+            <header className="fg-head">
+              <h2>{g.name}</h2>
+              <span className="muted small">{g.size} {g.size === 1 ? 'person' : 'people'}{g.pets ? <> · {g.pets} <PawIcon size={13} /></> : ''} · {g.map.households.length} {g.map.households.length === 1 ? 'household' : 'households'}</span>
+            </header>
+            <FamilyMap data={g.map} colorBase={gi * 2} />
+          </section>
+        ) : (
+          <a key={g.focus.id} href={`#/families/${g.focus.id}`} className={`family-bubble fb-${(gi * 2) % 6}`}
+            style={{ ['--i' as string]: gi }} title={`${g.name} · ${g.size} people — open the tree`}>
+            <span className="fb-faces">{g.people.filter((x) => x.kind !== 'pet').slice(0, 5).map((x) => <Avatar key={x.id} person={x} size={36} />)}</span>
+            <span className="fb-name">{g.name}</span>
+            <span className="fb-count">{g.size} {g.size === 1 ? 'person' : 'people'}{g.pets ? <> · {g.pets} <PawIcon size={13} /></> : ''}</span>
+          </a>
+        ))}
       </div>}
       {focus && <div className="family-main card">
         {focus ? (
           <>
             <a className="button family-back" href="#/families">← Back to all families</a>
             <div className="row">
-              <h2>{focus.id === db.selfId ? 'Your family' : `Family from ${focus.firstName || displayName(focus)}’s point of view`}</h2>
+              <h2>{focus.id === db.selfId ? 'Your family' : `Family from ${fullNameIn(db.people, focus)}’s point of view`}</h2>
               {focus.id !== db.selfId && db.selfId && yourFamily(db).has(focus.id) && (
                 <button className="small" onClick={() => switchTo(db.selfId!)} title="Show the family from your own point of view again">← Back to your view</button>
               )}

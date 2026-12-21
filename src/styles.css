@@ -1452,3 +1452,50 @@ input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--mute
 @media (max-width: 760px) { .sv-grid, .sv-grid.sv-dates { grid-template-columns: 1fr; } }
 .sv2 .search-results { width: 100%; max-width: none; }
 @media (max-width: 760px) { .sv-when .row { flex-wrap: wrap; } .sv-when select { flex-basis: 100%; } }
+
+/* v3.6: in-laws of your own line (your children's spouses' families). */
+.family-tree, .side-legend { --side-inlaw: #c27c0e; }
+.side-chip.side-inlaw { --c: var(--side-inlaw); }
+.family-card.side-inlaw { --c: var(--side-inlaw); }
+.family-lines .side-inlaw { stroke: var(--side-inlaw); }
+
+/* v3.6: Families page — one map per family, a bubble per household. */
+.family-bubbles:has(.family-group) { flex-direction: column; align-items: stretch; }
+.family-group { padding: 16px 18px 18px; overflow-x: auto; }
+.fg-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.fg-head h2 { margin: 0; font-size: 1.2rem; }
+.family-map { position: relative; display: flex; flex-direction: column; gap: 46px; align-items: center; min-width: min-content; padding: 6px 4px; }
+.fm-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.fm-lines path { fill: none; stroke: color-mix(in srgb, var(--muted) 55%, transparent); stroke-width: 2; }
+.fm-row { display: flex; gap: 18px; justify-content: center; align-items: flex-start; position: relative; z-index: 1; }
+.fm-house {
+  --b: #a9c7ff; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 16px 12px; min-width: 170px; max-width: 300px;
+  border-radius: 28px; color: var(--text); text-decoration: none; text-align: center;
+  background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 45%), color-mix(in srgb, var(--b) 30%, var(--panel));
+  border: 1.5px solid color-mix(in srgb, var(--b) 75%, transparent);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--b) 30%, transparent); transition: transform 0.15s, box-shadow 0.15s;
+}
+.fm-house:hover { text-decoration: none; transform: translateY(-2px); box-shadow: 0 12px 28px color-mix(in srgb, var(--b) 45%, transparent); }
+.fm-house.fb-0 { --b: #a9c7ff; } .fm-house.fb-1 { --b: #b5e6c8; } .fm-house.fb-2 { --b: #ffd4a8; }
+.fm-house.fb-3 { --b: #d9c9ff; } .fm-house.fb-4 { --b: #ffc9dc; } .fm-house.fb-5 { --b: #bfe9ef; }
+.fm-house.ex { border-style: dashed; }
+.fm-name { font-family: var(--brand-font); font-weight: 800; font-size: 1.02rem; line-height: 1.15; }
+.fm-couple { display: flex; align-items: flex-start; justify-content: center; }
+.fm-partner { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 650; }
+.fm-partner + .fm-partner { margin-left: 6px; }
+.fm-join { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--panel); color: #c58a00; box-shadow: 0 1px 4px rgba(15, 27, 61, 0.15); margin-right: 4px; font-weight: 800; font-size: 0.8rem; }
+.fm-join.ex { color: var(--muted); font-size: 0.95rem; }
+.fm-ex { font-size: 0.7rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.fm-kids { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--b) 70%, transparent); width: 100%; }
+.fm-kid { display: inline-flex; align-items: center; gap: 4px; font-size: 0.76rem; color: var(--muted); font-weight: 600; }
+.fm-others { margin-top: 4px; text-align: center; max-width: 640px; }
+@media (prefers-color-scheme: dark) {
+  .fm-house { background: color-mix(in srgb, var(--b) 18%, var(--panel)); }
+}
+:root[data-theme="dark"] .fm-house { background: color-mix(in srgb, var(--b) 18%, var(--panel)); }
+@media (max-width: 700px) {
+  .fm-row { gap: 10px; }
+  .fm-house { min-width: 140px; padding: 8px 10px 10px; }
+  .family-map { gap: 34px; align-items: flex-start; }
+}
+.family-bubbles > .family-group { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }

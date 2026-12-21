@@ -188,6 +188,23 @@ export function displayName(p: Person): string {
   return p.nickname ? `${base} “${p.nickname}”` : base;
 }
 
+/** Full name, with the birth year (or a short note) added when someone else has the same name. */
+export function fullNameIn(people: Person[], p: Person): string {
+  const plain = (x: Person) => [x.firstName, x.lastName].filter(Boolean).join(' ') || displayName(x);
+  const base = plain(p);
+  const same = people.filter((x) => x.id !== p.id && plain(x) === base);
+  if (!same.length) return base;
+  const year = p.birthday && !p.birthday.startsWith('--') ? p.birthday.slice(0, 4) : '';
+  return year ? `${base} (b. ${year})` : base;
+}
+
+/** First name when it is the only one like it among `people`, otherwise the full name. */
+export function shortNameIn(people: Person[], p: Person): string {
+  if (!p.firstName) return displayName(p);
+  const clash = people.some((x) => x.id !== p.id && x.firstName.trim().toLowerCase() === p.firstName.trim().toLowerCase());
+  return clash ? fullNameIn(people, p) : p.firstName;
+}
+
 export function initials(p: Person): string {
   return ((p.firstName[0] || '') + (p.lastName[0] || '')).toUpperCase() || '?';
 }
