@@ -762,32 +762,55 @@ export function FamilyView({ focusId }: { focusId?: string }) {
   const groups = useMemo(() => familyGroups(db), [db]);
   const focus = focusId ? db.people.find((p) => p.id === focusId) : undefined;
   const [ordering, setOrdering] = useState(false);
+  // One family at a time opens from its bubble into its households; remembered for this tab,
+  // so coming back from a tree finds it still open.
+  const [openGroup, setOpenGroup] = useState<string | null>(() => sessionStorage.getItem('people.familyOpen'));
+  const toggle = (id: string) => {
+    const next = openGroup === id ? null : id;
+    setOpenGroup(next);
+    if (next) sessionStorage.setItem('people.familyOpen', next); else sessionStorage.removeItem('people.familyOpen');
+    if (next) requestAnimationFrame(() => document.getElementById(`fam-${next}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+  };
   return (
     <div className={`family-view ${focus ? 'has-focus' : 'bubbles-only'}`}>
       {!focus && (
         <div className="family-intro">
           <h1 className="page-title">Families</h1>
-          <p className="muted small">Each bubble is a household — a couple (or single parent) and their children, named by both partners’ family names. Lines show where each partner grew up. Tap a household to open its tree. Edit relationship words in <a href="#/lists">Tags &amp; types</a>.</p>
+          <p className="muted small">Tap a family to open it into its households — each couple (or single parent) with their children, named by both partners’ family names, with lines to where each partner grew up. Tap a household to open its tree. Edit relationship words in <a href="#/lists">Tags &amp; types</a>.</p>
           {groups.length === 0 && <p className="muted">No families yet — link family members on a person’s page.</p>}
         </div>
       )}
       {!focus && <div className="family-bubbles">
-        {groups.map((g, gi) => g.map.households.length ? (
-          <section key={g.focus.id} className="family-group card">
-            <header className="fg-head">
-              <h2>{g.name}</h2>
-              <span className="muted small">{g.size} {g.size === 1 ? 'person' : 'people'}{g.pets ? <> · {g.pets} <PawIcon size={13} /></> : ''} · {g.map.households.length} {g.map.households.length === 1 ? 'household' : 'households'}</span>
-            </header>
-            <FamilyMap data={g.map} colorBase={gi * 2} />
-          </section>
-        ) : (
-          <a key={g.focus.id} href={`#/families/${g.focus.id}`} className={`family-bubble fb-${(gi * 2) % 6}`}
-            style={{ ['--i' as string]: gi }} title={`${g.name} · ${g.size} people — open the tree`}>
-            <span className="fb-faces">{g.people.filter((x) => x.kind !== 'pet').slice(0, 5).map((x) => <Avatar key={x.id} person={x} size={36} />)}</span>
+        {groups.map((g, gi) => {
+          const count = <>{g.size} {g.size === 1 ? 'person' : 'people'}{g.pets ? <> · {g.pets} <PawIcon size={13} /></> : ''}</>;
+          const hh = g.map.households.length;
+          if (hh && openGroup === g.focus.id) return (
+            <section key={g.focus.id} className="family-group card" id={`fam-${g.focus.id}`}>
+              <header className="fg-head">
+                <h2>{g.name}</h2>
+                <span className="muted small">{count} · {hh} {hh === 1 ? 'household' : 'households'} — tap a household to open its tree</span>
+                <span className="spacer" />
+                <button className="small" onClick={() => toggle(g.focus.id)} title="Shrink back to a bubble">Shrink ↙</button>
+              </header>
+              <FamilyMap data={g.map} colorBase={gi * 2} />
+            </section>
+          );
+          // Faces: the oldest households' couples first.
+          const faces = [...new Map([...g.map.households].sort((a, b) => a.gen - b.gen).flatMap((h) => h.partners).concat(g.people.filter((x) => x.kind !== 'pet')).map((x) => [x.id, x])).values()].slice(0, 4);
+          const size = Math.round(140 + Math.min(40, g.size * 2.5));
+          const inner = <>
+            <span className="fb-faces">{faces.map((x) => <Avatar key={x.id} person={x} size={30} />)}</span>
             <span className="fb-name">{g.name}</span>
-            <span className="fb-count">{g.size} {g.size === 1 ? 'person' : 'people'}{g.pets ? <> · {g.pets} <PawIcon size={13} /></> : ''}</span>
-          </a>
-        ))}
+            <span className="fb-count">{count}{hh > 1 ? ` · ${hh} households` : ''}</span>
+          </>;
+          return hh ? (
+            <button key={g.focus.id} type="button" className={`family-bubble fb-${(gi * 2) % 6}`} style={{ ['--i' as string]: gi, width: size, height: size }}
+              onClick={() => toggle(g.focus.id)} title={`${g.name} · ${g.size} people — tap to see its households`} aria-expanded={false}>{inner}</button>
+          ) : (
+            <a key={g.focus.id} href={`#/families/${g.focus.id}`} className={`family-bubble fb-${(gi * 2) % 6}`}
+              style={{ ['--i' as string]: gi, width: size, height: size }} title={`${g.name} · ${g.size} people — open the tree`}>{inner}</a>
+          );
+        })}
       </div>}
       {focus && <div className="family-main card">
         {focus ? (

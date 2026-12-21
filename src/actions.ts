@@ -266,10 +266,11 @@ export function addRelationship(fromId: string, toId: string, type: string, also
 }
 
 /**
- * She / he for one person. Links that call them by the other gender's word ("Stephanie is
- * Larry's Brother", saved from an earlier guess) are corrected to match, in the same step.
+ * She / he / they for one person. Every standard word for them follows: "Sibling" becomes
+ * "Sister", a wrong guess ("Stephanie is Larry's Brother") is corrected, and "they" turns
+ * them back to neutral words — in the same undo step.
  */
-export function withGender(db: Database, personId: string, gender: 'f' | 'm' | undefined): Database {
+export function withGender(db: Database, personId: string, gender: 'f' | 'm' | 'x' | undefined): Database {
   const fixed = gender ? db.relationships.map((r) => (r.toId === personId && regender(r.type, gender) !== r.type ? { ...r, type: regender(r.type, gender) } : r)) : db.relationships;
   const words = fixed.filter((r, i) => r !== db.relationships[i]).map((r) => r.type);
   return {
@@ -279,7 +280,7 @@ export function withGender(db: Database, personId: string, gender: 'f' | 'm' | u
     people: db.people.map((p) => (p.id === personId ? { ...p, gender, updatedAt: nowStamp() } : p)),
   };
 }
-export function setGender(personId: string, gender: 'f' | 'm' | undefined) {
+export function setGender(personId: string, gender: 'f' | 'm' | 'x' | undefined) {
   update((db) => withGender(db, personId, gender));
 }
 
