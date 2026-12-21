@@ -394,6 +394,7 @@ Miscellaneous
 - [x] **She / He / Not set** for each person (edit mode, "Refer to them as"). Family words follow it (typing "Sibling" for a she saves "Sister"); choosing it corrects existing links that used the other word. Without it, a gender is read from links only when they all agree
 - [x] Suggestions for someone whose gender isn't known offer both words (Sister / Brother), and the choice is remembered
 - [x] No more "your mother is your cousin's aunt": a cousin's parent isn't assumed to be an aunt or uncle (cousins are often 2nd or 3rd cousins)
+- [x] Clicking someone in the tree shows the family **from their point of view** (labels, generations and sides become theirs; heading "Family from Julie's point of view"). The clicked card stays where you clicked it, the others glide to their new places and the lines fade back in; **← Back to your view** returns to your own tree. (Replaces "click to centre", which never actually centred anyone.)
 - [x] New questions: "Is Janet Julie's Mother? (Janet is your Grandmother)" — Yes / Mother-in-law / No — and the same for aunts and uncles (Yes / Sister-in-law / No); the reason in brackets names the link it came from; a sure link replaces a question about the same pair
 
 ### Ideas for next phases

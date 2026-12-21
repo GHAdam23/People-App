@@ -354,6 +354,17 @@ function orderRows(db: Database, members: Map<string, number>, edges: FamilyGrap
     .concat(pets.length ? [{ g: PETS_ROW, ids: pets.sort((a, b) => (a === focusId ? -1 : b === focusId ? 1 : 0)), side: [] as string[] }] : []);
 }
 
+/** Card positions just before a click switched the point of view (for keeping your place). */
+let lastClick: { id: string; rects: Map<string, DOMRect> } | null = null;
+
+/** Note where every card is, then show the family from `id`'s point of view. */
+function switchTo(id: string) {
+  const rects = new Map<string, DOMRect>();
+  document.querySelectorAll<HTMLElement>('.family-tree [data-pid]').forEach((c) => rects.set(c.dataset.pid!, c.getBoundingClientRect()));
+  lastClick = rects.has(id) ? { id, rects } : null;
+  location.hash = `#/families/${id}`;
+}
+
 function FamilyTree({ focusId }: { focusId: string }) {
   const db = useDB();
   const { members, edges, chosen } = useMemo(() => buildFamily(db, focusId), [db, focusId]);
@@ -385,7 +396,11 @@ function FamilyTree({ focusId }: { focusId: string }) {
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    let later = 0;
     const measure = () => {
+      // Cards still gliding to their new places: measure once they've arrived.
+      const wait = gliding.current - performance.now();
+      if (wait > 0) { clearTimeout(later); later = window.setTimeout(measure, wait + 20); return; }
       // Positions in the tree's own (unzoomed) pixels, so the lines scale with the cards.
       const z = zoomRef.current;
       const base = el.getBoundingClientRect();
@@ -453,7 +468,7 @@ function FamilyTree({ focusId }: { focusId: string }) {
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); clearTimeout(later); };
   }, [rows, edges, zoom, sides]);
 
   // Start fitted to the width on small screens (a phone can't show a wide family at full size).
@@ -466,16 +481,40 @@ function FamilyTree({ focusId }: { focusId: string }) {
   // Open centred: a tree wider than the page scrolls so its middle (the person in focus, when
   // there's room) is in the middle of the view, instead of starting at the left edge.
   const centredFor = useRef('');
+  const gliding = useRef(0); // until when cards are animating to new places
   useLayoutEffect(() => {
     const v = view.current, el = box.current;
     if (!v || !el || !size.w || centredFor.current === focusId) return;
     centredFor.current = focusId;
-    if (v.scrollWidth <= v.clientWidth + 2) return;
     const card = el.querySelector<HTMLElement>(`[data-pid="${focusId}"]`);
+    const snap = lastClick;
+    lastClick = null;
+    if (snap && snap.id === focusId && card) {
+      // Switched point of view by clicking someone: keep them where they were clicked, as far
+      // as scrolling allows, and let everyone else glide from their old place to their new one.
+      const r = card.getBoundingClientRect();
+      v.scrollLeft += r.left - snap.rects.get(focusId)!.left;
+      window.scrollBy(0, r.top - snap.rects.get(focusId)!.top);
+      gliding.current = performance.now() + 520;
+      for (const c of el.querySelectorAll<HTMLElement>('[data-pid]')) {
+        const was = snap.rects.get(c.dataset.pid!);
+        if (!was) { c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: 'ease-out' }); continue; }
+        const now = c.getBoundingClientRect();
+        const z = zoomRef.current;
+        const dx = (was.left - now.left) / z, dy = (was.top - now.top) / z;
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) c.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.2,.7,.2,1)' });
+      }
+      el.querySelector('.family-lines')?.animate([{ opacity: 0 }, { opacity: 0 }, { opacity: 1 }], { duration: 650 });
+      card.animate([{ boxShadow: '0 0 0 10px color-mix(in srgb, var(--c) 35%, transparent)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 1200, delay: 300, easing: 'ease-out' });
+      return;
+    }
+    if (v.scrollWidth <= v.clientWidth + 2) return;
     const vr = v.getBoundingClientRect();
     const mid = card ? card.getBoundingClientRect().left - vr.left + v.scrollLeft + card.getBoundingClientRect().width / 2 : v.scrollWidth / 2;
     v.scrollLeft = Math.max(0, mid - v.clientWidth / 2);
   }, [size, focusId]);
+
+
 
   // Two-finger pinch (phones) and Ctrl + scroll (computers) zoom the tree.
   useEffect(() => {
@@ -565,8 +604,8 @@ function FamilyTree({ focusId }: { focusId: string }) {
               const prev = all[all.indexOf(id) - 1];
               const newUnit = prev !== undefined && !partnerPairs.has([prev, id].sort().join('|'));
               return (
-                <button key={id} data-pid={id} className={`${newUnit ? 'unit-start ' : ''}family-card side-${isChosen || p.kind === 'pet' ? 'none' : sideOf(id)} ${id === focusId ? 'focus' : ''} ${p.kind === 'pet' ? 'pet' : ''} ${isChosen ? 'chosen' : ''}`} onClick={() => (location.hash = `#/families/${id}`)}
-                  onDoubleClick={() => (location.hash = `#/person/${id}`)} title="Click to centre · double-click to open">
+                <button key={id} data-pid={id} className={`${newUnit ? 'unit-start ' : ''}family-card side-${isChosen || p.kind === 'pet' ? 'none' : sideOf(id)} ${id === focusId ? 'focus' : ''} ${p.kind === 'pet' ? 'pet' : ''} ${isChosen ? 'chosen' : ''}`} onClick={() => id !== focusId && switchTo(id)}
+                  onDoubleClick={() => (location.hash = `#/person/${id}`)} title={id === focusId ? 'Double-click to open their page' : `Click to see the family from ${p.firstName || displayName(p)}’s point of view · double-click to open their page`}>
                   <Avatar person={p} size={46} />
                   <strong className="fc-name">{displayName(p)}</strong>
                   <span className="fc-rel">
@@ -672,13 +711,16 @@ export function FamilyView({ focusId }: { focusId?: string }) {
           <>
             <a className="button family-back" href="#/families">← Back to all families</a>
             <div className="row">
-              <h2>{focus.id === db.selfId ? 'Your family' : `Family of ${displayName(focus)}`}</h2>
+              <h2>{focus.id === db.selfId ? 'Your family' : `Family from ${focus.firstName || displayName(focus)}’s point of view`}</h2>
+              {focus.id !== db.selfId && db.selfId && yourFamily(db).has(focus.id) && (
+                <button className="small" onClick={() => switchTo(db.selfId!)} title="Show the family from your own point of view again">← Back to your view</button>
+              )}
               <span className="spacer" />
               {siblingGroup(db, focus.id).length > 1 && <button onClick={() => setOrdering(true)}>Birth order…</button>}
               <a className="button" href={`#/person/${focus.id}`}>Open {focus.firstName || 'person'}</a>
             </div>
             {ordering && <BirthOrderDialog personId={focus.id} onClose={() => setOrdering(false)} />}
-            <p className="muted small">Click anyone to centre the tree on them · double-click to open their page.</p>
+            <p className="muted small">Click anyone to see the family from their point of view — labels, generations and sides change to theirs · double-click to open their page.</p>
             <FamilyTree focusId={focus.id} />
           </>
         ) : null}
