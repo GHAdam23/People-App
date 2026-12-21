@@ -13,7 +13,8 @@ export type Kin =
   | 'godparent' | 'godchild'
   | 'pet' | 'owner';
 
-export type Gender = 'f' | 'm' | undefined;
+/** She / he / they ('x': neutral words always); undefined = not known. */
+export type Gender = 'f' | 'm' | 'x' | undefined;
 
 const GENERATION: Record<Kin, number> = {
   parent: -1, child: 1, sibling: 0, spouse: 0, partner: 0, exspouse: 0,
@@ -67,16 +68,27 @@ const WORDS: Record<Kin, [string, string, string]> = {
 export const kinGendered = (k: Kin) => WORDS[k][1] !== WORDS[k][2];
 
 /** A stored relationship word said for someone of gender `g`: "Brother" for a woman → "Sister". */
-export function regender(word: string, g: 'f' | 'm'): string {
+/** One of the standard words ("Brother", "Sibling") — not "Half-brother" or "Twin sister". */
+function canonical(word: string, k: Kin): boolean {
+  const w = word.trim().toLowerCase();
+  return WORDS[k].some((x) => x.toLowerCase() === w);
+}
+
+/**
+ * The word to use once someone's gender is set: "Sibling" or "Brother" for a woman → "Sister";
+ * for 'x' (they) → "Sibling". Words with more in them ("Half-brother") are left alone.
+ */
+export function regender(word: string, g: Exclude<Gender, undefined>): string {
   const k = parseKin(word);
-  if (!k || !k.gender || k.gender === g || !kinGendered(k.kin)) return word;
-  return kinWord(k.kin, g);
+  if (!k || !kinGendered(k.kin) || !canonical(word, k.kin)) return word;
+  const want = kinWord(k.kin, g);
+  return want.toLowerCase() === word.trim().toLowerCase() ? word : want;
 }
 
 /** A neutral word made specific when the gender is known: "Sibling" for a woman → "Sister". */
 export function genderedWord(word: string, g: Gender): string {
   const k = parseKin(word);
-  if (!g || !k || k.gender || !kinGendered(k.kin)) return word;
+  if (!g || g === 'x' || !k || k.gender || !kinGendered(k.kin) || !canonical(word, k.kin)) return word;
   return kinWord(k.kin, g);
 }
 

@@ -8,6 +8,7 @@ import { CakeIcon, itemLabel } from './Timeline';
 import { RingIcon } from './icons';
 import { Avatar } from './ui';
 import { ReachOut } from './Reminders';
+import { genderedWord, genderOf } from '../kinship';
 import { setQuery, resetQuery } from '../peopleQuery';
 import { openContactsImport } from './ContactsImport';
 import { openPeopleGrid } from './PeopleGrid';
@@ -85,7 +86,7 @@ function memories(db: Database): { today: Memory[]; week: Memory[] } {
     if (!r.start || (r.startPrecision && r.startPrecision !== 'day') || (r.pairId && r.fromId > r.toId)) continue;
     const a = byId.get(r.fromId), b = byId.get(r.toId);
     if (!a || !b) continue;
-    push(r.id, r.start, `${b.firstName || displayName(b)} became ${a.id === db.selfId ? 'your' : `${a.firstName}’s`} ${r.type.toLowerCase()}`, [a, b]);
+    push(r.id, r.start, `${b.firstName || displayName(b)} became ${a.id === db.selfId ? 'your' : `${a.firstName}’s`} ${genderedWord(r.type, genderOf(db, b.id)).toLowerCase()}`, [a, b]);
   }
   for (const p of db.people) {
     if (p.id === db.selfId || !p.createdAt) continue;

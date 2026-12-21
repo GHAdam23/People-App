@@ -1540,3 +1540,9 @@ button.family-bubble { font: inherit; cursor: pointer; }
 .family-bubble .fb-name { white-space: normal; max-width: 100%; text-wrap: balance; }
 .family-bubble .fb-faces .avatar + .avatar { margin-left: -3px; }
 @media (max-width: 700px) { .family-bubble .fb-count { font-size: 0.64rem; } }
+
+/* v3.7: quick she / he pick on a neutral family word */
+.link-list li { flex-wrap: wrap; }
+.gender-pick { flex-basis: 100%; display: flex; align-items: center; gap: 6px; padding: 0 0 4px 36px; color: var(--muted); }
+.gender-pick::before { content: 'Say:'; font-size: 0.75rem; }
+.gender-pick button.small { padding: 1px 8px; font-size: 0.78rem; }

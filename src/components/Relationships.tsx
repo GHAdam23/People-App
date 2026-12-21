@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { acceptSuggestions, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
+import { acceptSuggestions, setGender, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
 import { birthStart, genderedWord, genderOf, guessType, kinGendered, kinLinks, kinOf, type Kin, kinWord, suggestLinks, type SuggestedLink } from '../kinship';
@@ -29,14 +29,14 @@ export function linksFor(db: Database, personId: string): LinkView[] {
     const other = byId.get(r.toId);
     if (!other) continue;
     if (r.pairId) seenPairs.add(r.pairId);
-    out.push({ rel: r, other, label: r.type });
+    out.push({ rel: r, other, label: genderedWord(r.type, genderOf(db, other.id)) });
   }
   for (const r of db.relationships) {
     if (r.toId !== personId || (r.pairId && seenPairs.has(r.pairId))) continue;
     const other = byId.get(r.fromId);
     if (!other) continue;
     const inv = inverseOf(db, r.type);
-    out.push({ rel: r, other, label: inv || `(${displayName(other)}’s ${r.type})` });
+    out.push({ rel: r, other, label: inv ? genderedWord(inv, genderOf(db, other.id)) : `(${displayName(other)}’s ${r.type})` });
   }
   const rank = (l: LinkView) => {
     const kin = kinOf(db, l.label);
@@ -432,6 +432,20 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
                 {when && <span className="rel-when">{when}</span>}
               </button>
               <button className="icon" title="Remove link (both directions)" onClick={() => deleteRelationship(rel.id)}>×</button>
+              {(() => {
+                // A neutral word because we don't know if they're a she or a he: one tap picks the
+                // word, and every other family word for them follows (Aunt, Mother, Wife…).
+                const kin = kinOf(db, label);
+                if (!kin || !kinGendered(kin) || genderOf(db, other.id) || other.kind === 'pet') return null;
+                return (
+                  <span className="gender-pick small" title={`Sets ${other.firstName || displayName(other)} as she or he — their other family words follow`}>
+                    {(['f', 'm'] as const).map((g) => (
+                      <button key={g} className="small" onClick={() => setGender(other.id, g)}>{kinWord(kin, g)}</button>
+                    ))}
+                    <button className="small link-btn" title="Keep neutral words for them" onClick={() => setGender(other.id, 'x')}>neither</button>
+                  </span>
+                );
+              })()}
             </li>
           );
         })}
@@ -479,7 +493,7 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
       <ul>
         {asks.map((s) => (
           <li key={s.key} className="suggest-ask">
-            <span className="suggest-text">{s.bId === db.selfId ? 'Are you' : `Is ${name(s.bId)}`} {s.aId === db.selfId ? 'your' : `${name(s.aId)}’s`} <strong>{s.aToB}</strong>?
+            <span className="suggest-text">{s.bId === db.selfId ? 'Are you' : `Is ${name(s.bId)}`} {s.aId === db.selfId ? 'your' : `${name(s.aId)}’s`} <strong>{pickGender(s) ? `${kinWord(s.kin!, 'f')} or ${kinWord(s.kin!, 'm')}` : s.aToB}</strong>?
               <span className="muted small"> ({askWhy(db, s, name, whose)})</span></span>
             <span className="suggest-actions">
               {pickGender(s) ? pickGender(s)!.map((g) => (
@@ -487,7 +501,7 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
                   onClick={() => acceptSuggestions([{ ...s, aToB: kinWord(s.kin!, g) }], { [s.bId]: g })}>Yes, {kinWord(s.kin!, g)}</button>
               )) : <button className="small primary" onClick={() => accept([s])}>Yes</button>}
               {s.alts?.map((a) => (
-                <button key={a.label} className="small" onClick={() => accept([{ ...s, aToB: a.aToB, bToA: a.bToA }])}>{a.label}</button>
+                <button key={a.label} className="small" onClick={() => accept([{ ...s, aToB: genderedWord(a.aToB, genderOf(db, s.bId)), bToA: genderedWord(a.bToA, genderOf(db, s.aId)) }])}>{genderedWord(a.label, genderOf(db, s.bId))}</button>
               ))}
               <button className="small" title="They aren’t related that way — don’t ask again" onClick={() => dismissSuggestion(s.key)}>No</button>
             </span>
@@ -495,7 +509,7 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
         ))}
         {sure.map((s) => (
           <li key={s.key}>
-            <span className="suggest-text">{name(s.bId)} {isAre(s.bId)} {whose(s.aId)} <strong>{s.aToB}</strong>
+            <span className="suggest-text">{name(s.bId)} {isAre(s.bId)} {whose(s.aId)} <strong>{pickGender(s) ? `${kinWord(s.kin!, 'f')} or ${kinWord(s.kin!, 'm')}` : s.aToB}</strong>
               <span className="muted small"> (via {s.via === db.selfId ? "you" : name(s.via)})</span></span>
             <span className="suggest-actions">
               {pickGender(s) ? pickGender(s)!.map((g) => (

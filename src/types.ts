@@ -45,7 +45,7 @@ export interface Person {
   breed?: string;
   title: string; // Mr., Mrs., Dr., Professor…
   /** she / he, when set: picks Sister vs Brother, Mother vs Father in suggestions and the tree */
-  gender?: 'f' | 'm';
+  gender?: 'f' | 'm' | 'x';
   suffix: string; // Jr., III…
   /** false = known of but not met in person yet (e.g. a friend's spouse) */
   met: boolean;
