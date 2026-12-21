@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   addPersonPlace, addPersonTag, addPlace, addTagCategory, deletePerson, removePersonPlace, setLaneHidden, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
+  setGender,
 } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
 import { getDB, undo, useDB } from '../store';
@@ -507,6 +508,15 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   <TextField label="Last" value={person.lastName} onChange={(v) => set({ lastName: v })} />
                   <TextField label="Suffix" value={person.suffix} onChange={(v) => set({ suffix: v })} list="suffixes" placeholder="Jr.…" />
                   <TextField label="Nickname" value={person.nickname} onChange={(v) => set({ nickname: v })} />
+                  <div className="field gender-field">
+                    <span>Refer to them as</span>
+                    <div className="seg" role="radiogroup" aria-label="She or he" title="Picks the right family words for them — Sister or Brother, Mother or Father">
+                      {([['f', 'She'], ['m', 'He'], [undefined, 'Not set']] as const).map(([g, label]) => (
+                        <button key={label} role="radio" aria-checked={person.gender === g} className={person.gender === g ? 'on' : ''}
+                          onClick={() => setGender(person.id, g)}>{label}</button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
               {!isPet && <PreviousNamesEditor person={person} onChange={(previousNames) => set({ previousNames }, 'previousNames')} onChangeName={() => setRenaming(true)} />}

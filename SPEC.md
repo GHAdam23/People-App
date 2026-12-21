@@ -385,6 +385,17 @@ Miscellaneous
 - [x] New logo: three simple smiling shapes — a big blue circle, an orange rounded square and a small green arch — on a white tile; PNG icons regenerated
 - [x] **Family tree with sides**: father's side on the left in blue, mother's side on the right in red, you with your siblings and children in teal in the middle, a partner's family in purple; a colour key names each side ("Tom's side — your father's"). Cards are upright (photo, name, relationship in the side's colour, age / years); parent-child lines are square "bus" lines in the side's colour, each family on its own track; the father and mother stand together in the middle, and in-laws stand on the outside of the sibling they married
 
+### Version 3.4 — done (Dec 2026)
+- [x] Family tree sides: blood ties count before marriage (an aunt stays on her sister's side even when also linked to her brother-in-law); people reached only through someone already placed join that side; people linked only to you (e.g. "Janet is Adam's Grandmother" with no link to his mother) go to the side whose surnames they share, maiden names included, or show grey as **side not known yet**
+- [x] Tree cards: text wraps instead of overflowing; on your own tree the card says just "Grandmother" (others: "Julie's Mother"); couples stand close with more room between one couple and the next
+- [x] Generation labels sit just above each row's first card
+- [x] Lines: dashed sister/brother brackets run close to the cards, parent lines on their own tracks higher up, so they no longer share a route
+- [x] Legend: the side colours, plus what the lines mean (parent to child, married / partners, brothers & sisters with no parents linked, dashed card = pet or chosen family)
+- [x] **She / He / Not set** for each person (edit mode, "Refer to them as"). Family words follow it (typing "Sibling" for a she saves "Sister"); choosing it corrects existing links that used the other word. Without it, a gender is read from links only when they all agree
+- [x] Suggestions for someone whose gender isn't known offer both words (Sister / Brother), and the choice is remembered
+- [x] No more "your mother is your cousin's aunt": a cousin's parent isn't assumed to be an aunt or uncle (cousins are often 2nd or 3rd cousins)
+- [x] New questions: "Is Janet Julie's Mother? (Janet is your Grandmother)" — Yes / Mother-in-law / No — and the same for aunts and uncles (Yes / Sister-in-law / No); the reason in brackets names the link it came from; a sure link replaces a question about the same pair
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

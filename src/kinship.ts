@@ -63,6 +63,23 @@ const WORDS: Record<Kin, [string, string, string]> = {
   owner: ['Owner', 'Owner', 'Owner'],
 };
 
+/** Does this relationship have different words for women and men (Sister / Brother)? */
+export const kinGendered = (k: Kin) => WORDS[k][1] !== WORDS[k][2];
+
+/** A stored relationship word said for someone of gender `g`: "Brother" for a woman → "Sister". */
+export function regender(word: string, g: 'f' | 'm'): string {
+  const k = parseKin(word);
+  if (!k || !k.gender || k.gender === g || !kinGendered(k.kin)) return word;
+  return kinWord(k.kin, g);
+}
+
+/** A neutral word made specific when the gender is known: "Sibling" for a woman → "Sister". */
+export function genderedWord(word: string, g: Gender): string {
+  const k = parseKin(word);
+  if (!g || !k || k.gender || !kinGendered(k.kin)) return word;
+  return kinWord(k.kin, g);
+}
+
 export function kinWord(k: Kin, g: Gender): string {
   const w = WORDS[k];
   return g === 'f' ? w[1] : g === 'm' ? w[2] : w[0];
@@ -131,6 +148,7 @@ const TITLE_M = /^(mr|fr)\.?$/i;
 /** Gender as far as the data says (how others refer to them, or their title). */
 export function genderOf(db: Database, personId: string): Gender {
   const p = db.people.find((x) => x.id === personId);
+  if (p?.gender) return p.gender;
   if (p?.title && TITLE_F.test(p.title)) return 'f';
   if (p?.title && TITLE_M.test(p.title)) return 'm';
   let f = 0, m = 0;
@@ -140,7 +158,8 @@ export function genderOf(db: Database, personId: string): Gender {
     if (g === 'f') f++;
     else if (g === 'm') m++;
   }
-  return f > m ? 'f' : m > f ? 'm' : undefined;
+  // Only when the words agree: mixed signals (a link saved the wrong way round) say nothing.
+  return f && !m ? 'f' : m && !f ? 'm' : undefined;
 }
 
 /** What `otherId` is to `personId`, by kin (both stored directions considered). */
@@ -170,7 +189,8 @@ const COMPOSE: Partial<Record<Kin, Partial<Record<Kin, Kin>>>> = {
   grandparent: { parent: 'greatgrandparent' },
   grandchild: { sibling: 'grandchild', child: 'greatgrandchild' },
   auntuncle: { child: 'cousin' },
-  cousin: { sibling: 'cousin', parent: 'auntuncle' },
+  // (A cousin's parent isn't always your aunt or uncle: "cousin" is often a 2nd or 3rd cousin.)
+  cousin: { sibling: 'cousin' },
   niecenephew: { sibling: 'niecenephew' },
 };
 
@@ -203,6 +223,8 @@ export interface SuggestedLink {
   bId: string;
   /** what b is to a, and what a is to b */
   aToB: string;
+  /** the kind of link b is to a (for offering Sister / Brother when b's gender isn't known) */
+  kin?: Kin;
   bToA: string;
   via: string; // person id the inference went through
   /** Usually right but worth asking ("is your father's wife also your mother?"), with other answers. */
@@ -218,7 +240,13 @@ const LIKELY: Partial<Record<Kin, Partial<Record<Kin, { kin: Kin; alts: Kin[] }>
   // my parent's spouse/partner is probably my other parent
   parent: { spouse: { kin: 'parent', alts: ['stepparent'] }, partner: { kin: 'parent', alts: ['stepparent'] } },
   // the other parent of my child is probably my spouse
-  child: { parent: { kin: 'spouse', alts: ['partner', 'exspouse'] } },
+  // the other parent of my child is probably my spouse; my child's grandparent is probably my
+  // parent (or my spouse's); my child's aunt or uncle is probably my sibling (or my spouse's)
+  child: {
+    parent: { kin: 'spouse', alts: ['partner', 'exspouse'] },
+    grandparent: { kin: 'parent', alts: ['parentinlaw'] },
+    auntuncle: { kin: 'sibling', alts: ['siblinginlaw'] },
+  },
   // my spouse's child is probably my child too
   spouse: { child: { kin: 'child', alts: ['stepchild'] } },
   partner: { child: { kin: 'child', alts: ['stepchild'] } },
@@ -248,12 +276,14 @@ export function suggestLinks(db: Database, personIds?: string[]): SuggestedLink[
         const likely = k ? undefined : LIKELY[a]?.[b];
         if (!k && !likely) continue;
         const key = suggestionKey(p.id, y);
-        if (linked.has(key) || dismissed.has(key) || out.has(key)) continue;
+        // A sure link replaces a question about the same pair; otherwise the first one found stays.
+        if (linked.has(key) || dismissed.has(key) || (out.has(key) && (likely || !out.get(key)!.likely))) continue;
         const gy = genderOf(db, y), gp = genderOf(db, p.id);
         const kk = (k || likely!.kin);
         out.set(key, {
           key, aId: p.id, bId: y, via: x,
           aToB: kinWord(kk, gy),
+          kin: kk,
           bToA: kinWord(INVERSE[kk], gp),
           ...(likely ? {
             likely: true,
