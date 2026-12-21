@@ -510,8 +510,8 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   <TextField label="Nickname" value={person.nickname} onChange={(v) => set({ nickname: v })} />
                   <div className="field gender-field">
                     <span>Refer to them as</span>
-                    <div className="seg" role="radiogroup" aria-label="She, he or they" title="Picks the family words for them — Sister or Brother, Mother or Father; They keeps neutral words (Sibling, Parent)">
-                      {([['f', 'She'], ['m', 'He'], ['x', 'They'], [undefined, 'Not set']] as const).map(([g, label]) => (
+                    <div className="seg" role="radiogroup" aria-label="She, he or other" title="Picks the family words for them — Sister or Brother, Mother or Father; Other keeps neutral words (Sibling, Parent)">
+                      {([['f', 'She'], ['m', 'He'], ['x', 'Other'], [undefined, 'Not set']] as const).map(([g, label]) => (
                         <button key={label} role="radio" aria-checked={person.gender === g} className={person.gender === g ? 'on' : ''}
                           onClick={() => setGender(person.id, g)}>{label}</button>
                       ))}

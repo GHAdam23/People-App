@@ -419,7 +419,7 @@ Miscellaneous
 - [x] Dialogs no longer close on a stray Escape or click outside once you've worked in them: a "Close …? Anything not saved here will be lost" prompt asks first (Keep working / Close anyway; Escape again keeps working). An untouched dialog still closes straight away; the × and Cancel buttons close as before
 - [x] Families page starts as small bubbles (6–8 to a screen): family names, a few faces, people and household counts. Tapping one opens it in place into the household map (Shrink to close; remembered while you visit trees); tapping a household opens its tree. A family with no couples or parents linked opens its tree directly
 - [x] **Gendered family words by default.** A neutral word ("Spouse", "Sibling", "Parent-in-law") shows as Wife / Brother / Father-in-law wherever the person's gender is known (set on their page, or clear from their other links). Linked people with a neutral word and no gender known get a quick "Say: Sister · Brother · neither" pick; suggestions ask "Is Sam David's Daughter or Son?" with a button for each. Either choice sets the person's gender, and every standard word for them follows (Aunt, Mother, Wife…) in one undo step. "Half-brother", "Twin sister" and other custom words are left as typed
-- [x] "Refer to them as" now has **She / He / They / Not set**; They keeps neutral words (Sibling, Parent, Spouse) everywhere
+- [x] "Refer to them as" now has **She / He / Other / Not set**; Other (a catch-all) keeps neutral words (Sibling, Parent, Spouse) everywhere
 
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
