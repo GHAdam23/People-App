@@ -160,7 +160,8 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
                       <span className={`ci-badge b-${st}`}>{STATUS_TEXT[st]}</span>
                     </div>
                   </div>
-                  <label className="ci-match small">
+                  <label className={`ci-match small ${original ? (c.matchId ? 'is-match merging' : 'is-match') : ''}`}>
+                    {original && <span className="ci-match-note">⚠ Already in People App{c.matchId ? ' — merging' : ' — kept separate'}</span>}
                     {original ? (
                       <select value={c.matchId} onChange={(e) => setContact(c.key, (x) => rematch(x, e.target.value))}>
                         <option value={original.id}>Merge into {displayName(original)}</option>

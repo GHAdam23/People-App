@@ -15,6 +15,7 @@ import {
 import { download, fmtBytes, fmtStamp, tagCategories, tagsLaneName, todayISO } from '../util';
 import { peopleToCsv } from './SearchView';
 import { Section } from './ui';
+import { APP_BUILT, APP_COMMIT, APP_VERSION, fetchLiveVersion, type LiveVersion } from '../version';
 import { TRASH_DAYS, TrashDialog } from './Trash';
 import { disableDrive, driveAvailable, enableDrive, signIn, syncNow, useDrive } from '../drive';
 import { getTheme, setTheme, type Theme } from '../theme';
@@ -327,6 +328,31 @@ function TrashSection() {
   );
 }
 
+/** Which version this is, and whether the website has a newer one — for helping someone out. */
+function VersionSection() {
+  const [live, setLive] = useState<LiveVersion | null | undefined>(undefined);
+  const check = () => { setLive(undefined); fetchLiveVersion().then(setLive); };
+  useEffect(check, []);
+  const built = new Date(APP_BUILT);
+  const newer = live && (live.version !== APP_VERSION || (live.commit && APP_COMMIT && live.commit !== APP_COMMIT));
+  return (
+    <Section title="App version">
+      <div className="version-line">
+        <strong className="version-num">Version {APP_VERSION}</strong>
+        {APP_COMMIT && <code className="muted small" title="The exact build">{APP_COMMIT}</code>}
+        <span className="muted small">built {built.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+      </div>
+      <p className={`small version-status ${newer ? 'stale' : live ? 'ok' : ''}`}>
+        {live === undefined ? 'Checking for updates…'
+          : live === null ? 'Couldn’t check for updates (offline?).'
+          : newer ? <>A newer version is out: <strong>{live.version}</strong>{live.commit ? ` (${live.commit})` : ''}. <button className="small primary" onClick={() => location.reload()}>Reload to update</button></>
+          : '✓ This is the latest version.'}
+        {live !== undefined && !newer && <button className="small link-btn" onClick={check}>Check again</button>}
+      </p>
+    </Section>
+  );
+}
+
 function AppearanceSection() {
   const [t, setT] = useState<Theme>(getTheme());
   const prefs = usePrefs();
@@ -405,6 +431,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
       {page === 'settings' ? (
         <>
           <h1 className="page-title">Settings</h1>
+          <VersionSection />
           <DataSection />
           <TrashSection />
           <AppearanceSection />

@@ -2,21 +2,57 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { DatePrecision, LabeledValue, Person } from '../types';
 import { formatLooseDate, initials, parseLooseDate, uid, type LooseDate } from '../util';
 
+/**
+ * A dialog. Escape or a click outside never closes it straight away once you've worked in it
+ * (typed, clicked, picked): it asks first, so one stray key can't throw work away. The ×
+ * button and the dialog's own buttons close it as before.
+ */
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; className?: string }) {
+  const backdrop = useRef<HTMLDivElement>(null);
+  const touched = useRef(false);
+  const [asking, setAskingState] = useState(false);
+  const askingRef = useRef(false);
+  const setAsking = (v: boolean) => { askingRef.current = v; setAskingState(v); };
+  const onClose = useRef(props.onClose);
+  onClose.current = props.onClose;
+  const tryClose = () => (touched.current ? setAsking(true) : onClose.current());
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Only the dialog on top answers (a dialog opened from another one).
+      const all = document.querySelectorAll('.modal-backdrop');
+      if (all[all.length - 1] !== backdrop.current) return;
+      e.preventDefault();
+      if (askingRef.current) setAsking(false);
+      else tryClose();
+    };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [props.onClose]);
+  }, []);
+  const touch = () => { touched.current = true; };
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <div className={`modal ${props.wide ? 'wide' : ''} ${props.className || ''}`} role="dialog" aria-label={props.title}>
+    <div className="modal-backdrop" ref={backdrop} onMouseDown={(e) => e.target === e.currentTarget && tryClose()}>
+      <div className={`modal ${props.wide ? 'wide' : ''} ${props.className || ''}`} role="dialog" aria-label={props.title}
+        onInput={touch} onChange={touch} onPointerDown={(e) => !(e.target as HTMLElement).closest('.modal-head') && touch()}
+        onKeyDown={(e) => e.key !== 'Escape' && e.key !== 'Tab' && touch()}>
         <div className="modal-head">
           <h2>{props.title}</h2>
           <button className="icon" onClick={props.onClose} aria-label="Close">×</button>
         </div>
         <div className="modal-body">{props.children}</div>
         {props.footer && <div className="modal-foot">{props.footer}</div>}
+        {asking && (
+          <div className="modal-confirm" role="alertdialog" aria-label="Close this window?" onPointerDown={(e) => e.stopPropagation()}>
+            <div className="mc-box">
+              <strong>Close “{props.title}”?</strong>
+              <p className="muted small">Anything not saved here will be lost.</p>
+              <div className="row">
+                <button className="primary" autoFocus onClick={() => setAsking(false)}>Keep working</button>
+                <button className="danger" onClick={() => { setAsking(false); props.onClose(); }}>Close anyway</button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1460,7 +1460,6 @@ input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--mute
 .family-lines .side-inlaw { stroke: var(--side-inlaw); }
 
 /* v3.6: Families page — one map per family, a bubble per household. */
-.family-bubbles:has(.family-group) { flex-direction: column; align-items: stretch; }
 .family-group { padding: 16px 18px 18px; overflow-x: auto; }
 .fg-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .fg-head h2 { margin: 0; font-size: 1.2rem; }
@@ -1492,10 +1491,52 @@ input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--mute
 @media (prefers-color-scheme: dark) {
   .fm-house { background: color-mix(in srgb, var(--b) 18%, var(--panel)); }
 }
-:root[data-theme="dark"] .fm-house { background: color-mix(in srgb, var(--b) 18%, var(--panel)); }
 @media (max-width: 700px) {
   .fm-row { gap: 10px; }
   .fm-house { min-width: 140px; padding: 8px 10px 10px; }
   .family-map { gap: 34px; align-items: flex-start; }
 }
 .family-bubbles > .family-group { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* v3.7: version in Settings */
+.version-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.version-num { font-size: 1.1rem; }
+.version-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; }
+.version-status.ok { color: var(--green); }
+.version-status.stale { color: var(--orange); font-weight: 600; }
+.link-btn { background: none; border: none; color: var(--accent); padding: 0 4px; text-decoration: underline; cursor: pointer; }
+
+/* v3.7: "Close this window?" before Escape / click-outside throws work away */
+.modal { position: relative; }
+.modal-confirm { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: color-mix(in srgb, var(--panel) 70%, transparent); border-radius: inherit; backdrop-filter: blur(2px); }
+.mc-box { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; box-shadow: 0 14px 40px rgba(15, 27, 61, 0.25); max-width: 340px; display: flex; flex-direction: column; gap: 6px; }
+.mc-box p { margin: 0 0 6px; }
+.mc-box .row { gap: 8px; justify-content: flex-end; }
+
+/* v3.7: contacts import — a match with someone already in the app stands out in yellow. */
+.ci-match.is-match { display: flex; flex-direction: column; gap: 4px; background: #fff4b8; border: 1.5px solid #f2c200; border-radius: 10px; padding: 6px 8px; }
+.ci-match.is-match select { background: #fffbe0; border-color: #e0b400; font-weight: 650; }
+.ci-match.is-match:not(.merging) { background: #fffbe6; border-style: dashed; }
+.ci-match-note { font-size: 0.74rem; font-weight: 800; color: #8a6400; text-transform: uppercase; letter-spacing: 0.03em; }
+@media (prefers-color-scheme: dark) {
+  .ci-match.is-match, .ci-match.is-match:not(.merging) { background: #4a3d00; border-color: #c9a000; }
+  .ci-match.is-match select { background: #3a3000; color: #fff3c4; }
+  .ci-match-note { color: #ffd84d; }
+}
+
+/* v3.7: families start as small bubbles (6–8 to a screen); one opens into its households. */
+.family-bubbles > .family-group { flex: 1 1 100%; order: 0; animation: fam-open 0.25s ease-out; }
+@keyframes fam-open { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+button.family-bubble { font: inherit; cursor: pointer; }
+.family-bubble { padding: 14px; gap: 4px; }
+.family-bubble .fb-name { font-size: 0.98rem; line-height: 1.15; overflow-wrap: anywhere; }
+.family-bubble .fb-count { font-size: 0.74rem; line-height: 1.2; }
+.fg-head .spacer { flex: 1; }
+@media (max-width: 700px) {
+  .family-bubble { width: 132px !important; height: 132px !important; padding: 10px; }
+  .family-bubble .fb-faces .avatar { width: 24px !important; height: 24px !important; font-size: 0.62rem !important; }
+  .family-bubble .fb-name { font-size: 0.85rem; }
+}
+.family-bubble .fb-name { white-space: normal; max-width: 100%; text-wrap: balance; }
+.family-bubble .fb-faces .avatar + .avatar { margin-left: -3px; }
+@media (max-width: 700px) { .family-bubble .fb-count { font-size: 0.64rem; } }
