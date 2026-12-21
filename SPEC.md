@@ -397,6 +397,16 @@ Miscellaneous
 - [x] Clicking someone in the tree shows the family **from their point of view** (labels, generations and sides become theirs; heading "Family from Julie's point of view"). The clicked card stays where you clicked it, the others glide to their new places and the lines fade back in; **← Back to your view** returns to your own tree. (Replaces "click to centre", which never actually centred anyone.)
 - [x] New questions: "Is Janet Julie's Mother? (Janet is your Grandmother)" — Yes / Mother-in-law / No — and the same for aunts and uncles (Yes / Sister-in-law / No); the reason in brackets names the link it came from; a sure link replaces a question about the same pair
 
+### Version 3.5 — done (Dec 2026)
+- [x] Family tree: more height between parallel horizontal lines (each family's track up to 14px apart); generation labels sit to the left of each row's first card, centred on it, never across a line; "Fit" leaves room for them
+- [x] Pets: "Is Rex Sara's Pet too? (Rex is your Pet)" — a pet of your spouse or partner is suggested as theirs
+- [x] Timeline: someone who passed away with no date no longer has relationship bars running to today — the bar stops at the last date known for them, faded, labelled "until ? (passed away, date not known)"
+- [x] Search knows family words: "family", "relative", "mom", "dad", "grandma", "aunt", "cousin", "in-law", "sister"… find the people who are that to you (linked directly or worked out through the family)
+- [x] People list and results show the worked-out relationship too ("Family · your Grandmother" via your mother)
+- [x] Families page: pastel bubbles; a family with several surnames is shown as one group of bubbles, one per **branch** (birth surname — a recorded maiden name puts someone with the family they were born into), a ring between branches joined by marriage, a dot where they're related by birth; each bubble opens the tree at that branch's oldest member. Family names come from these branches ("Rollin · Eklund · Olson")
+- [x] Softer "Family" glow on contact pages
+- [x] **Find people** page restructured: filters run across the top in a compact block (tags, locations, life events, relationship; dates and birthday month; Met / Show / Living / Photo as quick toggles; Flagged), and the results fill the page below as cards — name, relationship or place met, tags and why they matched — with Edit in grid, Export, Share, Tag all and Count by above them
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

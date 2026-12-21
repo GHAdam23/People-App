@@ -1390,3 +1390,65 @@ input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--mute
 .line-legend path.dash { stroke-dasharray: 3 3; stroke-width: 1.8; }
 .line-legend .dash-card { display: inline-block; width: 20px; height: 14px; border: 1.5px dashed var(--muted); border-radius: 4px; }
 .gender-field .seg { align-self: flex-start; width: auto; }
+
+/* v3.5 — more room between parallel lines; generation labels sit to the left of each row's first card */
+.family-tree { gap: 80px; padding-top: 10px; padding-left: 150px; padding-right: 20px; }
+.family-row .gen-label { top: 50%; transform: translate(calc(-100% - 14px), -50%); white-space: normal; width: max-content; max-width: 130px; text-align: right; line-height: 1.25; background: none; padding: 0; }
+
+/* v3.5 — family bubbles: pastel, one bubble per branch (birth surname), joined by marriage */
+.family-bubbles { gap: 30px 40px; }
+.family-cluster { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.family-cluster.multi { padding: 10px 14px 14px; border-radius: 120px; background: color-mix(in srgb, var(--panel) 60%, transparent); }
+.fc-title { font-size: 0.78rem; color: var(--muted); font-weight: 700; letter-spacing: 0.02em; }
+.fc-bubbles { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; }
+.fc-part { display: inline-flex; align-items: center; }
+.fc-join { width: 34px; height: 34px; margin: 0 -10px; z-index: 2; display: inline-grid; place-items: center; border-radius: 50%; background: var(--panel); color: var(--muted); box-shadow: 0 2px 8px rgba(15, 27, 61, 0.12); font-weight: 800; }
+.fc-join.married { color: #c58a00; }
+.family-bubble:nth-child(n) { flex: none; }
+.family-bubble {
+  --b: #a9c7ff;
+  background:
+    radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 38%),
+    radial-gradient(circle at 50% 55%, color-mix(in srgb, var(--b) 30%, #fff), color-mix(in srgb, var(--b) 62%, #fff) 100%);
+  border: 1px solid color-mix(in srgb, var(--b) 75%, #fff);
+  box-shadow: inset -6px -8px 18px color-mix(in srgb, var(--b) 30%, transparent), 0 8px 22px color-mix(in srgb, var(--b) 30%, transparent);
+}
+.family-bubble.fb-0 { --b: #a9c7ff; }
+.family-bubble.fb-1 { --b: #b5e6c8; }
+.family-bubble.fb-2 { --b: #ffd4a8; }
+.family-bubble.fb-3 { --b: #d9c9ff; }
+.family-bubble.fb-4 { --b: #ffc9dc; }
+.family-bubble.fb-5 { --b: #bfe9ef; }
+.family-bubble:hover { box-shadow: inset -6px -8px 18px color-mix(in srgb, var(--b) 34%, transparent), 0 12px 30px color-mix(in srgb, var(--b) 45%, transparent); }
+.fb-name { font-weight: 800; }
+@media (prefers-color-scheme: dark) {
+  .family-bubble { background: radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 38%), radial-gradient(circle at 50% 55%, color-mix(in srgb, var(--b) 14%, var(--panel)), color-mix(in srgb, var(--b) 32%, var(--panel)) 100%); border-color: color-mix(in srgb, var(--b) 45%, transparent); }
+}
+
+/* Softer "Family" labels */
+.family-glow .glow-word { font-weight: 600; box-shadow: 0 0 0 1px color-mix(in srgb, var(--green) 25%, transparent), 0 0 6px color-mix(in srgb, var(--green) 18%, transparent); text-shadow: none; background: color-mix(in srgb, var(--green) 9%, transparent); }
+.fc-gap { width: 10px; }
+
+/* v3.5 — Find people: filters across the top, results below in a grid */
+.search-view.sv2 { display: flex; flex-direction: column; gap: 14px; grid-template-columns: none; }
+.sv-filters { display: flex; flex-direction: column; gap: 10px; position: static; }
+.sv-filters h2 { margin: 0; }
+.sv-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
+.sv-grid.sv-dates { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
+.sv-when .row { gap: 8px; }
+.sv-when .row > * { flex: 1; min-width: 0; }
+.sv-toggles { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.sv-seg { display: inline-flex; align-items: center; gap: 8px; }
+.sv-seg .seg button { padding: 3px 10px; font-size: 0.85rem; }
+.flag-toggle.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.results-head .total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
+.results-head .met-tally { display: inline-flex; gap: 12px; }
+.result-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.result-grid .result { height: 100%; border-radius: 12px; gap: 10px; }
+.result-grid .result-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.result-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.mini-tag { font-size: 0.72rem; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--c, var(--accent)) 16%, transparent); color: var(--text); border: 1px solid color-mix(in srgb, var(--c, var(--accent)) 40%, transparent); }
+@media (max-width: 1100px) { .sv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .sv-grid, .sv-grid.sv-dates { grid-template-columns: 1fr; } }
+.sv2 .search-results { width: 100%; max-width: none; }
+@media (max-width: 760px) { .sv-when .row { flex-wrap: wrap; } .sv-when select { flex-basis: 100%; } }

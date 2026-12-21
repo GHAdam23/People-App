@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { addTag, tagPeople } from '../actions';
 import { getDB, useDB } from '../store';
 import { isEmptyQuery, runQuery, type Hit, type Query } from '../search';
-import { resetQuery, setQuery, useQuery } from '../peopleQuery';
+import { filterCount, resetQuery, setQuery, useQuery } from '../peopleQuery';
+import { yourFamily } from './FamilyView';
 import type { Database, Person } from '../types';
 import { displayName, download, fmtDate, passedAway, previousNamesText, sortKey } from '../util';
 import { fmtRange, itemColor, itemLabel } from './Timeline';
@@ -98,125 +99,113 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
     return [...ys].sort((a, b) => b - a);
   })();
 
+  const family = yourFamily(db);
+  const tagsOf = (id: string) => [...new Set(db.timeline.filter((t) => t.personId === id && t.tagId).map((t) => t.tagId!))]
+    .map((tid) => db.tags.find((t) => t.id === tid)).filter(Boolean).slice(0, 3) as Database['tags'];
+  const filterTotal = filterCount(q);
+
   return (
-    <div className="search-view">
-      <div className="search-filters card">
-        <div className="row"><h2>Filters</h2><span className="spacer" />
+    <div className="search-view sv2">
+      {/* Filters across the top, compact; results get the room below. */}
+      <section className="sv-filters card">
+        <div className="row">
+          <h2>Find people</h2>
+          {filterTotal > 0 && <span className="badge">{filterTotal} filter{filterTotal === 1 ? '' : 's'}</span>}
+          <span className="spacer" />
           <button className="small clear-search" onClick={() => resetQuery()} disabled={!active}>✕ Clear search</button>
         </div>
-        <p className="muted small hide-narrow">The people list on the left shows everyone who matches. Type names or any text in its search box.</p>
         <label className="field narrow-only">
           <span>Name or any text</span>
           <input type="search" value={q.text} onChange={(e) => set({ text: e.target.value })}
-            placeholder="Name, place met, notes, favorites, phone…" />
+            placeholder="Name, place met, notes, favorites, “aunt”, “family”…" />
         </label>
-        <label className="field"><span>Tags</span>
-          <ChipPicker options={db.tags} selected={q.tagIds} onChange={(tagIds) => set({ tagIds })} placeholder="Any tag" />
-        </label>
-        <label className="field"><span>Locations</span>
-          <ChipPicker options={db.places} selected={q.placeIds} onChange={(placeIds) => set({ placeIds })} placeholder="Any location" />
-        </label>
-        <label className="field"><span>Life events</span>
-          <ChipPicker options={db.eventTypes.map((e) => ({ id: e, name: e }))} selected={q.eventTypes}
-            onChange={(eventTypes) => set({ eventTypes })} placeholder="Any event" />
-        </label>
-        <label className="field"><span>Relationship</span>
-          <ChipPicker options={db.relationshipTypes.map((e) => ({ id: e.name, name: e.name }))} selected={q.relTypes}
-            onChange={(relTypes) => set({ relTypes })} placeholder="Any relationship" />
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={q.flagged} onChange={(e) => set({ flagged: e.target.checked })} /> Flagged only ⚑
-        </label>
-
-        <fieldset className="field">
-          <span>Dates</span>
-          <select value={q.dateField} onChange={(e) => set({ dateField: e.target.value as Query['dateField'] })}>
-            <option value="timeline">On their timeline during…</option>
-            <option value="created">Added to the app during…</option>
-            <option value="edited">Last edited during…</option>
-            <option value="birthday">Born during…</option>
-          </select>
-          <div className="row">
-            <input value={q.from} onChange={(e) => set({ from: e.target.value })} placeholder="From, e.g. 2007" list="years" />
-            <input value={q.to} onChange={(e) => set({ to: e.target.value })} placeholder="To, e.g. 2008" list="years" />
-          </div>
-          <datalist id="years">{yearOptions.map((y) => <option key={y} value={y} />)}</datalist>
-          <span className="muted small">Type a year, a year-month, or a full date. One year alone (From 2007, To 2007) covers the whole year.</span>
-        </fieldset>
-
-        <div className="row">
+        <div className="sv-grid">
+          <label className="field"><span>Tags</span>
+            <ChipPicker options={db.tags} selected={q.tagIds} onChange={(tagIds) => set({ tagIds })} placeholder="Any tag" />
+          </label>
+          <label className="field"><span>Locations</span>
+            <ChipPicker options={db.places} selected={q.placeIds} onChange={(placeIds) => set({ placeIds })} placeholder="Any location" />
+          </label>
+          <label className="field"><span>Life events</span>
+            <ChipPicker options={db.eventTypes.map((e) => ({ id: e, name: e }))} selected={q.eventTypes}
+              onChange={(eventTypes) => set({ eventTypes })} placeholder="Any event" />
+          </label>
+          <label className="field"><span>Relationship</span>
+            <ChipPicker options={db.relationshipTypes.map((e) => ({ id: e.name, name: e.name }))} selected={q.relTypes}
+              onChange={(relTypes) => set({ relTypes })} placeholder="Any relationship" />
+          </label>
+        </div>
+        <div className="sv-grid sv-dates">
+          <fieldset className="field sv-when">
+            <span title="Type a year, a year-month, or a full date. One year alone (From 2007, To 2007) covers the whole year.">Dates</span>
+            <div className="row">
+              <select value={q.dateField} onChange={(e) => set({ dateField: e.target.value as Query['dateField'] })} aria-label="Which date">
+                <option value="timeline">On their timeline</option>
+                <option value="created">Added to the app</option>
+                <option value="edited">Last edited</option>
+                <option value="birthday">Born</option>
+              </select>
+              <input value={q.from} onChange={(e) => set({ from: e.target.value })} placeholder="From, e.g. 2007" list="years" aria-label="From" />
+              <input value={q.to} onChange={(e) => set({ to: e.target.value })} placeholder="To, e.g. 2008" list="years" aria-label="To" />
+            </div>
+            <datalist id="years">{yearOptions.map((y) => <option key={y} value={y} />)}</datalist>
+          </fieldset>
           <label className="field"><span>Birthday month</span>
             <select value={q.birthdayMonth} onChange={(e) => set({ birthdayMonth: Number(e.target.value) })}>
               <option value={0}>Any</option>
               {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
             </select>
           </label>
-          <label className="field"><span>Photo</span>
-            <select value={q.hasPhoto} onChange={(e) => set({ hasPhoto: e.target.value as Query['hasPhoto'] })}>
-              <option value="any">Any</option><option value="yes">Has photo</option><option value="no">No photo</option>
-            </select>
-          </label>
         </div>
-        <div className="row">
-          <label className="field"><span>Met</span>
-            <select value={q.met} onChange={(e) => set({ met: e.target.value as Query['met'] })}>
-              <option value="any">Any</option><option value="yes">Met</option><option value="no">Not met yet</option>
-            </select>
-          </label>
-          <label className="field"><span>Type</span>
-            <select value={q.kind} onChange={(e) => set({ kind: e.target.value as Query['kind'] })}>
-              <option value="any">People & pets</option><option value="person">People</option><option value="pet">Pets</option>
-            </select>
-          </label>
-          <label className="field"><span>Living</span>
-            <select value={q.living || 'any'} onChange={(e) => set({ living: e.target.value as Query['living'] })}>
-              <option value="any">Any</option><option value="living">Living</option><option value="remembered">Remembered (passed away)</option>
-            </select>
-          </label>
+        <div className="sv-toggles">
+          <Seg label="Met" value={q.met} onChange={(met) => set({ met })} options={[['any', 'Any'], ['yes', 'Met'], ['no', 'Not met yet']]} />
+          <Seg label="Show" value={q.kind} onChange={(kind) => set({ kind })} options={[['any', 'People & pets'], ['person', 'People'], ['pet', 'Pets']]} />
+          <Seg label="Living" value={q.living || 'any'} onChange={(living) => set({ living })} options={[['any', 'Any'], ['living', 'Living'], ['remembered', 'Remembered']]} />
+          <Seg label="Photo" value={q.hasPhoto} onChange={(hasPhoto) => set({ hasPhoto })} options={[['any', 'Any'], ['yes', 'Has photo'], ['no', 'No photo']]} />
+          <button className={`small flag-toggle ${q.flagged ? 'on' : ''}`} aria-pressed={q.flagged} onClick={() => set({ flagged: !q.flagged })}>⚑ Flagged only</button>
         </div>
         <a className="button narrow-only" href="#/people">Show {hits.length} {hits.length === 1 ? 'person' : 'people'}</a>
-      </div>
+      </section>
 
-      <div className="search-results">
+      <section className="search-results">
         <div className="results-head card">
           <div className="total">
             <strong>{hits.length}</strong> {active ? (hits.length === 1 ? 'person matches' : 'people match') : (hits.length === 1 ? 'person' : 'people')}
             {active && <span className="muted"> of {db.people.length}</span>}
-            {active && <button className="small clear-search" onClick={() => resetQuery()}>✕ Clear search</button>}
             {hits.length > 0 && (() => {
               const others = hits.filter((h) => h.person.id !== db.selfId);
               const met = others.filter((h) => h.person.met).length;
               const late = others.filter((h) => !h.person.met && passedAway(db, h.person.id)).length;
               const unmet = others.length - met - late;
               return (
-                <div className="met-tally">
+                <span className="met-tally">
                   <span className="tally met" title="Marked “Have met”">● {met} met</span>
                   <span className="tally unmet" title="Not met yet">○ {unmet} not met yet</span>
                   {late > 0 && <span className="tally muted" title="Passed away before you met">{late} passed away before meeting</span>}
-                </div>
+                </span>
               );
             })()}
           </div>
           <div className="row wrap">
-            <label className="inline">Count by
-              <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
-                <option value="none">—</option><option value="tag">Tag</option><option value="location">Location</option>
-                <option value="lastName">Last name</option>
-              </select>
-            </label>
-            <span className="spacer" />
-            <input className="tag-all" value={tagName} list="search-tag-names" placeholder="Tag all results…" aria-label="Tag all results"
-              onChange={(e) => { setTagName(e.target.value); setTagged(''); }} onKeyDown={(e) => e.key === 'Enter' && tagAll()} />
-            <datalist id="search-tag-names">{db.tags.map((t) => <option key={t.id} value={t.name} />)}</datalist>
-            <button disabled={!tagName.trim() || !hits.length} onClick={tagAll}>Tag</button>
-            {tagged && <span className="muted small">{tagged}</span>}
-            <button className="hide-narrow" disabled={!hits.length} onClick={() => openPeopleGrid(hits.map((h) => h.person.id))} title="Edit these people side by side">▦ Edit in grid</button>
+            <button className="hide-narrow primary" disabled={!hits.length} onClick={() => openPeopleGrid(hits.map((h) => h.person.id))} title="Edit these people side by side">▦ Edit in grid</button>
             <button disabled={!hits.length} onClick={() => download(`people-search-${fmtDate(new Date().toISOString().slice(0, 10)).replace(/[ ,]+/g, '-')}.csv`, peopleToCsv(db, hits.map((h) => h.person)), 'text/csv')}>
               Export CSV
             </button>
             <button disabled={!hits.length} onClick={() => openShareExport(hits.map((h) => h.person.id))} title="Send these people to another People App user">
               Share…
             </button>
+            <span className="spacer" />
+            <input className="tag-all" value={tagName} list="search-tag-names" placeholder="Tag all results…" aria-label="Tag all results"
+              onChange={(e) => { setTagName(e.target.value); setTagged(''); }} onKeyDown={(e) => e.key === 'Enter' && tagAll()} />
+            <datalist id="search-tag-names">{db.tags.map((t) => <option key={t.id} value={t.name} />)}</datalist>
+            <button disabled={!tagName.trim() || !hits.length} onClick={tagAll}>Tag</button>
+            {tagged && <span className="muted small">{tagged}</span>}
+            <label className="inline">Count by
+              <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
+                <option value="none">—</option><option value="tag">Tag</option><option value="location">Location</option>
+                <option value="lastName">Last name</option>
+              </select>
+            </label>
           </div>
           {groups.length > 0 && (
             <table className="totals">
@@ -229,34 +218,53 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
           )}
         </div>
 
-        {hits.some((h) => h.items.length) && <h3 className="why-head">Matching timeline entries</h3>}
-        <ul className="result-list">
-          {hits.filter((h) => h.items.length).map(({ person, items }) => (
-            <li key={person.id}>
-              <button className="result" onClick={() => onOpen(person.id)}>
-                <Avatar person={person} size={36} />
-                <span className="result-main">
-                  <strong>{displayName(person)}</strong>
-                  {person.placeMet && <span className="muted small">Met: {person.placeMet}</span>}
-                  {items.length > 0 && (
-                    <span className="why">
-                      {items.slice(0, 4).map((it) => (
-                        <span key={it.id} className="why-item">
-                          <span className="dot" style={{ background: itemColor(db, it, db.lanes.find((l) => l.id === it.laneId)) }} />
-                          {itemLabel(db, it)} <span className="muted">({fmtRange(it)})</span>
-                        </span>
-                      ))}
-                      {items.length > 4 && <span className="muted small">+{items.length - 4} more</span>}
-                    </span>
-                  )}
-                </span>
-              </button>
-            </li>
-          ))}
+        {/* Everyone who matches, with enough to tell them apart — and why they matched. */}
+        <ul className="result-grid">
+          {hits.map(({ person, items }) => {
+            const rel = person.id === db.selfId ? 'You' : family.has(person.id) ? `Family${family.get(person.id) ? ` · your ${family.get(person.id)}` : ''}` : '';
+            const sub = person.kind === 'pet' ? [person.breed, person.species || 'Pet'].filter(Boolean).join(' ') : rel || (person.placeMet ? `Met: ${person.placeMet}` : '');
+            const tags = tagsOf(person.id);
+            return (
+              <li key={person.id}>
+                <button className="result" onClick={() => onOpen(person.id)}>
+                  <Avatar person={person} size={40} />
+                  <span className="result-main">
+                    <strong>{displayName(person)}{passedAway(db, person.id) && <span className="remembered-mark" title="Remembered — passed away"> ✿</span>}</strong>
+                    {sub && <span className="muted small">{sub}</span>}
+                    {tags.length > 0 && <span className="result-tags">{tags.map((t) => <span key={t.id} className="mini-tag" style={{ ['--c' as string]: t.color }}>{t.name}</span>)}</span>}
+                    {items.length > 0 && (
+                      <span className="why">
+                        {items.slice(0, 3).map((it) => (
+                          <span key={it.id} className="why-item">
+                            <span className="dot" style={{ background: itemColor(db, it, db.lanes.find((l) => l.id === it.laneId)) }} />
+                            {itemLabel(db, it)} <span className="muted">({fmtRange(it)})</span>
+                          </span>
+                        ))}
+                        {items.length > 3 && <span className="muted small">+{items.length - 3} more</span>}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
         {hits.length === 0 && <p className="muted center">No one matches. Try removing a filter.</p>}
-        {!active && <p className="muted small">Pick tags, locations, life events, dates and more on the left to narrow the list — e.g. Tag <b>Neighbor</b>, From <b>2007</b> To <b>2007</b> finds who you tagged as a neighbor in 2007.</p>}
-      </div>
+      </section>
     </div>
+  );
+}
+
+/** A labelled row of choices (Any / Met / Not met yet) — quicker than a dropdown. */
+function Seg<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <span className="sv-seg">
+      <span className="muted small">{label}</span>
+      <span className="seg" role="radiogroup" aria-label={label}>
+        {options.map(([v, text]) => (
+          <button key={v} role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{text}</button>
+        ))}
+      </span>
+    </span>
   );
 }

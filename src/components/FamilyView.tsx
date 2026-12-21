@@ -6,7 +6,7 @@ import { ageText, birthPosition, displayName, isOlder, lifeYears, siblingGroup }
 import { BirthOrderDialog } from './BirthOrder';
 import { linksFor, SuggestedLinks } from './Relationships';
 import { Avatar } from './ui';
-import { PawIcon } from './icons';
+import { PawIcon, RingIcon } from './icons';
 
 interface FamilyGraph {
   members: Map<string, number>; // personId → generation (0 = focus)
@@ -89,7 +89,8 @@ export function yourFamily(db: Database): Map<string, string> {
     const direct = new Map(linksFor(db, db.selfId).map((l) => [l.other.id, l.label]));
     for (const id of buildFamily(db, db.selfId).members.keys()) {
       if (id === db.selfId || petIds(db).has(id)) continue;
-      m.set(id, direct.get(id) || '');
+      // Linked directly, or worked out through the family ("your Grandmother" via your mother).
+      m.set(id, direct.get(id) || inferKinWord(db, db.selfId, id) || '');
     }
   }
   selfFamilyCache.set(db, m);
@@ -97,24 +98,77 @@ export function yourFamily(db: Database): Map<string, string> {
 }
 
 /** All family groups (connected through family links), largest first. */
-export type FamilyGroup = { focus: Person; size: number; pets: number; name: string; people: Person[] };
+export type FamilyBranch = { name: string; people: Person[]; focus: Person; size: number; pets: number; married: boolean; linked: boolean };
+export type FamilyGroup = { focus: Person; size: number; pets: number; name: string; people: Person[]; branches: FamilyBranch[] };
+
+/** The surname someone was born with: their first (oldest) previous name, else their name now. */
+const birthSurname = (p: Person) => ((p.previousNames || [])[0]?.lastName || p.lastName || '').trim();
+
 export function familyGroups(db: Database): FamilyGroup[] {
   const done = new Set<string>();
   const out: FamilyGroup[] = [];
   for (const p of db.people) {
     if (done.has(p.id)) continue;
-    const { members } = buildFamily(db, p.id, false);
+    const { members, edges } = buildFamily(db, p.id, false);
     members.forEach((_, id) => done.add(id));
     if (members.size < 2) continue;
     const people = [...members.keys()].map((id) => db.people.find((x) => x.id === id)!).filter(Boolean);
-    const counts = new Map<string, number>();
-    people.forEach((x) => x.kind !== 'pet' && x.lastName && counts.set(x.lastName, (counts.get(x.lastName) || 0) + 1));
-    const names = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
-    // focus on the oldest generation member so the tree reads top-down
     const humans = people.filter((x) => x.kind !== 'pet');
-    const minGen = Math.min(...humans.map((x) => members.get(x.id)!));
-    const focus = humans.find((x) => members.get(x.id) === minGen) || p;
-    out.push({ focus, size: humans.length, pets: people.length - humans.length, name: names.slice(0, 2).join(' / ') || displayName(focus), people });
+    // Oldest generation first, so a tree opened from here reads top-down.
+    const oldest = (xs: Person[]) => {
+      const hs = xs.filter((x) => x.kind !== 'pet');
+      const minGen = Math.min(...hs.map((x) => members.get(x.id)!));
+      return hs.find((x) => members.get(x.id) === minGen) || xs[0];
+    };
+    // Branches by birth surname: someone who married in belongs to the family they were born
+    // into (when their maiden name is recorded). Pets and people with no surname go with the
+    // person they're linked to.
+    const branchOf = new Map<string, string>();
+    humans.forEach((x) => birthSurname(x) && branchOf.set(x.id, birthSurname(x)));
+    for (let pass = 0; pass < 3; pass++) {
+      for (const e of edges) {
+        const [a, b2] = [e.a, e.b];
+        if (branchOf.has(a) && !branchOf.has(b2) && members.has(b2)) branchOf.set(b2, branchOf.get(a)!);
+        else if (branchOf.has(b2) && !branchOf.has(a) && members.has(a)) branchOf.set(a, branchOf.get(b2)!);
+      }
+    }
+    const byName = new Map<string, Person[]>();
+    for (const x of people) { const n = branchOf.get(x.id) || ''; byName.set(n, [...(byName.get(n) || []), x]); }
+    // Branches joined by a marriage (or a child across them) sit next to each other.
+    const adj = new Map<string, Set<string>>();
+    const marriedTo = new Set<string>();
+    for (const e of edges) {
+      const na = branchOf.get(e.a) || '', nb = branchOf.get(e.b) || '';
+      if (na === nb || e.kind === 'pet') continue;
+      adj.set(na, (adj.get(na) || new Set()).add(nb));
+      adj.set(nb, (adj.get(nb) || new Set()).add(na));
+      if (e.kind === 'partner') marriedTo.add([na, nb].sort().join('|'));
+    }
+    const sizeOf = (n: string) => byName.get(n)!.filter((x) => x.kind !== 'pet').length;
+    const names = [...byName.keys()].sort((x, y) => sizeOf(y) - sizeOf(x));
+    const order: string[] = [];
+    for (const start of names) {
+      if (order.includes(start)) continue;
+      const q = [start];
+      while (q.length) {
+        const n = q.shift()!;
+        if (order.includes(n)) continue;
+        order.push(n);
+        [...(adj.get(n) || [])].sort((x, y) => sizeOf(y) - sizeOf(x)).forEach((m) => q.push(m));
+      }
+    }
+    const branches: FamilyBranch[] = order.map((n, i) => {
+      const ps = byName.get(n)!;
+      const prev = order[i - 1];
+      return {
+        name: n, people: ps, focus: oldest(ps), size: ps.filter((x) => x.kind !== 'pet').length, pets: ps.filter((x) => x.kind === 'pet').length,
+        married: !!prev && marriedTo.has([prev, n].sort().join('|')),
+        linked: !!prev && !!adj.get(prev)?.has(n),
+      };
+    }).filter((b2) => b2.size > 0 || b2.pets > 0);
+    const named = branches.filter((b2) => b2.name);
+    const title = named.length > 1 ? named.slice(0, 3).map((b2) => b2.name).join(' · ') + (named.length > 3 ? ` + ${named.length - 3}` : '') : named[0]?.name || displayName(oldest(people));
+    out.push({ focus: oldest(people), size: humans.length, pets: people.length - humans.length, name: title, people, branches });
   }
   return out.sort((a, b) => b.size - a.size);
 }
@@ -380,7 +434,9 @@ function FamilyTree({ focusId }: { focusId: string }) {
   const fitZoom = () => {
     const el = box.current, v = view.current;
     if (!el || !v) return 1;
-    const natural = Math.max(...[...el.querySelectorAll<HTMLElement>('.family-cards')].map((c) => c.scrollWidth), 1) + 24;
+    // the widest row, plus the room kept on the left for generation labels
+    const pad = parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
+    const natural = Math.max(...[...el.querySelectorAll<HTMLElement>('.family-cards')].map((c) => c.scrollWidth), 1) + pad + 8;
     return Math.min(1, v.clientWidth / natural);
   };
   const [lines, setLines] = useState<{ x1: number; y1: number; x2: number; y2: number; kind: string; side: Side; ym?: number }[]>([]);
@@ -454,14 +510,14 @@ function FamilyTree({ focusId }: { focusId: string }) {
       for (const [y2, group] of byRow) {
         const sources = [...new Set(group.map((l) => `${Math.round(l.x1)}|${Math.round(l.y1)}`))]
           .sort((a, b) => Number(a.split('|')[0]) - Number(b.split('|')[0]));
-        const step = sources.length > 1 ? Math.min(9, 28 / (sources.length - 1)) : 0;
-        for (const l of group) l.ym = y2 - 18 - step * sources.indexOf(`${Math.round(l.x1)}|${Math.round(l.y1)}`);
+        const step = sources.length > 1 ? Math.min(14, 44 / (sources.length - 1)) : 0;
+        for (const l of group) l.ym = y2 - 16 - step * sources.indexOf(`${Math.round(l.x1)}|${Math.round(l.y1)}`);
       }
       setLines(ls);
       // Each generation's label sits just above that row's first card.
       setLabelX([...el.querySelectorAll<HTMLElement>('.family-row')].map((row) => {
         const c = row.querySelector<HTMLElement>('.family-card');
-        return c ? (c.getBoundingClientRect().left - base.left) / z : 0;
+        return c ? (c.getBoundingClientRect().left - row.getBoundingClientRect().left) / z : 0;
       }));
       setSize({ w: el.offsetWidth, h: el.offsetHeight });
     };
@@ -694,15 +750,33 @@ export function FamilyView({ focusId }: { focusId?: string }) {
         </div>
       )}
       {!focus && <div className="family-bubbles">
-        {groups.map((g, i) => {
-          const shown = g.people.filter((x) => x.kind !== 'pet').slice(0, 5);
+        {groups.map((g, gi) => {
+          // One bubble per family branch (birth surname); branches joined by marriage touch,
+          // with a ring between them. A family with one surname is a single bubble.
+          const parts = g.branches.filter((b) => b.size > 0).length > 1 ? g.branches.filter((b) => b.size > 0) : [{ name: g.name, people: g.people, focus: g.focus, size: g.size, pets: g.pets, married: false, linked: false }];
           return (
-            <a key={g.focus.id} href={`#/families/${g.focus.id}`} className={`family-bubble fb-${i % 4}`}
-              style={{ ['--i' as string]: i }} title={`${g.name} family · ${g.size} ${g.size === 1 ? 'person' : 'people'}`}>
-              <span className="fb-faces">{shown.map((x) => <Avatar key={x.id} person={x} size={40} />)}</span>
-              <span className="fb-name">{g.name}</span>
-              <span className="fb-count">{g.size} {g.size === 1 ? 'person' : 'people'}{g.pets ? <> · {g.pets} <PawIcon size={13} /></> : ''}</span>
-            </a>
+            <div key={g.focus.id} className={`family-cluster ${parts.length > 1 ? 'multi' : ''}`} title={parts.length > 1 ? `${g.size} people in one family, joined by marriage` : undefined}>
+              {parts.length > 1 && <div className="fc-title">One family · {g.size} people</div>}
+              <div className="fc-bubbles">
+                {parts.map((b, i) => {
+                  const shown = b.people.filter((x) => x.kind !== 'pet').slice(0, 5);
+                  const big = Math.round(150 + Math.min(70, b.size * 8));
+                  return (
+                    <span key={b.name + i} className="fc-part">
+                      {i > 0 && (b.married || b.linked
+                        ? <span className={`fc-join ${b.married ? 'married' : ''}`} title={b.married ? 'Joined by marriage' : 'Related by birth'}>{b.married ? <RingIcon size={18} /> : '·'}</span>
+                        : <span className="fc-gap" />)}
+                      <a href={`#/families/${b.focus.id}`} className={`family-bubble fb-${(gi * 2 + i) % 6}`}
+                        style={{ ['--i' as string]: gi + i, width: big, height: big }} title={`${b.name || 'Family'} · ${b.size} ${b.size === 1 ? 'person' : 'people'} — open the tree`}>
+                        <span className="fb-faces">{shown.map((x) => <Avatar key={x.id} person={x} size={36} />)}</span>
+                        <span className="fb-name">{b.name || displayName(b.focus)}</span>
+                        <span className="fb-count">{b.size} {b.size === 1 ? 'person' : 'people'}{b.pets ? <> · {b.pets} <PawIcon size={13} /></> : ''}</span>
+                      </a>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
       </div>}
