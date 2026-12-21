@@ -52,10 +52,13 @@ function listDate(iso: string): string {
 
 interface Menu { x: number; y: number; person: Person }
 
-export function PeopleList({ selectedId, onSelect, onEdit }: {
+export function PeopleList({ selectedId, onSelect, onEdit, multi, setMulti }: {
   selectedId?: string;
   onSelect: (id: string) => void;
   onEdit: (id: string) => void;
+  /** Ctrl/Shift-picked people; lives in App so the main pane can show "N selected". */
+  multi: Set<string>;
+  setMulti: React.Dispatch<React.SetStateAction<Set<string>>>;
 }) {
   const db = useDB();
   const family = yourFamily(db);
@@ -107,14 +110,13 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
       : a.updatedAt.localeCompare(b.updatedAt));
     return desc ? sorted.reverse() : sorted;
   }, [results, db, sort, desc, hiding]);
-  const total = db.people.length - (self ? 1 : 0);
+  const total = db.people.length - (self && !filter && !nFilters ? 1 : 0);
 
   const [trashOpen, setTrashOpen] = useState(false);
   // Ctrl/⌘+click and Shift+click pick several people to edit together in the grid.
-  const [multi, setMulti] = useState<Set<string>>(new Set());
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const clickRow = (e: React.MouseEvent, p: Person) => {
-    const order = [...(self && !filter && !nFilters ? [self] : []), ...people].map((x) => x.id);
+    const order = [...(self && ((!filter && !nFilters) || results.some((h) => h.person.id === self.id)) ? [self] : []), ...people].map((x) => x.id);
     if (e.shiftKey) {
       e.preventDefault();
       const from = anchorId || selectedId || p.id;
@@ -134,6 +136,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
       return;
     }
     setAnchorId(p.id);
+    if (multi.size) setMulti(new Set());
     onSelect(p.id);
   };
   const openMenu = (e: React.MouseEvent, person: Person) => {
@@ -181,7 +184,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
           </a>
           {(nFilters > 0 || filter) && <button className="small clear-search" onClick={() => resetQuery()} title="Clear the search box and every filter">✕ Clear search</button>}
           <span className="spacer" />
-          <span className="muted small">{people.length} of {total}</span>
+          <span className="muted small">{people.length + (self && (filter || nFilters) && results.some((h) => h.person.id === self.id) ? 1 : 0)} of {total}</span>
         </div>
         <div className="pl-sort">
           <label className="muted small" htmlFor="pl-sort">Sort by</label>
@@ -218,7 +221,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
       </div>
       {!filter && <div className="pl-reminders"><ReachOut compact /></div>}
       <ul>
-        {self && !filter && !nFilters && row(self)}
+        {self && ((!filter && !nFilters) || results.some((h) => h.person.id === self.id)) && row(self)}
         {people.map((p) => {
           const letter = isName(sort)
             ? ((sort === 'last' ? p.lastName || p.firstName : p.firstName || p.lastName) || '#')[0].toUpperCase()
@@ -283,7 +286,7 @@ export function PeopleList({ selectedId, onSelect, onEdit }: {
 }
 
 /** Download the picked people as contacts (.vcf), CSV or an Excel sheet. */
-function ExportMenu({ people }: { people: Person[] }) {
+export function ExportMenu({ people }: { people: Person[] }) {
   const db = useDB();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -305,7 +308,7 @@ function ExportMenu({ people }: { people: Person[] }) {
   };
   return (
     <span className="export-menu" onClick={(e) => e.stopPropagation()}>
-      <button className="small" onClick={() => setOpen(!open)} aria-expanded={open} title="Download as contacts, Excel or CSV">⇩ Export</button>
+      <button className="small" onClick={() => setOpen(!open)} aria-expanded={open} title="Download as contacts, Excel or CSV">⇧ Export</button>
       {open && (
         <div className="context-menu export-pop">
           <button onClick={() => go('vcf')} disabled={!humans} title="For iPhone/Mac Contacts, Google Contacts, Outlook, Android (pets are left out)">Contacts (.vcf){humans < people.length ? ` · ${humans}` : ''}</button>

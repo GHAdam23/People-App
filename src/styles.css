@@ -444,7 +444,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .header-edit { display: flex; flex-direction: column; gap: 12px; }
 .header-edit .form-grid.names { grid-template-columns: 90px repeat(3, minmax(110px, 1fr)) 80px; }
 .header-edit .form-grid.names .field:nth-child(n + 6) { grid-column: span 2; }
-.header-edit .form-grid.details { grid-template-columns: minmax(220px, 1fr) minmax(200px, 1fr) auto; align-items: end; }
+.header-edit .form-grid.details { grid-template-columns: minmax(220px, 1fr) minmax(200px, 1fr) auto; align-items: start; }
 .met-check { padding-bottom: 8px; }
 .contact-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .contact-edit .lv-label { width: 86px; }
@@ -1312,3 +1312,60 @@ input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--mute
 .batch-faces .avatar + .avatar { margin-left: -6px; }
 .batch-faces .avatar { box-shadow: 0 0 0 2px var(--panel); }
 .batch-actions { margin: 6px 0; gap: 8px; }
+
+/* v3.3 — several people picked */
+.multi-pane h2 { margin: 0 0 .25rem; }
+.multi-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 1rem; align-items: center; }
+.multi-faces { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .35rem .75rem; }
+.multi-faces li { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; padding: .25rem .4rem; }
+.multi-faces li > button.link { display: flex; align-items: center; gap: .5rem; background: none; border: 0; cursor: pointer; text-align: left; color: inherit; font: inherit; padding: .15rem; }
+/* Editing: "Done editing" sits at the far right of its row, apart from Flag / Contacted. */
+.edit-done { order: 99; margin-left: auto; }
+/* Birthday's "Year unknown" line no longer pushes Place met down. */
+.form-grid.details { align-items: start; }
+.form-grid.details > .field > span:first-child { min-height: 1.25rem; display: block; }
+
+/* v3.3 — family tree with sides: father's (blue, left), mother's (red, right), own line, partner's family */
+.family-tree { --side-father: #2563eb; --side-mother: #e0314f; --side-self: #0d9488; --side-partner: #7c3aed; --side-none: var(--muted); }
+.side-legend { --side-father: #2563eb; --side-mother: #e0314f; --side-self: #0d9488; --side-partner: #7c3aed; display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 6px 0 4px; }
+.side-chip { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--c); }
+.side-chip i { width: 12px; height: 12px; border-radius: 4px; background: var(--c); }
+.side-chip.side-father { --c: var(--side-father); }
+.side-chip.side-mother { --c: var(--side-mother); }
+.side-chip.side-self { --c: var(--side-self); }
+.side-chip.side-partner { --c: var(--side-partner); }
+
+.family-tree { gap: 52px; }
+.family-cards { gap: 22px; align-items: stretch; }
+.family-card {
+  --c: var(--side-none);
+  width: 148px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
+  padding: 12px 8px 10px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--c) 28%, var(--line));
+  border-top: 4px solid var(--c);
+  background: linear-gradient(color-mix(in srgb, var(--c) 9%, var(--panel)), var(--panel) 70%);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--c) 14%, transparent);
+}
+.family-card > span:last-child { display: block; }
+.family-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px color-mix(in srgb, var(--c) 24%, transparent); }
+.family-card .avatar { margin-bottom: 4px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent); }
+.family-card .fc-name { font-size: 0.92rem; line-height: 1.2; }
+.family-card .fc-rel { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c); line-height: 1.25; }
+.family-card .fc-meta { font-size: 0.72rem; line-height: 1.25; }
+.family-card.focus { border: 2px solid var(--c); border-top-width: 5px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 18%, transparent), 0 8px 22px color-mix(in srgb, var(--c) 24%, transparent); }
+.family-card.side-father { --c: var(--side-father); }
+.family-card.side-mother { --c: var(--side-mother); }
+.family-card.side-self { --c: var(--side-self); }
+.family-card.side-partner { --c: var(--side-partner); }
+.family-card.pet, .family-card.chosen { border-top-style: dashed; }
+
+.family-lines path, .family-lines line { stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.family-lines .side-father { stroke: var(--side-father); }
+.family-lines .side-mother { stroke: var(--side-mother); }
+.family-lines .side-self { stroke: var(--side-self); }
+.family-lines .side-partner { stroke: var(--side-partner); }
+.family-lines line.partner { stroke-dasharray: none; stroke-width: 3; }
+.family-lines path.sibling { stroke-dasharray: 3 4; stroke-width: 1.8; }
+@media (prefers-color-scheme: dark) {
+  .family-tree, .side-legend { --side-father: #60a5fa; --side-mother: #fb7185; --side-self: #2dd4bf; --side-partner: #a78bfa; }
+}
+.suggested-links li.suggest-ask { background: var(--panel); border-radius: 8px; padding: 4px 8px; }

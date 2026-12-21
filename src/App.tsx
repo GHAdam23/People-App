@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarView } from './components/CalendarView';
 import { FamilyView } from './components/FamilyView';
-import { PeopleList } from './components/PeopleList';
+import { ExportMenu, PeopleList } from './components/PeopleList';
+import { Avatar } from './components/ui';
+import { displayName } from './util';
+import type { Person } from './types';
 import { PersonView } from './components/PersonView';
 import { QuickAdd } from './components/QuickAdd';
 import { openPeopleGrid, PeopleGrid } from './components/PeopleGrid';
@@ -184,6 +187,7 @@ export function App() {
   const [route, setRoute] = useState<Route>(parseHash);
   const [quickAdd, setQuickAdd] = useState(false);
   const [grid, setGrid] = useState<string[] | null>(null);
+  const [multi, setMulti] = useState<Set<string>>(new Set());
   useEffect(() => {
     const open = (e: Event) => setGrid((e as CustomEvent<string[]>).detail || []);
     window.addEventListener('people-grid', open);
@@ -277,9 +281,11 @@ export function App() {
         {needsSelf ? <Onboarding /> : route.view === 'people' && (
           othersCount === 0 && !person ? <Welcome onQuickAdd={() => setQuickAdd(true)} /> : (
             <div className="people-layout">
-              <PeopleList selectedId={person?.id} onSelect={(id) => go(`#/person/${id}`)} onEdit={(id) => go(`#/person/${id}?edit`)} />
+              <PeopleList selectedId={person?.id} onSelect={(id) => go(`#/person/${id}`)} onEdit={(id) => go(`#/person/${id}?edit`)} multi={multi} setMulti={setMulti} />
               <div className="people-main" ref={mainRef}>
-                {person ? (
+                {multi.size > 1 ? (
+                  <MultiSelected ids={[...multi]} setMulti={setMulti} onOpen={(id) => { setMulti(new Set()); go(`#/person/${id}`); }} />
+                ) : person ? (
                   <>
                     <a className="back-link" href="#/people">← All people</a>
                     <PersonView key={person.id} person={person} startEditing={!!route.edit} onOpen={(id) => go(`#/person/${id}`)} onClosed={() => go('#/people')} />
@@ -305,5 +311,31 @@ export function App() {
       {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}?edit`)} onBulk={() => openPeopleGrid()} />}
       {grid && !needsSelf && <PeopleGrid ids={grid} onClose={() => setGrid(null)} />}
     </div>
+  );
+}
+
+/** Main pane while several people are Ctrl/Shift-picked in the list. */
+function MultiSelected({ ids, setMulti, onOpen }: { ids: string[]; setMulti: (s: Set<string>) => void; onOpen: (id: string) => void }) {
+  const db = useDB();
+  const people = ids.map((id) => db.people.find((p) => p.id === id)).filter(Boolean) as Person[];
+  return (
+    <section className="card multi-pane">
+      <h2>{people.length} people selected</h2>
+      <p className="muted">Ctrl+click or Shift+click in the list to add or remove people. Click a name here to open just that person.</p>
+      <div className="multi-actions">
+        <button className="primary" onClick={() => openPeopleGrid(ids)}>▦ Edit them in a grid</button>
+        <ExportMenu people={people} />
+        <button onClick={() => setMulti(new Set())}>Clear selection</button>
+      </div>
+      <ul className="multi-faces">
+        {people.map((p) => (
+          <li key={p.id}>
+            <button className="link" onClick={() => onOpen(p.id)}><Avatar person={p} size={36} /> {displayName(p)}</button>
+            <button className="icon" title="Remove from the selection" aria-label={`Remove ${displayName(p)} from the selection`}
+              onClick={() => setMulti(new Set(ids.filter((x) => x !== p.id)))}>×</button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

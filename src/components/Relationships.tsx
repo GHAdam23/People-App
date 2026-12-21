@@ -437,16 +437,31 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
   const accept = (xs: SuggestedLink[]) => acceptSuggestions(xs);
   const isAre = (id: string) => (id === db.selfId ? 'are' : 'is');
   const whose = (id: string) => (id === db.selfId ? 'your' : `${name(id)}’s`);
+  const sure = list.filter((s) => !s.likely);
+  const asks = list.filter((s) => s.likely);
   return (
     <div className="suggested-links">
       <div className="row">
         <strong className="small">{title}</strong>
         <span className="muted small">worked out from the links you have</span>
         <span className="spacer" />
-        {list.length > 1 && <button className="small" onClick={() => accept(list)}>Add all {list.length}</button>}
+        {sure.length > 1 && <button className="small" onClick={() => accept(sure)}>Add all {sure.length}</button>}
       </div>
       <ul>
-        {list.map((s) => (
+        {asks.map((s) => (
+          <li key={s.key} className="suggest-ask">
+            <span className="suggest-text">{s.bId === db.selfId ? 'Are you' : `Is ${name(s.bId)}`} {s.aId === db.selfId ? 'your' : `${name(s.aId)}’s`} <strong>{s.aToB}</strong>?
+              <span className="muted small"> ({askWhy(s, name, whose)})</span></span>
+            <span className="suggest-actions">
+              <button className="small primary" onClick={() => accept([s])}>Yes</button>
+              {s.alts?.map((a) => (
+                <button key={a.label} className="small" onClick={() => accept([{ ...s, aToB: a.aToB, bToA: a.bToA }])}>{a.label}</button>
+              ))}
+              <button className="small" title="They aren’t related that way — don’t ask again" onClick={() => dismissSuggestion(s.key)}>No</button>
+            </span>
+          </li>
+        ))}
+        {sure.map((s) => (
           <li key={s.key}>
             <span className="suggest-text">{name(s.bId)} {isAre(s.bId)} {whose(s.aId)} <strong>{s.aToB}</strong>
               <span className="muted small"> (via {s.via === db.selfId ? "you" : name(s.via)})</span></span>
@@ -460,3 +475,12 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
     </div>
   );
 }
+
+/** Why we're asking: "married to Tom", "Kim's other parent". */
+function askWhy(s: SuggestedLink, name: (id: string) => string, whose: (id: string) => string): string {
+  const w = s.aToB.toLowerCase();
+  if (/spouse|wife|husband/.test(w)) return `both are parents of ${s.via === s.aId ? 'them' : name(s.via)}`;
+  if (/child|son|daughter/.test(w)) return `${whose(s.via)} child`.replace(/^your/, 'Your');
+  return `${whose(s.via)} spouse or partner`.replace(/^your/, 'Your');
+}
+
