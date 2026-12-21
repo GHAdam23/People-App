@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { acceptSuggestions, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
-import { birthStart, genderedWord, genderOf, guessType, kinGendered, kinLinks, kinWord, suggestLinks, type SuggestedLink } from '../kinship';
+import { birthStart, genderedWord, genderOf, guessType, kinGendered, kinLinks, kinOf, type Kin, kinWord, suggestLinks, type SuggestedLink } from '../kinship';
 import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type LooseDate, matchPeople, passedAway, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
 import { confetti } from '../confetti';
@@ -38,8 +38,19 @@ export function linksFor(db: Database, personId: string): LinkView[] {
     const inv = inverseOf(db, r.type);
     out.push({ rel: r, other, label: inv || `(${displayName(other)}’s ${r.type})` });
   }
-  return out.sort((a, b) => a.label.localeCompare(b.label));
+  const rank = (l: LinkView) => {
+    const kin = kinOf(db, l.label);
+    return kin ? CLOSENESS.indexOf(kin) : CLOSENESS.length + (db.relationshipTypes.find((t) => t.name.toLowerCase() === l.label.toLowerCase())?.chosen ? 0 : 1);
+  };
+  return out.sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label) || displayName(a.other).localeCompare(displayName(b.other)));
 }
+/** Closest first: partner, parents, children, siblings, pets, then wider and in-law family. */
+const CLOSENESS: Kin[] = [
+  'owner', 'spouse', 'partner', 'parent', 'child', 'sibling', 'pet',
+  'grandparent', 'grandchild', 'greatgrandparent', 'greatgrandchild',
+  'stepparent', 'stepchild', 'stepsibling', 'auntuncle', 'niecenephew', 'cousin',
+  'parentinlaw', 'childinlaw', 'siblinginlaw', 'inlaw', 'exspouse', 'godparent', 'godchild',
+];
 /** Typeahead to pick an existing person or create one by name. */
 export function PersonPicker(props: {
   excludeId?: string;
