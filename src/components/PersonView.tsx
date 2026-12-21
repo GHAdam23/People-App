@@ -608,8 +608,8 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             {!isSelf && lastContacted && <span className="muted small">Last contacted {fmtDate(lastContacted.start)}</span>}
           </div>
           <div className="row wrap">
-            <button className={editing ? 'primary' : ''} onClick={() => setEditing(!editing)} title="Edit name, contact info and details (E)">
-              {editing ? '✓ Done' : '✎ Edit'}
+            <button className={editing ? 'primary edit-done' : ''} onClick={() => setEditing(!editing)} title={editing ? 'Finish editing (E)' : 'Edit name, contact info and details (E)'}>
+              {editing ? '✓ Done editing' : '✎ Edit'}
             </button>
             <button className={flagged ? 'flag on' : 'flag'} onClick={() => toggleList(person.id)}>
               {flagged ? '⚑ Flagged' : '⚐ Flag'}

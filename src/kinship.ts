@@ -205,7 +205,24 @@ export interface SuggestedLink {
   aToB: string;
   bToA: string;
   via: string; // person id the inference went through
+  /** Usually right but worth asking ("is your father's wife also your mother?"), with other answers. */
+  likely?: boolean;
+  alts?: { label: string; aToB: string; bToA: string }[];
 }
+
+/**
+ * Links that are usually true in a family but not always (step-parents, adoption, earlier
+ * marriages), so they're asked as questions: "Y is X's b, X is P's a" → probably P's k.
+ */
+const LIKELY: Partial<Record<Kin, Partial<Record<Kin, { kin: Kin; alts: Kin[] }>>>> = {
+  // my parent's spouse/partner is probably my other parent
+  parent: { spouse: { kin: 'parent', alts: ['stepparent'] }, partner: { kin: 'parent', alts: ['stepparent'] } },
+  // the other parent of my child is probably my spouse
+  child: { parent: { kin: 'spouse', alts: ['partner', 'exspouse'] } },
+  // my spouse's child is probably my child too
+  spouse: { child: { kin: 'child', alts: ['stepchild'] } },
+  partner: { child: { kin: 'child', alts: ['stepchild'] } },
+};
 
 export const suggestionKey = (aId: string, bId: string) => [aId, bId].sort().join('|');
 
@@ -228,13 +245,20 @@ export function suggestLinks(db: Database, personIds?: string[]): SuggestedLink[
       for (const { otherId: y, kin: b } of links(x)) {
         if (y === p.id || pets.has(y)) continue;
         const k = COMPOSE[a]?.[b];
-        if (!k) continue;
+        const likely = k ? undefined : LIKELY[a]?.[b];
+        if (!k && !likely) continue;
         const key = suggestionKey(p.id, y);
         if (linked.has(key) || dismissed.has(key) || out.has(key)) continue;
+        const gy = genderOf(db, y), gp = genderOf(db, p.id);
+        const kk = (k || likely!.kin);
         out.set(key, {
           key, aId: p.id, bId: y, via: x,
-          aToB: kinWord(k, genderOf(db, y)),
-          bToA: kinWord(INVERSE[k], genderOf(db, p.id)),
+          aToB: kinWord(kk, gy),
+          bToA: kinWord(INVERSE[kk], gp),
+          ...(likely ? {
+            likely: true,
+            alts: likely.alts.map((alt) => ({ label: kinWord(alt, gy), aToB: kinWord(alt, gy), bToA: kinWord(INVERSE[alt], gp) })),
+          } : {}),
         });
       }
     }

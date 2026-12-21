@@ -63,8 +63,9 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
   const set = setQuery;
 
   const allHits = usePeopleResults();
-  const hits = useMemo(() => allHits.filter((h) => h.person.id !== db.selfId), [allHits, db.selfId]);
+  // You are part of the results when you match a filter ("everyone from Duluth" includes you).
   const active = !isEmptyQuery(q);
+  const hits = useMemo(() => active ? allHits : allHits.filter((h) => h.person.id !== db.selfId), [allHits, db.selfId, active]);
 
   const groups = useMemo(() => {
     if (groupBy === 'none') return [];
@@ -180,7 +181,7 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
         <div className="results-head card">
           <div className="total">
             <strong>{hits.length}</strong> {active ? (hits.length === 1 ? 'person matches' : 'people match') : (hits.length === 1 ? 'person' : 'people')}
-            {active && <span className="muted"> of {db.people.filter((p) => p.id !== db.selfId).length}</span>}
+            {active && <span className="muted"> of {db.people.length}</span>}
             {active && <button className="small clear-search" onClick={() => resetQuery()}>✕ Clear search</button>}
             {hits.length > 0 && (() => {
               const others = hits.filter((h) => h.person.id !== db.selfId);

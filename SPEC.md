@@ -375,6 +375,16 @@ Miscellaneous
 - [x] **Added together**: each import or grid save of several people is kept as a group for 60 days on the dashboard — open it in the grid to fill in details, or forget the group
 - [x] Grid keys: Enter goes to the first name of the next row; ↑/↓ move between rows, ←/→ move between cells at the start/end of the text, and the cell is ready for typing
 
+### Version 3.3 — done (Dec 2026)
+- [x] Export button arrow points up (⇧ Export)
+- [x] Picking several people in the list (Ctrl/Shift+click) shows **"N people selected"** in the main pane — faces, Edit them in a grid, Export, Clear selection, × to drop one — instead of the first person's page; a plain click goes back to one person
+- [x] Editing a contact: **✓ Done editing** sits on the far right of its row; Birthday, Place met and Met in person line up at the top
+- [x] Every "Place met" is added to the Locations list on each load (older records and ones synced from another device too)
+- [x] Filters and searches include **you** when you match (a location's count and its filtered list agree)
+- [x] Family suggestions ask the usual-but-not-always links as questions: *Is Julie also your Mother?* (a parent's spouse — Yes / Stepmother / No), *Is Ann your Wife?* (the other parent of your child — Yes / Partner / Ex-wife / No), *Is Lily Bob's Daughter?* (a spouse's child — Yes / Stepdaughter / No); questions come first, sure links after
+- [x] New logo: three simple smiling shapes — a big blue circle, an orange rounded square and a small green arch — on a white tile; PNG icons regenerated
+- [x] **Family tree with sides**: father's side on the left in blue, mother's side on the right in red, you with your siblings and children in teal in the middle, a partner's family in purple; a colour key names each side ("Tom's side — your father's"). Cards are upright (photo, name, relationship in the side's colour, age / years); parent-child lines are square "bus" lines in the side's colour, each family on its own track; the father and mother stand together in the middle, and in-laws stand on the outside of the sibling they married
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)
