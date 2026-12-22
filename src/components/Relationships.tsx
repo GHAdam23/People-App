@@ -1,3 +1,4 @@
+import { byName } from '../util';
 import { useId, useMemo, useState } from 'react';
 import { acceptSuggestions, setGender, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
@@ -368,7 +369,7 @@ export function LinkForm({ person, onDone, initialStart }: {
           {self && self.id !== person.id && <button onClick={() => pick(self)}>Me</button>}
         </div>
       )}
-      <datalist id={typeList}>{db.relationshipTypes.map((r) => <option key={r.name} value={r.name} />)}</datalist>
+      <datalist id={typeList}>{byName(db.relationshipTypes).map((r) => <option key={r.name} value={r.name} />)}</datalist>
       <label className="field">
         <span>{`${cap(isAre(targetName))} ${possessive(name)}…`}</span>
         <input value={type} list={typeList} placeholder="e.g. Husband" onChange={(e) => chooseType(e.target.value)} />

@@ -1,3 +1,4 @@
+import { byName } from '../util';
 import { useMemo, useRef, useState } from 'react';
 import { addPeopleAtPlace, addPlaceOfType, deletePlace, deleteTimelineItem, patchStint, renameNamed, saveTimelineItem, setPlaceInfo, setPlaceTypes } from '../actions';
 import { getDB, useDB } from '../store';
@@ -145,7 +146,7 @@ export function PlacesIndex() {
         <section key={g.t} className="place-group">
           <h2>{g.t === '' ? 'No type yet' : g.t === '__other' ? 'Other types' : g.t} <span className="muted small">{g.places.length}</span></h2>
           <div className="place-cards">
-            {[...g.places].sort((a, b) => (counts.get(b.id)?.size || 0) - (counts.get(a.id)?.size || 0) || a.name.localeCompare(b.name)).map((p) => {
+            {byName(g.places).map((p) => {
               const me = mine.get(p.id);
               const n = counts.get(p.id)?.size || 0;
               return (

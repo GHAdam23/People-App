@@ -1,29 +1,10 @@
 import type { Database, Person, TimelineItem } from './types';
 import { dayNum, overlaps, passedAway, previousNamesText } from './util';
-import { genderOf, inferKinWord, parseKin, type Kin } from './kinship';
+import { genderOf, inferKinWord, parseKin } from './kinship';
+import { FAMILY_WORDS, parseNatural } from './nlsearch';
 import { yourFamily } from './components/FamilyView';
 import { connectionSearchText, matchesConnection, parseConnectionQuery, stintsText } from './places';
 
-/** Everyday words for each family tie, so "mom", "grandma" or "auntie" find the right people. */
-const FAMILY_WORDS: Partial<Record<Kin, [string, string, string]>> = {
-  parent: ['parent parents', 'mom mum mama mommy mother', 'dad daddy papa father'],
-  grandparent: ['grandparent grandparents', 'grandma granny nana grandmother', 'grandpa granddad gramps grandfather'],
-  greatgrandparent: ['great-grandparent great grandparent', 'great-grandma great grandma great-grandmother', 'great-grandpa great grandpa great-grandfather'],
-  sibling: ['sibling siblings', 'sister sis', 'brother bro'],
-  child: ['child children kid kids', 'daughter', 'son'],
-  grandchild: ['grandchild grandkid grandkids', 'granddaughter', 'grandson'],
-  spouse: ['spouse', 'wife', 'husband'],
-  partner: ['partner', 'partner', 'partner'],
-  auntuncle: ['', 'aunt auntie', 'uncle'],
-  niecenephew: ['', 'niece', 'nephew'],
-  cousin: ['cousin cousins', 'cousin', 'cousin'],
-  parentinlaw: ['in-law in law inlaws', 'mother-in-law', 'father-in-law'],
-  childinlaw: ['in-law in law inlaws', 'daughter-in-law', 'son-in-law'],
-  siblinginlaw: ['in-law in law inlaws', 'sister-in-law', 'brother-in-law'],
-  stepparent: ['step-parent stepparent', 'stepmom stepmother', 'stepdad stepfather'],
-  stepchild: ['stepchild', 'stepdaughter', 'stepson'],
-  stepsibling: ['stepsibling', 'stepsister', 'stepbrother'],
-};
 const familyCache = new WeakMap<Database, Map<string, string>>();
 /** "family aunt auntie …" for everyone in your family, by what they are to you. */
 function familyText(db: Database, personId: string): string {
@@ -52,6 +33,8 @@ export interface Query {
   /** only flagged people */
   flagged: boolean;
   relTypes: string[];
+  /** roles at places (Student, Cybersecurity analyst…); with locations chosen, the role must be at one of them */
+  roles: string[];
   /** YYYY, YYYY-MM or YYYY-MM-DD; empty = open-ended */
   from: string;
   to: string;
@@ -72,6 +55,7 @@ export const emptyQuery = (): Query => ({
   eventTypes: [],
   flagged: false,
   relTypes: [],
+  roles: [],
   from: '',
   to: '',
   dateField: 'timeline',
@@ -85,7 +69,7 @@ export const emptyQuery = (): Query => ({
 export function isEmptyQuery(q: Query) {
   return (
     !q.text.trim() && !q.tagIds.length && !q.placeIds.length && !q.eventTypes.length &&
-    !q.flagged && !q.relTypes.length && !q.from && !q.to && !q.birthdayMonth && q.hasPhoto === 'any' &&
+    !q.flagged && !q.relTypes.length && !q.roles?.length && !q.from && !q.to && !q.birthdayMonth && q.hasPhoto === 'any' &&
     q.met === 'any' && q.kind === 'any' && q.living === 'any'
   );
 }
@@ -111,6 +95,7 @@ export function personText(p: Person, db: Database): string {
     p.title, p.firstName, p.middleName, p.lastName, p.suffix, previousNamesText(p), p.nickname, p.species, p.breed || '', p.placeMet, p.notes,
     lv(p.phones), lv(p.emails), lv(p.addresses), lv(p.favorites), lv(p.customFields), lv(p.links || []),
     p.attachments.map((a) => a.name).join(' '),
+    p.kind === 'pet' ? 'pet pets animal' : '',
     items.map((t) => `${t.text || ''} ${t.note} ${t.eventType || ''}`).join(' '),
     familyText(db, p.id),
     stintsText(db, p.id),
@@ -122,12 +107,24 @@ export interface Hit {
   person: Person;
   /** timeline items that satisfied the timeline filters (for "why it matched") */
   items: TimelineItem[];
+  /** natural-language searches with an order of their own (upcoming birthdays: soonest first) */
+  order?: number;
+  /** a line from the natural-language search ("Jan 15 · in 24 days · turns 75") */
+  note?: string;
+}
+
+/** How a typed search was understood ("Sarah Prow’s pets"), or '' for plain word search. */
+export function understoodAs(db: Database, text: string): string {
+  return parseNatural(db, text)?.label || '';
 }
 
 export function runQuery(db: Database, q: Query): Hit[] {
+  // "Sarah's pets", "birthdays in June", "Prow family pets": understood, not matched word by word.
+  const nat = parseNatural(db, q.text);
   // "past classmates", "current coworkers", "coworkers 2018-2024": worked out from places.
-  const { q: conn, rest } = parseConnectionQuery(q.text);
+  const { q: conn, rest } = parseConnectionQuery(nat ? nat.rest : q.text);
   const words = rest.toLowerCase().split(/\s+/).filter(Boolean);
+  const roles = new Set((q.roles || []).map((r) => r.toLowerCase()));
   const from = expandDate(q.from, 'start') ?? -Infinity;
   const to = expandDate(q.to, 'end') ?? Infinity;
   const hasRange = from !== -Infinity || to !== Infinity;
@@ -144,9 +141,17 @@ export function runQuery(db: Database, q: Query): Hit[] {
 
   const hits: Hit[] = [];
   for (const p of db.people) {
+    if (nat && !nat.test(p)) continue;
     if (words.length) {
       const text = personText(p, db);
-      if (!words.every((w) => text.includes(w))) continue;
+      // "dogs" finds "dog", "coworkers" finds "coworker"
+      if (!words.every((w) => text.includes(w) || (w.length > 3 && w.endsWith('s') && text.includes(w.slice(0, -1))))) continue;
+    }
+    let roleItems: TimelineItem[] = [];
+    if (roles.size) {
+      roleItems = (byPerson.get(p.id) || []).filter((t) => t.placeId && t.role && roles.has(t.role.toLowerCase())
+        && (!q.placeIds.length || q.placeIds.includes(t.placeId)));
+      if (!roleItems.length) continue;
     }
     let connItems: TimelineItem[] = [];
     if (conn) {
@@ -204,7 +209,8 @@ export function runQuery(db: Database, q: Query): Hit[] {
       if (d === null || d < from || d > to) continue;
     }
 
-    hits.push({ person: p, items: [...items, ...connItems.filter((t) => !items.includes(t))] });
+    const why = [...items, ...connItems, ...roleItems];
+    hits.push({ person: p, items: why.filter((t, i) => why.indexOf(t) === i), ...(nat?.order ? { order: nat.order(p) } : {}), ...(nat?.note ? { note: nat.note(p) } : {}) });
   }
   return hits;
 }

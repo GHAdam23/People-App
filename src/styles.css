@@ -1659,3 +1659,14 @@ button.family-bubble { font: inherit; cursor: pointer; }
 .member-grid .role-input, .stint-edit .role-input { width: 190px; }
 .member-grid td:has(.role-input) { width: 200px; }
 .place-where textarea { min-height: 36px; height: 38px; }
+
+/* ---- v3.9 ---- */
+.sv-grid:not(.sv-dates) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1250px) { .sv-grid:not(.sv-dates) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .sv-grid:not(.sv-dates) { grid-template-columns: 1fr; } }
+.understood { margin-left: 10px; padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 0.85rem; font-weight: 700; }
+.pl-understood { margin: 4px 2px 0; color: var(--accent); font-weight: 700; }
+/* Contacts import: each name box is as wide as the name in it */
+.ci-name-edit { flex-wrap: wrap; gap: 2px; }
+.ci-name-edit { gap: 0; }
+.ci-name-edit input { width: auto; field-sizing: content; min-width: 3ch; max-width: 100%; padding: 3px 3px; }

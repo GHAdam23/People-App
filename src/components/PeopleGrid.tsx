@@ -1,3 +1,4 @@
+import { sortedNames } from '../util';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { applyGrid, gridRowOf, setRelationshipTypes, type GridRow } from '../actions';
 import { guessType } from '../kinship';
@@ -172,14 +173,14 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
 
   const range = when.trim() ? parseLooseRange(when) : null;
   const linking = linkOn && !!linkTo;
-  const relNames = db.relationshipTypes.map((t) => t.name);
+  const relNames = sortedNames(db.relationshipTypes.map((t) => t.name));
   /** A row's relationship word (and the matching word for the other side), going to ticked rows too. */
   const setRel = (key: string, v: string) => {
     const t = targets(key);
     const inv = v.trim() ? inverseOf(db, v.trim()) || guessType(v.trim()).inverse || v.trim() : '';
     commit(rows.map((r) => (t.has(r.key) && !r.personId ? { ...r, rel: v, relInverse: inv } : r)), `${key}:rel`);
   };
-  const tagNames = db.tags.map((t) => t.name), placeNames = db.places.map((p) => p.name);
+  const tagNames = sortedNames(db.tags.map((t) => t.name)), placeNames = sortedNames(db.places.map((p) => p.name));
 
   /** Change rows, remembering the step for Undo. Typing in one cell counts as one step. */
   const commit = (next: GridRow[], editKey = '') => {
@@ -210,14 +211,19 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
   };
 
   // Ticking rows: click, Shift+click for a range, Ctrl/⌘+click is the same as click (toggle).
+  /** Click / Ctrl+click toggles a row; Shift+click sets every row from the last one clicked to this one
+   *  the way this one is going (tick a range, or untick it). */
   const tick = (key: string, shift: boolean) => {
+    const from = anchor.current; // read now: the update below runs later
     setSel((s) => {
       const n = new Set(s);
-      if (shift && anchor.current) {
-        const keys = rows.map((r) => r.key);
-        const [a, b] = [keys.indexOf(anchor.current), keys.indexOf(key)].sort((x, y) => x - y);
-        if (a >= 0) keys.slice(a, b + 1).forEach((k) => n.add(k));
-      } else if (n.has(key)) n.delete(key); else n.add(key);
+      const on = !s.has(key);
+      if (shift && from) {
+        const keys = rows.filter((r) => r.personId || r.firstName.trim()).map((r) => r.key);
+        const [a, b] = [keys.indexOf(from), keys.indexOf(key)].sort((x, y) => x - y);
+        if (a >= 0 && b >= 0) keys.slice(a, b + 1).forEach((k) => (on ? n.add(k) : n.delete(k)));
+        else if (on) n.add(key); else n.delete(key);
+      } else if (on) n.add(key); else n.delete(key);
       return n;
     });
     anchor.current = key;
@@ -457,7 +463,8 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                     tick(r.key, e.shiftKey && !e.ctrlKey && !e.metaKey);
                   }} className={`${sel.has(r.key) ? 'ticked' : ''} ${changedKeys.has(r.key) ? 'changed' : ''} ${isNew && r.firstName.trim() ? 'new' : ''} ${dup ? 'dup' : ''}`}>
                     <td className="grid-tick">
-                      {(r.personId || r.firstName.trim()) && <input type="checkbox" checked={sel.has(r.key)} onChange={(e) => tick(r.key, !!(e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Tick row ${i + 1}`} />}
+                      {(r.personId || r.firstName.trim()) && <input type="checkbox" checked={sel.has(r.key)} onChange={() => { /* handled on click, which knows about Shift */ }}
+                        onClick={(e) => tick(r.key, e.shiftKey)} aria-label={`Tick row ${i + 1}`} />}
                     </td>
                     <td className="grid-kind">
                       {isNew ? (

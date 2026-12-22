@@ -266,7 +266,8 @@ export function App() {
       <header className="topbar">
         <a className={`brand ${route.view === 'dashboard' ? 'on' : ''}`} href="#/" title="Home — your dashboard"><img src="./icon.svg" alt="" /> <span className="brand-word">People App</span></a>
         <nav>
-          <a className={route.view === 'people' ? 'on' : ''} href={person ? `#/person/${person.id}` : '#/people'}>People</a>
+          <a className={route.view === 'people' ? 'on' : ''} href="#/people" title="Everyone — clears any search or filters"
+            onClick={() => { resetQuery(); setMulti(new Set()); }}>People</a>
           <a className={route.view === 'families' ? 'on' : ''} href="#/families">Families</a>
           <a className={route.view === 'places' ? 'on' : ''} href="#/places" title="Schools, workplaces, churches, clubs, teams, cities">Places</a>
           <a className={route.view === 'calendar' ? 'on' : ''} href="#/calendar">Calendar</a>

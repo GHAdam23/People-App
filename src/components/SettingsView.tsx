@@ -1,3 +1,4 @@
+import { alpha } from '../util';
 import { renamePlaceType, setPlaceInfo, setPlaceTypes } from '../actions';
 import { placeTypesOf } from '../places';
 import { PlaceTypeSelect } from './PlaceView';
@@ -286,7 +287,7 @@ function RelationshipTypesSection() {
         <table className="edit-table">
           <thead><tr><th>Name</th><th>Other side is called</th><th>In family view</th><th>Generation</th><th /></tr></thead>
           <tbody>
-            {types.map((t, i) => (
+            {types.map((t, i) => [t, i] as const).sort((a, b) => alpha(a[0].name, b[0].name)).map(([t, i]) => (
               <tr key={i}>
                 <td><NamedItem value={t.name} what="relationship word" onOpen={() => openFilter({ relTypes: [t.name] })} onRename={(v) => renameRelationshipType(t.name, v)} /></td>
                 <td><input value={t.inverse} onChange={(e) => set(i, { inverse: e.target.value })} /></td>
@@ -541,7 +542,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
 
         <Section title="Life event types">
           <ul className="edit-list">
-            {db.eventTypes.map((e, i) => (
+            {db.eventTypes.map((e, i) => [e, i] as const).sort((a, b) => alpha(a[0], b[0])).map(([e, i]) => (
               <li key={i}>
                 <NamedItem value={e} what="life event" onOpen={() => openFilter({ eventTypes: [e] })} onRename={(v) => renameEventType(e, v)} />
                 <span className="muted small use-count">{count(usage((x) => x.eventType === e))}</span>

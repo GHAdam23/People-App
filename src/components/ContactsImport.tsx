@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyReview, buildReview, canPickContacts, findMatch, contactStatus, csvToPeople, pickPhoneContacts, reviewFields,
   type ContactStatus, type ReviewContact,
@@ -51,6 +51,26 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
     } finally { setBusy(false); }
   };
 
+  // Shift+click ticks (or unticks) every card from the last one clicked to this one, in the order shown.
+  const anchor = useRef<string | null>(null);
+  const tickCard = (key: string, shift: boolean) => {
+    const from = anchor.current; // read now: the update below runs later
+    setContacts((cs) => {
+      const target = cs!.find((c) => c.key === key);
+      if (!target) return cs;
+      const on = !target.include;
+      const order = (shownRef.current || cs!).map((c) => c.key);
+      let keys = [key];
+      if (shift && from) {
+        const [a, b] = [order.indexOf(from), order.indexOf(key)].sort((x, y) => x - y);
+        if (a >= 0 && b >= 0) keys = order.slice(a, b + 1);
+      }
+      const set = new Set(keys);
+      return cs!.map((c) => (set.has(c.key) ? { ...c, include: on } : c));
+    });
+    anchor.current = key;
+  };
+  const shownRef = useRef<ReviewContact[] | null>(null);
   const setContact = (key: string, fn: (c: ReviewContact) => ReviewContact) => setContacts((cs) => cs!.map((c) => (c.key === key ? fn(c) : c)));
   /** Fix the name as it'll be saved ("Kim Park – Park Realty" → Kim / Park); looks for a match again. */
   const rename = (c: ReviewContact, patch: { firstName?: string; lastName?: string }) => {
@@ -84,6 +104,7 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
   };
 
   const shown = contacts?.filter((c) => show === 'all' || contactStatus(c) === show) || [];
+  shownRef.current = shown;
 
   return (
     <Modal title="Import contacts" onClose={onClose} wide className="contacts-modal" footer={contacts ? (
@@ -146,15 +167,21 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
               const match = c.matchId ? db.people.find((p) => p.id === c.matchId) : undefined;
               const original = buildReviewMatch(db.people, c);
               return (
-                <div key={c.key} className={`ci-card st-${st} ${c.include ? '' : 'off'}`}>
+                <div key={c.key} className={`ci-card st-${st} ${c.include ? '' : 'off'}`} onMouseDown={(e) => {
+                  // Ctrl/⌘+click or Shift+click anywhere on a card ticks / unticks it (Shift: a range), like the people list.
+                  if (!(e.ctrlKey || e.metaKey || e.shiftKey) || (e.target as HTMLElement).closest('input, select, button, label')) return;
+                  e.preventDefault();
+                  tickCard(c.key, e.shiftKey);
+                }}>
                   <div className="ci-card-head">
-                    <input type="checkbox" checked={c.include} onChange={(e) => setContact(c.key, (x) => ({ ...x, include: e.target.checked }))} aria-label={`Bring in ${displayName(c.incoming)}`} />
+                    <input type="checkbox" checked={c.include} onChange={() => { /* handled on click, which knows about Shift */ }}
+                      onClick={(e) => tickCard(c.key, e.shiftKey)} title="Shift+click to tick or untick a range" aria-label={`Bring in ${displayName(c.incoming)}`} />
                     <Avatar person={match || c.incoming} size={34} />
                     <div className="ci-name">
                       <span className="ci-name-edit" title="Edit the name as it should be saved">
-                        <input value={c.incoming.firstName} aria-label="First name" placeholder="First"
+                        <input value={c.incoming.firstName} aria-label="First name" placeholder="First" size={Math.max(5, c.incoming.firstName.length + 1)}
                           onChange={(e) => setContact(c.key, (x) => rename(x, { firstName: e.target.value }))} />
-                        <input value={c.incoming.lastName} aria-label="Last name" placeholder="Last"
+                        <input value={c.incoming.lastName} aria-label="Last name" placeholder="Last" size={Math.max(5, c.incoming.lastName.length + 1)}
                           onChange={(e) => setContact(c.key, (x) => rename(x, { lastName: e.target.value }))} />
                       </span>
                       <span className={`ci-badge b-${st}`}>{STATUS_TEXT[st]}</span>

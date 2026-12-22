@@ -254,10 +254,13 @@ export function stintsText(db: Database, personId: string): string {
 export type ConnectionQuery = { word: string; when: 'any' | 'current' | 'past'; from: number | null; to: number | null };
 const Q_WORDS: Record<string, string> = {
   classmate: 'classmate', schoolmate: 'schoolmate', coworker: 'coworker', 'co-worker': 'coworker', colleague: 'coworker',
-  teammate: 'teammate', teacher: 'teacher', coach: 'coach',
+  teammate: 'teammate', teacher: 'teacher', coach: 'coach', student: 'student', staff: 'staff', member: 'member', 'fellow member': 'member',
 };
-export function parseConnectionQuery(text: string): { q: ConnectionQuery | null; rest: string } {
-  const re = /\b(?:(current|present|now|past|former|old|ex)\s+)?(classmate|schoolmate|co-?worker|colleague|teammate|teacher|coach)s?\b(?:\s+(?:from|in|during|between)?\s*(\d{4})(?:\s*(?:-|–|to|through)\s*(\d{4}|now|present))?)?/i;
+/** `extended`: also students / staff / members (for "Sarah's students", where it can't mean a role). */
+export function parseConnectionQuery(text: string, extended = false): { q: ConnectionQuery | null; rest: string } {
+  const re = extended
+    ? /\b(?:(current|present|now|past|former|old|ex)\s+)?(classmate|schoolmate|co-?worker|colleague|teammate|teacher|coach|student|staff|member|fellow member)s?\b(?:\s+(?:from|in|during|between)?\s*(\d{4})(?:\s*(?:-|–|to|through)\s*(\d{4}|now|present))?)?/i
+    : /\b(?:(current|present|now|past|former|old|ex)\s+)?(classmate|schoolmate|co-?worker|colleague|teammate|teacher|coach)s?\b(?:\s+(?:from|in|during|between)?\s*(\d{4})(?:\s*(?:-|–|to|through)\s*(\d{4}|now|present))?)?/i;
   const m = text.match(re);
   if (!m) return { q: null, rest: text };
   const w = m[2].toLowerCase().replace('coworker', 'coworker').replace('co-worker', 'coworker');
@@ -273,7 +276,16 @@ export function parseConnectionQuery(text: string): { q: ConnectionQuery | null;
 
 /** Does a person match a connection query (relative to you)? */
 export function matchesConnection(db: Database, personId: string, q: ConnectionQuery): Connection[] {
-  const cs = yourConnections(db).get(personId) || [];
+  return filterConnections(yourConnections(db).get(personId) || [], q);
+}
+
+/** Does `personId` match a connection query from someone else's point of view ("Sarah's coworkers")? */
+export function matchesConnectionFrom(db: Database, fromId: string, personId: string, q: ConnectionQuery): Connection[] {
+  if (fromId === db.selfId) return matchesConnection(db, personId, q);
+  return filterConnections(connectionsBetween(db, fromId, personId), q);
+}
+
+function filterConnections(cs: Connection[], q: ConnectionQuery): Connection[] {
   return cs.filter((c) => {
     const g = SEARCH_GROUP[c.word];
     const wordOk = g === q.word || (q.word === 'schoolmate' && g === 'classmate');
