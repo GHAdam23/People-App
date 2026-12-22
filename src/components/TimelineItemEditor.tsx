@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { addPlaceOfType, addTag, applyEventPartner, deleteTimelineItem, eventPartner, saveTimelineItem, setEventTypes } from '../actions';
 import { kinLinks } from '../kinship';
-import { guessPlaceType, placeKind, ROLES } from '../places';
+import { guessPlaceType, placeKind, rolesFor } from '../places';
 import { displayName } from '../util';
 import { PersonPicker } from './Relationships';
 import { Avatar } from './ui';
@@ -57,6 +57,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
 
   const placeNow = lane.kind === 'locations' ? db.places.find((p) => p.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
   const placeKindNow = placeKind(placeNow?.type || guessPlaceType(name, db.placeTypes || []));
+  const roleOptions = lane.kind === 'locations' ? rolesFor(db, placeNow?.id, placeKindNow) : [];
   const nameLabel = lane.kind === 'tags' ? (lane.builtIn ? 'Tag' : lane.name) : lane.kind === 'locations' ? 'Place' : isEvent ? 'Event' : '';
   const existingTag = lane.kind === 'tags' ? db.tags.find((t) => t.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
   const otherCat = existingTag && (existingTag.categoryId || 'lane-tags') !== lane.id ? db.lanes.find((l) => l.id === (existingTag.categoryId || 'lane-tags')) : undefined;
@@ -160,8 +161,8 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
           <div className="field full stint-fields">
             <span>Role there {placeNow && <a className="small" href={`#/place/${placeNow.id}`} onClick={onClose}>· open {placeNow.name} →</a>}</span>
             <div className="row wrap">
-              <input value={role} list={`${listId}-roles`} placeholder={`e.g. ${ROLES[placeKindNow].slice(0, 2).join(', ')}`} onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
-              <datalist id={`${listId}-roles`}>{ROLES[placeKindNow].map((r) => <option key={r} value={r} />)}</datalist>
+              <input value={role} list={`${listId}-roles`} placeholder={`e.g. ${roleOptions.slice(0, 2).join(', ')}`} onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+              <datalist id={`${listId}-roles`}>{roleOptions.map((r) => <option key={r} value={r} />)}</datalist>
               {placeKindNow === 'school' && (
                 <input className="cohort-input" value={cohort} placeholder="Class of" inputMode="numeric" aria-label="Class of"
                   title="The class they belonged to (graduating year): classmates share it, even if one left early"

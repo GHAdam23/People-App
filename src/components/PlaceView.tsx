@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
 import { addPeopleAtPlace, addPlaceOfType, deletePlace, deleteTimelineItem, patchStint, renameNamed, saveTimelineItem, setPlaceInfo, setPlaceTypes } from '../actions';
-import { useDB } from '../store';
+import { getDB, useDB } from '../store';
 import type { Database, Person, Place, TimelineItem } from '../types';
 import {
-  type Connection, connectionText, defaultRole, guessPlaceType, membersOf, placeKind, placeTypesOf, ROLES, stintDates, stintRange, stintRoleText, yourConnections,
+  type Connection, connectionText, defaultRole, guessPlaceType, isStudent, membersOf, splitCity, COUNTRY_NAMES, placeKind, type PlaceKind, placeTypesOf, rolesFor, stintDates, stintRange, stintRoleText, yourConnections,
 } from '../places';
 import { dayNum, displayName, findDuplicates, parseLooseDate, uid, type LooseDate } from '../util';
 import { TidyNudge } from './TidyView';
-import { Avatar, LooseDateInput, showToast } from './ui';
+import { Avatar, LooseDateInput, Modal, showToast } from './ui';
+import { AddressInput } from './AddressInput';
 
 const NEW_TYPE = '__new_type__';
 
@@ -33,30 +34,101 @@ export function PlaceTypeSelect({ value, onChange, className }: { value: string;
 
 const yearOf = (d: string) => d.slice(0, 4);
 
+/** "+ Add a place or group": name, type, part of, address. Stays on the list unless "Add & open". */
+export function AddPlaceDialog({ onClose, initialName = '' }: { onClose: () => void; initialName?: string }) {
+  const db = useDB();
+  const [name, setName] = useState(initialName);
+  const [type, setType] = useState<string | null>(null);
+  const [parentId, setParentId] = useState('');
+  const [address, setAddress] = useState('');
+  const [region, setRegion] = useState<string | null>(null);
+  const [country, setCountry] = useState<string | null>(null);
+  const [added, setAdded] = useState<Place[]>([]);
+  const guess = guessPlaceType(name, placeTypesOf(db));
+  const t = type ?? guess;
+  const area = placeKind(t) === 'area';
+  const parsed = splitCity(name);
+  const dup = db.places.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const save = (open: boolean) => {
+    const n = name.trim();
+    if (!n) return;
+    if (dup) { if (open) location.hash = `#/place/${dup.id}`; onClose(); return; }
+    const p = addPlaceOfType(n, t || undefined);
+    const extra = {
+      ...(parentId ? { parentId } : {}), ...(address.trim() ? { address: address.trim() } : {}),
+      ...((region ?? parsed.region) ? { region: (region ?? parsed.region).trim() } : {}),
+      ...((country ?? parsed.country) ? { country: (country ?? parsed.country).trim() } : {}),
+    };
+    if (Object.keys(extra).length) setPlaceInfo(p.id, extra);
+    if (open) { location.hash = `#/place/${p.id}`; onClose(); return; }
+    // Stay open for the next one.
+    setAdded((a) => [...a, p]);
+    setName(''); setType(null); setParentId(''); setAddress(''); setRegion(null); setCountry(null);
+  };
+  return (
+    <Modal title="Add a place or group" onClose={onClose} className="add-place-dialog"
+      footer={<>
+        <button onClick={onClose}>{added.length ? 'Done' : 'Cancel'}</button>
+        <span className="spacer" />
+        <button onClick={() => save(true)} disabled={!name.trim()}>{dup ? 'Open it' : 'Add & open'}</button>
+        <button className="primary" onClick={() => save(false)} disabled={!name.trim() || !!dup}>Add</button>
+      </>}>
+      <div className="form-grid">
+        <label className="field full"><span>Name</span>
+          <input autoFocus value={name} placeholder="e.g. Hermantown High School, Duluth MN, Acme Inc, Grace Church"
+            onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save(false)} />
+          {dup && <span className="small warn-text">Already a place — “Open it” goes there.</span>}
+        </label>
+        <label className="field"><span>Type {type === null && guess && <span className="muted">(guessed)</span>}</span>
+          <PlaceTypeSelect value={t} onChange={setType} /></label>
+        <label className="field"><span>Part of</span>
+          <select value={parentId} onChange={(e) => setParentId(e.target.value)}>
+            <option value="">—</option>
+            {[...db.places].sort((a, b) => a.name.localeCompare(b.name)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        {area ? <>
+          <label className="field"><span>State / province / region</span>
+            <input value={region ?? parsed.region} placeholder="e.g. MN" onChange={(e) => setRegion(e.target.value)} /></label>
+          <label className="field"><span>Country</span>
+            <input value={country ?? parsed.country} placeholder="e.g. USA" list="place-countries" onChange={(e) => setCountry(e.target.value)} /></label>
+        </> : (
+          <label className="field full"><span>Address (optional)</span>
+            <AddressInput value={address} onChange={setAddress} placeholder="Street, city" /></label>
+        )}
+      </div>
+      <CountryList />
+      {added.length > 0 && <p className="small muted">Added: {added.map((p, i) => <span key={p.id}>{i ? ', ' : ''}<a href={`#/place/${p.id}`} onClick={onClose}>{p.name}</a></span>)}</p>}
+    </Modal>
+  );
+}
+
+function CountryList() {
+  return <datalist id="place-countries">{COUNTRY_NAMES.map((c) => <option key={c} value={c} />)}</datalist>;
+}
+
 /** All places and groups, by type. */
 export function PlacesIndex() {
   const db = useDB();
   const [q, setQ] = useState('');
-  const [name, setName] = useState('');
-  const [type, setType] = useState('');
+  const [adding, setAdding] = useState(false);
   const counts = useMemo(() => {
     const m = new Map<string, Set<string>>();
     for (const t of db.timeline) if (t.placeId) m.set(t.placeId, (m.get(t.placeId) || new Set()).add(t.personId));
+    // "Place met" counts too: someone met at a place was there.
+    const byName = new Map(db.places.map((p) => [p.name.trim().toLowerCase(), p.id]));
+    for (const p of db.people) {
+      const id = p.placeMet && byName.get(p.placeMet.trim().toLowerCase());
+      if (id) m.set(id, (m.get(id) || new Set()).add(p.id));
+    }
     return m;
-  }, [db.timeline]);
+  }, [db.timeline, db.people, db.places]);
   const mine = new Map(db.timeline.filter((t) => t.personId === db.selfId && t.placeId).map((t) => [t.placeId!, t]));
   const shown = db.places.filter((p) => !q.trim() || `${p.name} ${p.type || ''}`.toLowerCase().includes(q.trim().toLowerCase()));
   const types = [...placeTypesOf(db), ''];
   const groups = types.map((t) => ({ t, places: shown.filter((p) => (p.type || '') === t) }))
     .concat([{ t: '__other', places: shown.filter((p) => p.type && !types.includes(p.type)) }])
     .filter((g) => g.places.length);
-  const add = () => {
-    const n = name.trim();
-    if (!n) return;
-    const p = addPlaceOfType(n, type || guessPlaceType(n, placeTypesOf(db)) || undefined);
-    setName(''); setType('');
-    location.hash = `#/place/${p.id}`;
-  };
   return (
     <div className="places-index">
       <h1 className="page-title">Places &amp; groups</h1>
@@ -65,11 +137,9 @@ export function PlacesIndex() {
       <div className="row wrap places-tools">
         <input type="search" placeholder="Find a place…" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="spacer" />
-        <input placeholder="New place or group, e.g. Hermantown High School" value={name} onChange={(e) => { setName(e.target.value); }}
-          onKeyDown={(e) => e.key === 'Enter' && add()} className="grow" />
-        <PlaceTypeSelect value={type || guessPlaceType(name, placeTypesOf(db))} onChange={setType} />
-        <button className="primary" onClick={add} disabled={!name.trim()}>Add</button>
+        <button className="primary" onClick={() => setAdding(true)}>+ Add a place or group</button>
       </div>
+      {adding && <AddPlaceDialog onClose={() => setAdding(false)} />}
       {db.places.length === 0 && <p className="muted center">No places yet. Add one above, or add a location to someone’s timeline.</p>}
       {groups.map((g) => (
         <section key={g.t} className="place-group">
@@ -82,6 +152,7 @@ export function PlacesIndex() {
                 <a key={p.id} className="place-card" href={`#/place/${p.id}`}>
                   <strong>{p.name}</strong>
                   <span className="muted small">{n} {n === 1 ? 'person' : 'people'}{p.parentId ? ` · in ${db.places.find((x) => x.id === p.parentId)?.name || ''}` : ''}</span>
+                  {(p.region || p.country) && <span className="muted small">{[p.region, p.country].filter(Boolean).join(' · ')}</span>}
                   {me && <span className="small place-you">You: {[stintRoleText(me), stintDates(me)].filter(Boolean).join(' · ') || 'were here'}</span>}
                 </a>
               );
@@ -121,12 +192,16 @@ export function PlacePage({ id }: { id: string }) {
     .filter((r) => filter === 'all' || (filter === 'current' ? r.stint.end === 'present' : overlapsMe(r.stint)))
     .filter((r) => !find.trim() || `${displayName(r.person)} ${r.stint.role || ''} ${r.stint.cohort || ''}`.toLowerCase().includes(find.trim().toLowerCase()));
   // Group: by class at a school, else by role.
-  const groupOf = (s: TimelineItem) => (kind === 'school' && s.cohort ? `Class of ${s.cohort}` : s.role || (kind === 'school' ? 'Class not set' : 'Role not set'));
+  // Students by class; staff (and everyone at other places) by role.
+  const groupOf = (s: TimelineItem) => (kind === 'school' && isStudent(s.role) ? (s.cohort ? `Class of ${s.cohort}` : `${s.role || 'Students'} · class not set`) : s.role || 'Role not set');
   const groups = [...new Set(rows.map((r) => groupOf(r.stint)))].sort((a, b) => {
     const mine = myStints.map(groupOf);
     return Number(mine.includes(b)) - Number(mine.includes(a)) || a.localeCompare(b);
   });
   const peopleCount = new Set(members.map((m) => m.person.id)).size;
+  // People whose "place met" is this place but who aren't on it yet.
+  const memberIds = new Set(members.map((m) => m.person.id));
+  const metOnly = db.people.filter((p) => p.placeMet?.trim().toLowerCase() === place.name.trim().toLowerCase() && !memberIds.has(p.id));
   const rename = () => {
     const n = prompt('Rename this place:', place.name)?.trim();
     if (!n || n === place.name) return;
@@ -153,15 +228,38 @@ export function PlacePage({ id }: { id: string }) {
             </select>
           </label>
           {parent && <a className="small" href={`#/place/${parent.id}`}>Open {parent.name} →</a>}
-          <span className="muted small">{peopleCount} {peopleCount === 1 ? 'person' : 'people'}</span>
+          <span className="muted small">{peopleCount} {peopleCount === 1 ? 'person' : 'people'}{metOnly.length ? ` · ${metOnly.length} met here` : ''}</span>
         </div>
-        <textarea className="place-note" rows={1} placeholder="Notes (address, mascot, what it was like…)" defaultValue={place.note || ''}
+        <PlaceWhere place={place} />
+        <textarea className="place-note" rows={1} placeholder="Notes (mascot, what it was like…)" defaultValue={place.note || ''}
           onBlur={(e) => e.target.value !== (place.note || '') && setPlaceInfo(id, { note: e.target.value })} />
         {children.length > 0 && <p className="small">Inside: {children.map((c, i) => <span key={c.id}>{i > 0 && ', '}<a href={`#/place/${c.id}`}>{c.name}</a></span>)}</p>}
         <YourTimeHere place={place} stints={myStints} />
       </header>
 
       <AddHere place={place} mine={myStints[0]} />
+
+      {metOnly.length > 0 && (
+        <section className="card met-here">
+          <div className="row wrap">
+            <h3>Met here <span className="muted small">{metOnly.length}</span></h3>
+            <span className="muted small">“Place met” is {place.name}. Put them here to give them a role and dates.</span>
+            <span className="spacer" />
+            <button className="small" onClick={() => addPeopleAtPlace(place.id, metOnly.map((p) => ({ personId: p.id, firstName: p.firstName, lastName: p.lastName, role: defaultRole(place.type), cohort: '', start: '', end: '' })))}>
+              Put all {metOnly.length} here
+            </button>
+          </div>
+          <div className="met-here-list">
+            {metOnly.map((p) => (
+              <span key={p.id} className="met-chip">
+                <a href={`#/person/${p.id}`}><Avatar person={p} size={22} /> {displayName(p)}</a>
+                <button className="icon" title={`Put ${p.firstName || displayName(p)} at ${place.name}`}
+                  onClick={() => addPeopleAtPlace(place.id, [{ personId: p.id, firstName: p.firstName, lastName: p.lastName, role: defaultRole(place.type), cohort: '', start: '', end: '' }])}>+</button>
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="card place-members">
         <div className="row wrap">
@@ -190,7 +288,7 @@ export function PlacePage({ id }: { id: string }) {
                 <tbody key={g}>
                   <tr className="member-group-row"><th colSpan={kind === 'school' ? 7 : 6}>{g} <span className="muted small">{rows.filter((r) => groupOf(r.stint) === g).length}</span></th></tr>
                   {rows.filter((r) => groupOf(r.stint) === g).map(({ person, stint }) => (
-                    <MemberRow key={stint.id} person={person} stint={stint} kind={kind} conn={conns.get(person.id)?.find((c) => c.placeId === id)} db={db} />
+                    <MemberRow key={stint.id} person={person} stint={stint} kind={kind} conns={conns.get(person.id)?.filter((c) => c.placeId === id) || []} db={db} />
                   ))}
                 </tbody>
               ))}
@@ -198,6 +296,42 @@ export function PlacePage({ id }: { id: string }) {
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+/** Where it is: state / region and country for a city or area, an address for anything else. */
+function PlaceWhere({ place }: { place: Place }) {
+  const area = placeKind(place.type) === 'area';
+  const parsed = splitCity(place.name);
+  const [address, setAddress] = useState(place.address || '');
+  const last = useRef(place.address || '');
+  if (last.current !== (place.address || '')) { last.current = place.address || ''; setAddress(place.address || ''); }
+  const commit = (patch: Partial<Place>) => setPlaceInfo(place.id, patch);
+  const q = area ? [parsed.city, place.region || parsed.region, place.country || parsed.country].filter(Boolean).join(', ') : place.address || '';
+  return (
+    <div className="row wrap place-where">
+      {area ? <>
+        <label className="field inline"><span>State / region</span>
+          <input key={`r-${place.region}`} defaultValue={place.region || ''} placeholder={parsed.region || 'e.g. MN'}
+            onBlur={(e) => e.target.value.trim() !== (place.region || '') && commit({ region: e.target.value.trim() || undefined })} /></label>
+        <label className="field inline"><span>Country</span>
+          <input key={`c-${place.country}`} defaultValue={place.country || ''} placeholder={parsed.country || 'e.g. USA'} list="place-countries"
+            onBlur={(e) => e.target.value.trim() !== (place.country || '') && commit({ country: e.target.value.trim() || undefined })} /></label>
+        <CountryList />
+        {!place.region && !place.country && (parsed.region || parsed.country) && (
+          <button className="small" onClick={() => commit({ region: parsed.region || undefined, country: parsed.country || undefined })}>
+            Use {[parsed.region, parsed.country].filter(Boolean).join(', ')}
+          </button>
+        )}
+      </> : (
+        <label className="field inline grow"><span>Address</span>
+          <span className="grow" onBlur={() => address.trim() !== (place.address || '') && commit({ address: address.trim() || undefined })}>
+            <AddressInput value={address} onChange={setAddress} placeholder="Street, city (optional)" />
+          </span>
+        </label>
+      )}
+      {q && <a className="small" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer">Map ↗</a>}
     </div>
   );
 }
@@ -216,13 +350,27 @@ function YourTimeHere({ place, stints }: { place: Place; stints: TimelineItem[] 
     <div className="place-you-line small">
       <strong>You:</strong>
       {stints.map((s) => <StintEditor key={s.id} stint={s} kind={placeKind(place.type)} />)}
+      <button className="link small" title="Another role here, with its own dates" onClick={() => addRoleLike(stints[stints.length - 1])}>+ another role</button>
     </div>
   );
 }
 
+/**
+ * A second role at the same place (student and student worker; employee then manager): a copy of
+ * the entry with its dates and an empty role, so each role keeps its own dates.
+ */
+function addRoleLike(stint: TimelineItem) {
+  const db = getDB();
+  const who = stint.personId === db.selfId ? 'your' : `${db.people.find((p) => p.id === stint.personId)?.firstName || 'their'}’s`;
+  const place = db.places.find((p) => p.id === stint.placeId)?.name || 'this place';
+  const role = prompt(`Another role at ${place} (${who} other role, e.g. Student worker):`)?.trim();
+  if (!role) return;
+  saveTimelineItem({ ...stint, id: uid(), role });
+  showToast({ text: `Added “${role}” with the same dates — change them in its row if they differ.`, ms: 6000 });
+}
+
 /** Role / class / dates for one entry, edited in place. */
 function StintEditor({ stint, kind }: { stint: TimelineItem; kind: ReturnType<typeof placeKind> }) {
-  const listId = `roles-${kind}`;
   const setDate = (edge: 'start' | 'end', v: LooseDate | null) => {
     if (edge === 'start') {
       if (!v) return patchStint(stint.id, { start: '', end: '', startPrecision: undefined, endPrecision: undefined, approx: undefined });
@@ -233,7 +381,7 @@ function StintEditor({ stint, kind }: { stint: TimelineItem; kind: ReturnType<ty
   };
   return (
     <span className="stint-edit">
-      <RoleInput value={stint.role || ''} kind={kind} listId={listId} onCommit={(role) => patchStint(stint.id, { role: role || undefined })} />
+      <RoleInput value={stint.role || ''} kind={kind} placeId={stint.placeId} onCommit={(role) => patchStint(stint.id, { role: role || undefined })} />
       {kind === 'school' && <CohortInput value={stint.cohort || ''} onCommit={(cohort) => patchStint(stint.id, { cohort: cohort || undefined })} />}
       <LooseDateInput value={stint.start} precision={stint.startPrecision} approx={stint.approx} edge="start" placeholder="from" ariaLabel="From" onCommit={(v) => setDate('start', v)} />
       <span className="muted">–</span>
@@ -242,15 +390,27 @@ function StintEditor({ stint, kind }: { stint: TimelineItem; kind: ReturnType<ty
   );
 }
 
-export function RoleInput({ value, kind, listId, onCommit }: { value: string; kind: ReturnType<typeof placeKind>; listId: string; onCommit: (v: string) => void }) {
+/** Role suggestions for a place: roles already used there first, so a long title is typed once. */
+export function RoleList({ id, placeId, kind, extra = [] }: { id: string; placeId?: string; kind: PlaceKind; extra?: string[] }) {
+  const db = useDB();
+  const saved = useMemo(() => rolesFor(db, placeId, kind), [db.timeline, db.places, placeId, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Roles typed in other rows (not saved yet) come first: type it once, pick it after that.
+  const roles = [...new Set([...extra.map((r) => r.trim()).filter(Boolean), ...saved].map((r) => r))]
+    .filter((r, i, a) => a.findIndex((x) => x.toLowerCase() === r.toLowerCase()) === i);
+  return <datalist id={id}>{roles.map((r) => <option key={r} value={r} />)}</datalist>;
+}
+const roleListId = (placeId: string | undefined, kind: PlaceKind) => `roles-${placeId || kind}`;
+
+export function RoleInput({ value, kind, placeId, onCommit }: { value: string; kind: PlaceKind; placeId?: string; onCommit: (v: string) => void }) {
   const [v, setV] = useState(value);
   const last = useRef(value);
   if (last.current !== value) { last.current = value; if (v !== value) setV(value); }
+  const listId = roleListId(placeId, kind);
   return (
     <>
       <input className="role-input" value={v} list={listId} placeholder="Role" aria-label="Role" onChange={(e) => setV(e.target.value)}
         onBlur={() => v.trim() !== value && onCommit(v.trim())} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
-      <datalist id={listId}>{ROLES[kind].map((r) => <option key={r} value={r} />)}</datalist>
+      <RoleList id={listId} placeId={placeId} kind={kind} />
     </>
   );
 }
@@ -268,7 +428,7 @@ export function CohortInput({ value, onCommit }: { value: string; onCommit: (v: 
   );
 }
 
-function MemberRow({ person, stint, kind, conn, db }: { person: Person; stint: TimelineItem; kind: ReturnType<typeof placeKind>; conn?: Connection; db: Database }) {
+function MemberRow({ person, stint, kind, conns, db }: { person: Person; stint: TimelineItem; kind: ReturnType<typeof placeKind>; conns: Connection[]; db: Database }) {
   const setDate = (edge: 'start' | 'end', v: LooseDate | null) => {
     if (edge === 'start') {
       if (!v) return patchStint(stint.id, { start: '', end: '', startPrecision: undefined, endPrecision: undefined, approx: undefined });
@@ -284,12 +444,15 @@ function MemberRow({ person, stint, kind, conn, db }: { person: Person; stint: T
   return (
     <tr>
       <td><a className="member-name" href={`#/person/${person.id}`}><Avatar person={person} size={26} /> {displayName(person)}</a></td>
-      <td className="muted small">{conn ? connectionText(db, conn, true) : ''}</td>
-      <td><RoleInput value={stint.role || ''} kind={kind} listId={`roles-${kind}`} onCommit={(role) => patchStint(stint.id, { role: role || undefined })} /></td>
+      <td className="muted small">{conns.map((c) => connectionText(db, c, true)).join(' & ')}</td>
+      <td><RoleInput value={stint.role || ''} kind={kind} placeId={stint.placeId} onCommit={(role) => patchStint(stint.id, { role: role || undefined })} /></td>
       {kind === 'school' && <td><CohortInput value={stint.cohort || ''} onCommit={(cohort) => patchStint(stint.id, { cohort: cohort || undefined })} /></td>}
       <td><LooseDateInput value={stint.start} precision={stint.startPrecision} approx={stint.approx} edge="start" placeholder="from" ariaLabel="From" onCommit={(v) => setDate('start', v)} /></td>
       <td><LooseDateInput value={stint.end && stint.end !== 'present' ? stint.end : ''} precision={stint.endPrecision} edge="end" placeholder={stint.start ? 'now' : '—'} presentWords ariaLabel="Through" onCommit={(v) => setDate('end', v)} /></td>
-      <td><button className="icon" title="Take them off this place" onClick={remove}>×</button></td>
+      <td className="nowrap">
+        <button className="icon" title="Another role here, with its own dates (e.g. a student who is also a student worker)" onClick={() => addRoleLike(stint)}>+ role</button>
+        <button className="icon" title="Take them off this place" onClick={remove}>×</button>
+      </td>
     </tr>
   );
 }
@@ -413,8 +576,8 @@ function AddHere({ place, mine }: { place: Place; mine?: TimelineItem }) {
       </div>
       <div className="add-here-defaults row wrap">
         <span className="small"><b>Same for everyone</b> (rows you haven’t changed follow these):</span>
-        <input list={`roles-${kind}`} value={defaults.role} placeholder="Role" onChange={(e) => setDefault('role', e.target.value)} className="role-input" aria-label="Role for everyone" />
-        <datalist id={`roles-${kind}`}>{ROLES[kind].map((r) => <option key={r} value={r} />)}</datalist>
+        <input list={roleListId(place.id, kind)} value={defaults.role} placeholder="Role" onChange={(e) => setDefault('role', e.target.value)} className="role-input" aria-label="Role for everyone" />
+        <RoleList id={roleListId(place.id, kind)} placeId={place.id} kind={kind} extra={[defaults.role, ...rows.map((r) => r.role)]} />
         {kind === 'school' && <input value={defaults.cohort} placeholder="Class of" className="cohort-input" aria-label="Class of, for everyone" inputMode="numeric"
           onChange={(e) => setDefault('cohort', e.target.value.replace(/[^\d]/g, '').slice(0, 4))} />}
         <input value={defaults.from} placeholder="From (2009)" className="date-cell" aria-label="From, for everyone" onChange={(e) => setDefault('from', e.target.value)} />
@@ -434,7 +597,7 @@ function AddHere({ place, mine }: { place: Place; mine?: TimelineItem }) {
                   {cols.map(([k, label, cls], ci) => (
                     <td key={k}>
                       <input className={`${cls} ${r.touched.has(k) && k !== 'first' && k !== 'last' ? 'changed' : ''}`} value={String(r[k] ?? '')} aria-label={`Row ${i + 1} ${label}`}
-                        list={k === 'role' ? `roles-${kind}` : undefined} placeholder={i === 0 && (k === 'first' || k === 'last') ? label : ''}
+                        list={k === 'role' ? roleListId(place.id, kind) : undefined} placeholder={i === 0 && (k === 'first' || k === 'last') ? label : ''}
                         aria-invalid={(k === 'from' || k === 'to') && badDate(r)}
                         onChange={(e) => setCell(r.key, k, k === 'cohort' ? e.target.value.replace(/[^\d]/g, '').slice(0, 4) : e.target.value)}
                         onKeyDown={(e) => onKey(e, i, ci)} />

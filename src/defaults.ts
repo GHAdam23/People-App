@@ -1,6 +1,7 @@
 import type { Database, Lane, Person, RelationshipType } from './types';
 import { kinGeneration, kinInverse, kinWord, parseKin } from './kinship';
 import { nowStamp, uid } from './util';
+import { placeKind, splitCity } from './places';
 
 export const DEFAULT_EVENT_TYPES = [
   'First met',
@@ -209,6 +210,12 @@ export function normalize(db: Partial<Database>): Database {
   for (const t of new Set(out.places.map((p) => p.type).filter((t): t is string => !!t))) {
     if (!out.placeTypes!.some((x) => x.toLowerCase() === t.toLowerCase())) out.placeTypes = [...out.placeTypes!, t];
   }
+  // A city's state and country, read from its name ("East Bethel, MN" → MN, USA), unless set.
+  out.places = out.places.map((p) => {
+    if (p.region || p.country || placeKind(p.type) !== 'area') return p;
+    const { region, country } = splitCity(p.name);
+    return region || country ? { ...p, ...(region ? { region } : {}), ...(country ? { country } : {}) } : p;
+  });
   out.deleted = db.deleted || {};
   out.selfId = db.selfId && out.people.some((p) => p.id === db.selfId) ? db.selfId : '';
   out.relationships = out.relationships.map((r) => (r.pairId ? r : { ...r, pairId: r.id }));

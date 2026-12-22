@@ -1,7 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { birthStart, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
-import { guessPlaceType } from './places';
+import { guessPlaceType, placeKind, splitCity } from './places';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { nowStamp, uid } from './util';
 
@@ -435,9 +435,11 @@ export function saveTimelineItem(item: TimelineItem) {
     const exists = db.timeline.some((t) => t.id === item.id);
     let timeline = exists ? db.timeline.map((t) => (t.id === item.id ? item : t)) : [...db.timeline, item];
     const removed: string[] = [];
-    if (item.placeId && item.start) {
-      // A dated time at a place replaces the undated "was there" entry (its role and class carry over).
-      const ph = timeline.find((t) => t.id !== item.id && t.personId === item.personId && t.placeId === item.placeId && !t.start);
+    if (item.placeId && item.start && !exists) {
+      // A new dated time at a place replaces the undated "was there" entry (its role and class carry
+      // over) — but not an undated entry for a different role: someone can hold two roles at once.
+      const ph = timeline.find((t) => t.id !== item.id && t.personId === item.personId && t.placeId === item.placeId && !t.start
+        && (!t.role || !item.role || t.role.toLowerCase() === item.role.toLowerCase()));
       if (ph) {
         removed.push(ph.id);
         timeline = timeline.filter((t) => t.id !== ph.id)
@@ -515,7 +517,8 @@ export function addPlace(name: string): Place {
   if (existing) return existing; // one location per name
   // A new place gets a type when its name says it ("… High School", "Duluth, MN").
   const type = guessPlaceType(name, getDB().placeTypes || []) || undefined;
-  const p: Place = { id: uid(), name: name.trim(), ...(type ? { type } : {}) };
+  const where = placeKind(type) === 'area' ? splitCity(name) : { region: '', country: '' };
+  const p: Place = { id: uid(), name: name.trim(), ...(type ? { type } : {}), ...(where.region ? { region: where.region } : {}), ...(where.country ? { country: where.country } : {}) };
   update((db) => ({ ...db, places: [...db.places, p] }));
   return p;
 }
@@ -925,8 +928,11 @@ export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates
         result.added.push(p.id);
         for (const n of r.tags) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-tags', tagId: tagId(n), note: '', ...d });
         for (const n of r.places) newItems.push({ id: uid(), personId: p.id, laneId: 'lane-locations', placeId: placeId(n), note: '', ...d });
-        const type = (r.rel ?? '').trim() || linkTo?.type || '';
-        const inverse = (r.rel ?? '').trim() ? (r.relInverse || '').trim() : linkTo?.inverse || '';
+        // A pet row is the linked person's Pet (their Owner), whatever the default word for people is.
+        const own = (r.rel ?? '').trim();
+        const isPet = r.kind === 'pet' && !own;
+        const type = own || (isPet ? (linkTo ? 'Pet' : '') : linkTo?.type || '');
+        const inverse = own ? (r.relInverse || '').trim() : isPet ? 'Owner' : linkTo?.inverse || '';
         if (linkTo && type) {
           const pairId = uid();
           relationships.push({ id: uid(), fromId: linkTo.personId, toId: p.id, type, pairId, createdAt: nowStamp() });

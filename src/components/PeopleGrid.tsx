@@ -472,7 +472,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                     <td>{text(r, 'nickname', i)}</td>
                     {linking && (
                       <td className="grid-rel">
-                        {isNew ? <SuggestInput value={r.rel ?? ''} options={relNames} placeholder={relType || 'e.g. Mother'}
+                        {isNew ? <SuggestInput value={r.rel ?? ''} options={relNames} placeholder={r.kind === 'pet' ? 'Pet' : relType || 'e.g. Mother'}
                           onChange={(v) => setRel(r.key, v)} onBlur={() => { lastEdit.current = ''; }} aria-label={`Row ${i + 1} relationship`} />
                           : <span className="muted small">—</span>}
                       </td>
