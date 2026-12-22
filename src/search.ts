@@ -2,6 +2,7 @@ import type { Database, Person, TimelineItem } from './types';
 import { dayNum, overlaps, passedAway, previousNamesText } from './util';
 import { genderOf, inferKinWord, parseKin, type Kin } from './kinship';
 import { yourFamily } from './components/FamilyView';
+import { connectionSearchText, matchesConnection, parseConnectionQuery, stintsText } from './places';
 
 /** Everyday words for each family tie, so "mom", "grandma" or "auntie" find the right people. */
 const FAMILY_WORDS: Partial<Record<Kin, [string, string, string]>> = {
@@ -112,6 +113,8 @@ export function personText(p: Person, db: Database): string {
     p.attachments.map((a) => a.name).join(' '),
     items.map((t) => `${t.text || ''} ${t.note} ${t.eventType || ''}`).join(' '),
     familyText(db, p.id),
+    stintsText(db, p.id),
+    connectionSearchText(db, p.id),
   ].join(' ').toLowerCase();
 }
 
@@ -122,7 +125,9 @@ export interface Hit {
 }
 
 export function runQuery(db: Database, q: Query): Hit[] {
-  const words = q.text.toLowerCase().split(/\s+/).filter(Boolean);
+  // "past classmates", "current coworkers", "coworkers 2018-2024": worked out from places.
+  const { q: conn, rest } = parseConnectionQuery(q.text);
+  const words = rest.toLowerCase().split(/\s+/).filter(Boolean);
   const from = expandDate(q.from, 'start') ?? -Infinity;
   const to = expandDate(q.to, 'end') ?? Infinity;
   const hasRange = from !== -Infinity || to !== Infinity;
@@ -142,6 +147,13 @@ export function runQuery(db: Database, q: Query): Hit[] {
     if (words.length) {
       const text = personText(p, db);
       if (!words.every((w) => text.includes(w))) continue;
+    }
+    let connItems: TimelineItem[] = [];
+    if (conn) {
+      const cs = matchesConnection(db, p.id, conn);
+      if (!cs.length) continue;
+      // Why they matched: their time at the place(s).
+      connItems = db.timeline.filter((t) => t.personId === p.id && cs.some((c) => c.placeId === t.placeId));
     }
     if (q.flagged && !p.listIds.includes('list-flagged')) continue;
     if (q.hasPhoto === 'yes' && !p.photo) continue;
@@ -192,7 +204,7 @@ export function runQuery(db: Database, q: Query): Hit[] {
       if (d === null || d < from || d > to) continue;
     }
 
-    hits.push({ person: p, items });
+    hits.push({ person: p, items: [...items, ...connItems.filter((t) => !items.includes(t))] });
   }
   return hits;
 }

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
-import { addPlace, addTag, applyEventPartner, deleteTimelineItem, eventPartner, saveTimelineItem, setEventTypes } from '../actions';
+import { addPlaceOfType, addTag, applyEventPartner, deleteTimelineItem, eventPartner, saveTimelineItem, setEventTypes } from '../actions';
 import { kinLinks } from '../kinship';
+import { guessPlaceType, placeKind, ROLES } from '../places';
 import { displayName } from '../util';
 import { PersonPicker } from './Relationships';
 import { Avatar } from './ui';
@@ -37,6 +38,8 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
   const [note, setNote] = useState(item.note);
   const [error, setError] = useState('');
   const [withId, setWithId] = useState(item.withId || '');
+  const [role, setRole] = useState(item.role || '');
+  const [cohort, setCohort] = useState(item.cohort || '');
   const [nameStep, setNameStep] = useState<{ ids: [string, string]; date: string; precision?: DatePrecision; event: string } | null>(null);
   const partner = isEvent ? eventPartner(name.trim()) : undefined;
   const person = db.people.find((p) => p.id === item.personId);
@@ -52,7 +55,9 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
     : isEvent ? db.eventTypes
     : [];
 
-  const nameLabel = lane.kind === 'tags' ? (lane.builtIn ? 'Tag' : lane.name) : lane.kind === 'locations' ? 'Location' : isEvent ? 'Event' : '';
+  const placeNow = lane.kind === 'locations' ? db.places.find((p) => p.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
+  const placeKindNow = placeKind(placeNow?.type || guessPlaceType(name, db.placeTypes || []));
+  const nameLabel = lane.kind === 'tags' ? (lane.builtIn ? 'Tag' : lane.name) : lane.kind === 'locations' ? 'Place' : isEvent ? 'Event' : '';
   const existingTag = lane.kind === 'tags' ? db.tags.find((t) => t.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
   const otherCat = existingTag && (existingTag.categoryId || 'lane-tags') !== lane.id ? db.lanes.find((l) => l.id === (existingTag.categoryId || 'lane-tags')) : undefined;
   const endOf = (w: LooseRange): LooseRange['end'] => (w.end ? w.end : !isEvent && ongoing ? 'present' : null);
@@ -96,12 +101,13 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
       endPrecision: e && e !== 'present' && e.precision !== 'day' ? e.precision : undefined,
       approx: approx || undefined,
       withId: partner && withId ? withId : undefined,
+      ...(lane.kind === 'locations' ? { role: role.trim() || undefined, cohort: placeKindNow === 'school' && /^\d{4}$/.test(cohort.trim()) ? cohort.trim() : undefined } : {}),
     };
     const current = getDB();
     if (lane.kind === 'tags') {
       out.tagId = (current.tags.find((t) => t.name.toLowerCase() === n.toLowerCase()) || addTag(n, lane.builtIn ? undefined : lane.id)).id;
     } else if (lane.kind === 'locations') {
-      out.placeId = (current.places.find((p) => p.name.toLowerCase() === n.toLowerCase()) || addPlace(n)).id;
+      out.placeId = (current.places.find((p) => p.name.toLowerCase() === n.toLowerCase()) || addPlaceOfType(n, guessPlaceType(n, current.placeTypes || []) || undefined)).id;
     } else if (isEvent) {
       const existing = current.eventTypes.find((t) => t.toLowerCase() === n.toLowerCase());
       if (!existing) setEventTypes([...current.eventTypes, n]);
@@ -149,6 +155,20 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
             <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
             {otherCat && <span className="muted small">“{existingTag!.name}” is in {tagsLaneName(db, otherCat)}, so it’s drawn there.</span>}
           </label>
+        )}
+        {lane.kind === 'locations' && placeKindNow !== 'area' && (
+          <div className="field full stint-fields">
+            <span>Role there {placeNow && <a className="small" href={`#/place/${placeNow.id}`} onClick={onClose}>· open {placeNow.name} →</a>}</span>
+            <div className="row wrap">
+              <input value={role} list={`${listId}-roles`} placeholder={`e.g. ${ROLES[placeKindNow].slice(0, 2).join(', ')}`} onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+              <datalist id={`${listId}-roles`}>{ROLES[placeKindNow].map((r) => <option key={r} value={r} />)}</datalist>
+              {placeKindNow === 'school' && (
+                <input className="cohort-input" value={cohort} placeholder="Class of" inputMode="numeric" aria-label="Class of"
+                  title="The class they belonged to (graduating year): classmates share it, even if one left early"
+                  onChange={(e) => setCohort(e.target.value.replace(/[^\d]/g, '').slice(0, 4))} onKeyDown={(e) => e.key === 'Enter' && save()} />
+              )}
+            </div>
+          </div>
         )}
         {/* No prompt for details on a passing; a description can still be kept if one was written. */}
         {!(isEvent && /^passed away$/i.test(name.trim()) && !text) && (

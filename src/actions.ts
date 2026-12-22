@@ -1,6 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { birthStart, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
+import { guessPlaceType } from './places';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { nowStamp, uid } from './util';
 
@@ -434,6 +435,15 @@ export function saveTimelineItem(item: TimelineItem) {
     const exists = db.timeline.some((t) => t.id === item.id);
     let timeline = exists ? db.timeline.map((t) => (t.id === item.id ? item : t)) : [...db.timeline, item];
     const removed: string[] = [];
+    if (item.placeId && item.start) {
+      // A dated time at a place replaces the undated "was there" entry (its role and class carry over).
+      const ph = timeline.find((t) => t.id !== item.id && t.personId === item.personId && t.placeId === item.placeId && !t.start);
+      if (ph) {
+        removed.push(ph.id);
+        timeline = timeline.filter((t) => t.id !== ph.id)
+          .map((t) => (t.id === item.id ? { ...t, role: t.role || ph.role, cohort: t.cohort || ph.cohort } : t));
+      }
+    }
     if (item.tagId && item.start) {
       // A dated period replaces the undated "has this tag" placeholder.
       timeline = timeline.filter((t) => {
@@ -503,7 +513,9 @@ export function deleteTag(id: string) {
 export function addPlace(name: string): Place {
   const existing = getDB().places.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
   if (existing) return existing; // one location per name
-  const p: Place = { id: uid(), name: name.trim() };
+  // A new place gets a type when its name says it ("… High School", "Duluth, MN").
+  const type = guessPlaceType(name, getDB().placeTypes || []) || undefined;
+  const p: Place = { id: uid(), name: name.trim(), ...(type ? { type } : {}) };
   update((db) => ({ ...db, places: [...db.places, p] }));
   return p;
 }
@@ -703,7 +715,8 @@ export function renameNamed(kind: 'tag' | 'place', id: string, newName: string) 
       people,
       timeline,
       tags: kind === 'tag' ? db.tags.filter((t) => t.id !== id) : db.tags,
-      places: kind === 'place' ? db.places.filter((p) => p.id !== id) : db.places,
+      places: kind === 'place' ? db.places.filter((p) => p.id !== id)
+        .map((p) => (p.id === other.id && !p.type && (old as Place).type ? { ...p, type: (old as Place).type, updatedAt: nowStamp() } : p)) : db.places,
       deleted: markDeleted(db, [id]),
     };
   });
@@ -944,4 +957,148 @@ export function withBatch(db: Database, source: Batch['source'], label: string, 
 }
 export function forgetBatch(id: string) {
   update((db) => ({ ...db, batches: (db.batches || []).filter((b) => b.id !== id), deleted: markDeleted(db, [id]) }));
+}
+
+// ---- places & groups -----------------------------------------------------
+
+/** Change a place's type, parent place or note (or name, without folding into another). */
+export function setPlaceInfo(id: string, patch: Partial<Omit<Place, 'id'>>) {
+  update((db) => ({ ...db, places: db.places.map((p) => (p.id === id ? { ...p, ...patch, updatedAt: nowStamp() } : p)) }), `placeinfo:${id}`);
+}
+
+/** Add a place (or find it by name) with a type. */
+export function addPlaceOfType(name: string, type?: string): Place {
+  const p = addPlace(name);
+  if (type && !p.type) setPlaceInfo(p.id, { type });
+  return getDB().places.find((x) => x.id === p.id) || p;
+}
+
+export function setPlaceTypes(types: string[]) {
+  update((db) => ({ ...db, placeTypes: [...new Set(types.map((t) => t.trim()).filter(Boolean))] }));
+}
+/** Rename a kind of place everywhere it's used. */
+export function renamePlaceType(oldName: string, newName: string) {
+  const n = newName.trim();
+  if (!n || n === oldName) return;
+  update((db) => ({
+    ...db,
+    placeTypes: (db.placeTypes || []).map((t) => (t === oldName ? n : t)),
+    places: db.places.map((p) => (p.type === oldName ? { ...p, type: n, updatedAt: nowStamp() } : p)),
+  }));
+}
+
+/** Change one time-at-a-place entry (role, class, dates). */
+export function patchStint(id: string, patch: Partial<TimelineItem>) {
+  update((db) => {
+    const it = db.timeline.find((t) => t.id === id);
+    if (!it) return db;
+    return { ...db, timeline: db.timeline.map((t) => (t.id === id ? { ...t, ...patch } : t)), people: touch(db, it.personId) };
+  }, `stint:${id}:${Object.keys(patch).join(',')}`);
+}
+
+export type StintRow = {
+  /** an existing person, or a new one by name */
+  personId?: string;
+  firstName?: string;
+  lastName?: string;
+} & Pick<TimelineItem, 'start' | 'end' | 'startPrecision' | 'endPrecision' | 'approx' | 'role' | 'cohort'>;
+
+/** Put many people at a place at once (new people are created), as one undo step. */
+export function addPeopleAtPlace(placeId: string, rows: StintRow[]): string[] {
+  const ids: string[] = [];
+  update((db) => {
+    const place = db.places.find((p) => p.id === placeId);
+    if (!place) return db;
+    const people: Person[] = [], timeline: TimelineItem[] = [];
+    const created: string[] = [];
+    for (const r of rows) {
+      let pid = r.personId;
+      if (!pid) {
+        if (!(r.firstName || '').trim() && !(r.lastName || '').trim()) continue;
+        const p = newPerson({ firstName: (r.firstName || '').trim(), lastName: (r.lastName || '').trim(), met: true });
+        people.push(p);
+        created.push(p.id);
+        pid = p.id;
+      }
+      ids.push(pid);
+      timeline.push({
+        id: uid(), personId: pid, laneId: 'lane-locations', placeId, note: '',
+        start: r.start || '', end: r.start ? r.end ?? 'present' : '', startPrecision: r.startPrecision, endPrecision: r.endPrecision,
+        approx: r.approx, role: r.role || undefined, cohort: r.cohort || undefined,
+      });
+    }
+    // An existing person's undated entry at this place gives way to the new one.
+    const fresh = new Set(timeline.map((t) => t.personId));
+    const dropped = db.timeline.filter((t) => t.placeId === placeId && !t.start && fresh.has(t.personId)).map((t) => t.id);
+    const next = {
+      ...db,
+      people: [...touch(db, ...ids.filter((id) => !created.includes(id))), ...people],
+      timeline: [...db.timeline.filter((t) => !dropped.includes(t.id)), ...timeline],
+      deleted: dropped.length ? markDeleted(db, dropped) : db.deleted,
+    };
+    return withBatch(next, 'grid', `${created.length} added at ${place.name}`, created.length > 1 ? created : []);
+  });
+  return ids;
+}
+
+/**
+ * Tidy: turn person-to-person links ("Classmate", "Coworker") into time at a place. Each person
+ * in a link gets an entry there (unless they already have one), dated from the link if it has
+ * dates; then the links are removed. One undo step.
+ */
+export function convertLinksToPlace(relIds: string[], placeId: string, role: string, cohort?: string) {
+  update((db) => {
+    const rels = db.relationships.filter((r) => relIds.includes(r.id));
+    const pairIds = new Set(rels.map((r) => r.pairId || r.id));
+    const drop = db.relationships.filter((r) => pairIds.has(r.pairId || r.id)).map((r) => r.id);
+    const has = new Set(db.timeline.filter((t) => t.placeId === placeId).map((t) => t.personId));
+    const timeline: TimelineItem[] = [];
+    const touched = new Set<string>();
+    for (const r of rels) {
+      for (const pid of [r.fromId, r.toId]) {
+        touched.add(pid);
+        if (has.has(pid)) continue;
+        has.add(pid);
+        timeline.push({
+          id: uid(), personId: pid, laneId: 'lane-locations', placeId, note: '',
+          start: r.start || '', end: r.start ? (r.end || 'present') : '', startPrecision: r.startPrecision, endPrecision: r.endPrecision,
+          approx: r.approx, role: role || undefined, cohort: cohort || undefined,
+        });
+      }
+    }
+    return {
+      ...db,
+      relationships: db.relationships.filter((r) => !drop.includes(r.id)),
+      timeline: [...db.timeline, ...timeline],
+      people: touch(db, ...touched),
+      deleted: markDeleted(db, drop),
+    };
+  });
+}
+
+/** Tidy: a tag that is really a place (a school, an employer) becomes one, keeping every period. */
+export function convertTagToPlace(tagId: string, type: string, role: string) {
+  update((db) => {
+    const tag = db.tags.find((t) => t.id === tagId);
+    if (!tag) return db;
+    let places = db.places;
+    let place = places.find((p) => p.name.trim().toLowerCase() === tag.name.trim().toLowerCase());
+    if (!place) { place = { id: uid(), name: tag.name.trim(), type: type || undefined, updatedAt: nowStamp() }; places = [...places, place]; }
+    else if (!place.type && type) places = places.map((p) => (p.id === place!.id ? { ...p, type, updatedAt: nowStamp() } : p));
+    const pid = place.id;
+    const moved = db.timeline.filter((t) => t.tagId === tagId);
+    return {
+      ...db,
+      places,
+      tags: db.tags.filter((t) => t.id !== tagId),
+      timeline: db.timeline.map((t) => (t.tagId === tagId
+        ? (({ tagId: _t, ...rest }) => ({ ...rest, laneId: 'lane-locations', placeId: pid, role: role || undefined }))(t) : t)),
+      people: touch(db, ...new Set(moved.map((t) => t.personId))),
+      deleted: markDeleted(db, [tagId]),
+    };
+  });
+}
+
+export function dismissTidy(key: string) {
+  update((db) => ({ ...db, dismissedTidy: [...new Set([...(db.dismissedTidy || []), key])] }));
 }
