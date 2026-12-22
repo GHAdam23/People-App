@@ -475,6 +475,20 @@ Miscellaneous
 - [x] Pressing **F** (or /) selects what's already in the search box, so typing replaces it
 - [x] Calendar: with **Memorials** unticked, the birthdays and wedding anniversaries of people who have passed away are hidden too (from the year they passed; always, if no date is known)
 
+### Version 3.11 — done (Dec 2026)
+- [x] Tags list on a person: within each category, the most recent tag is on top and the earliest at the bottom (undated ones last, A–Z); a tag's own periods are newest first too
+- [x] Roles from the timeline: clicking a place bar opens its editor with **Role there** for every kind of place (it was hidden for cities and towns, where it's optional: "Resident")
+- [x] **Places** everywhere: the timeline lane is now "Places" (renamed on load), and the Find people filter, Tags list, grid columns, menus and hints say place instead of location. A **group** (a place whose type is a club, church group or any other type that isn't a school, workplace, team or area) is drawn in the **Other tags** lane, in purple, and listed with the other tags. It is still a place, with roles and who was there
+- [x] Dialogs (the photo viewer included) are drawn at the top of the page, so the timeline lanes no longer show through
+- [x] Phone numbers read **+1 (612) 555-1234**: ten-digit (or 1 + ten-digit) numbers are formatted when shown, when a phone box is left, and on load. Numbers from other countries (+44…) and short codes stay as typed; an extension (x12) is kept
+- [x] **Partial birthdays**: the birthday box takes "6/15/1980", "6/1980", "1980" or "~1980" (Year unknown still gives month + day). Stored as the first day with `birthdayPrecision` ('year' | 'month') and `birthdayApprox`. Shown as "~2005", age as "age ~21"; left off the calendar, birthday reminders and vCard export (there's no day); "birthdays in June" still finds a month-only birthday
+- [x] A birthday can't be after the date of passing, nor a passing before the birthday (partial dates count as their whole year / month)
+- [x] Contacts import also matches by a shared **phone number or email** (not only the same name), and says why: "Already in People App — merging · same phone +1 (612) 555-1234"
+- [x] No repeated phones, emails, addresses or links: merging people, importing and loading all drop repeats (the same number in another format or under another label counts once; a missing label is taken from the repeat). Existing repeats are cleaned up on load
+- [x] Tidy up (dashboard nudge and page) also asks about **family links to review** (the suggested links, with Yes / No) and **people who may be the same** (same name, or a shared phone or email: Compare & merge, or Different people). Repeated details need no question: they're removed automatically
+- [x] Calendar: weddings and engagements are one occasion per **couple**; different couples married on the same day are listed separately (and other life events on the same day are per person)
+- [x] Family bubbles and households use the **birth / maiden name** wherever it is in someone's earlier names (it used to read only the first earlier name, so a maiden name added after another entry was missed)
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

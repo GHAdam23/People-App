@@ -449,7 +449,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
               <li><kbd>Ctrl</kbd> + scroll on a timeline or family tree to zoom</li>
             </ul>
           </Section>
-          <p className="muted small">Tags, locations, life events, favorites and relationship words are under <a href="#/lists">Tags & types</a>. <a href="./privacy.html">Privacy policy</a></p>
+          <p className="muted small">Tags, places, life events, favorites and relationship words are under <a href="#/lists">Tags & types</a>. <a href="./privacy.html">Privacy policy</a></p>
         </>
       ) : (
         <>
@@ -520,7 +520,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
 
         <Section title="Timeline lanes & tag categories">
           <p className="muted small">
-            Life events, Location and Relationships are on every timeline. Each <b>tag category</b> (Employment, Schools…) gets its own lane
+            Life events, Places and Relationships are on every timeline. Each <b>tag category</b> (Employment, Schools…) gets its own lane
             under them on contacts who have one of its tags; tags with no category go in the last lane. Deleting a category keeps its tags.
           </p>
           <ul className="edit-list">

@@ -277,7 +277,7 @@ export function App() {
           <a className={route.view === 'families' ? 'on' : ''} href="#/families">Families</a>
           <a className={route.view === 'places' ? 'on' : ''} href="#/places" title="Schools, workplaces, churches, clubs, teams, cities">Places</a>
           <a className={route.view === 'calendar' ? 'on' : ''} href="#/calendar">Calendar</a>
-          <a className={route.view === 'lists' ? 'on' : ''} href="#/lists" title="Tags, locations, timeline lanes, life events, favorites and relationship words">Tags & types</a>
+          <a className={route.view === 'lists' ? 'on' : ''} href="#/lists" title="Tags, place types, timeline lanes, life events, favorites and relationship words">Tags & types</a>
         </nav>
         <span className="spacer" />
         <SyncBadge />

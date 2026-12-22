@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { addTagCategory, deleteLane, renameLane, setLaneHidden } from '../actions';
 import { useDB } from '../store';
 import type { Database, Lane, Person, TimelineItem } from '../types';
-import { dayNum, fmtDate, fmtFuzzy, fromDayNum, itemRange, laneOfItem, tagsLaneName, timelineLanes, todayISO } from '../util';
+import { dayNum, fmtBirthday, fmtDate, fmtFuzzy, fromDayNum, itemRange, laneOfItem, tagsLaneName, timelineLanes, todayISO } from '../util';
 import { LinkDialog, LinkForm, relColor, relationshipBars, type LinkView } from './Relationships';
 import { TimelineItemEditor } from './TimelineItemEditor';
 import { Modal } from './ui';
@@ -48,6 +48,7 @@ export function itemLabel(db: Database, it: TimelineItem): string {
 export function itemColor(db: Database, it: TimelineItem, lane?: Lane): string {
   if (it.tagId) return db.tags.find((t) => t.id === it.tagId)?.color || '#888';
   if (lane?.kind === 'locations') return '#3a9d5d';
+  if (it.placeId) return '#8a5cc2'; // a group, drawn with the other tags
   if (lane?.kind === 'events') return '#3b74b8'; // neutral blue (red read as alarming next to “Passed away”)
   return '#6b7a8f';
 }
@@ -81,7 +82,7 @@ const CATEGORY_IDEAS = ['Employment', 'Schools', 'Homes', 'Churches', 'Teams', '
 
 /**
  * Add a tag category (Employment, Schools…) or edit a lane. A category's tags are drawn in
- * its own lane on every contact who has one. Core lanes (Location, Relationships) can be
+ * its own lane on every contact who has one. Core lanes (Places, Relationships) can be
  * removed from one contact's timeline and brought back.
  */
 function LaneDialog({ lane, person, onClose }: { lane?: Lane; person: Person; onClose: () => void }) {
@@ -126,7 +127,7 @@ function LaneDialog({ lane, person, onClose }: { lane?: Lane; person: Person; on
       {!builtIn && (
         <p className="muted small">
           A tag category groups tags such as <b>Teacher at Hermantown MS</b> or <b>Nurse at St. Luke’s</b> under <b>Employment</b>.
-          Give one of those tags dates and it’s drawn in the category’s own lane, below Life events, Location and Relationships.
+          Give one of those tags dates and it’s drawn in the category’s own lane, below Life events, Places and Relationships.
           {lane && ` ${tagCount} tag${tagCount === 1 ? '' : 's'} in this category. Choose a tag’s category under Tags on a contact or in Tags & types.`}
         </p>
       )}
@@ -314,18 +315,22 @@ export function Timeline({ person }: { person: Person }) {
   const lanes: LaneLayout[] = myLanes.map((lane) => {
     const laneItems = lane.kind === 'people' ? peopleItems : items.filter((i) => laneOfItem(db, i) === lane.id);
     if (lane.kind === 'tags') {
-      // One row (or more, if periods overlap) per tag, labelled with the tag.
+      // One row (or more, if periods overlap) per tag, labelled with the tag. A group (book club,
+      // church group…) sits here too, labelled with its name.
+      const keyOf = (it: TimelineItem) => it.tagId || (it.placeId ? `place:${it.placeId}` : '');
       const byTag = new Map<string, TimelineItem[]>();
-      for (const it of laneItems) byTag.set(it.tagId || '', [...(byTag.get(it.tagId || '') || []), it]);
-      const tagIds = [...byTag.keys()].sort((a, b) =>
-        (db.tags.find((t) => t.id === a)?.name || '').localeCompare(db.tags.find((t) => t.id === b)?.name || ''));
+      for (const it of laneItems) byTag.set(keyOf(it), [...(byTag.get(keyOf(it)) || []), it]);
+      const nameOf = (k: string) => (k.startsWith('place:') ? db.places.find((p) => p.id === k.slice(6))?.name : db.tags.find((t) => t.id === k)?.name) || '';
+      const tagIds = [...byTag.keys()].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
       const placed: Placed[] = [];
       const rowLabels: LaneLayout['rowLabels'] = [];
-      for (const tagId of tagIds) {
-        const tag = db.tags.find((t) => t.id === tagId);
-        const r = pack(byTag.get(tagId)!, ppd, minDay, width, (it) => tagBarLabel(tag?.name || '', it, ppd), rowLabels.length);
+      for (const key of tagIds) {
+        const isPlace = key.startsWith('place:');
+        const tag = isPlace ? undefined : db.tags.find((t) => t.id === key);
+        const name = nameOf(key);
+        const r = pack(byTag.get(key)!, ppd, minDay, width, (it) => tagBarLabel(name, it, ppd), rowLabels.length);
         placed.push(...r.placed);
-        for (let i = 0; i < r.rows; i++) rowLabels.push({ label: i === 0 ? tag?.name || '(tag)' : '', color: tag?.color || '#888', tagId });
+        for (let i = 0; i < r.rows; i++) rowLabels.push({ label: i === 0 ? name || '(tag)' : '', color: isPlace ? '#8a5cc2' : tag?.color || '#888', tagId: isPlace ? undefined : key });
       }
       return { lane, placed, rows: Math.max(1, rowLabels.length), head: rowLabels.length ? SUBHEAD_H : 0, rowLabels };
     }
@@ -633,7 +638,7 @@ export function Timeline({ person }: { person: Person }) {
                   </div>
                 ))}
                 {birthdayDay !== null && (
-                  <div className="tl-marker birth" style={{ left: x(birthdayDay), transform: x(birthdayDay) < 10 ? 'none' : undefined }} title={`Born ${fmtDate(person.birthday)}`}>
+                  <div className="tl-marker birth" style={{ left: x(birthdayDay), transform: x(birthdayDay) < 10 ? 'none' : undefined }} title={`Born ${fmtBirthday(person)}`}>
                     <CakeIcon size={18} />
                   </div>
                 )}

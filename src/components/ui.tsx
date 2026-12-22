@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { DatePrecision, LabeledValue, Person } from '../types';
-import { formatLooseDate, initials, parseLooseDate, uid, type LooseDate } from '../util';
+import { formatLooseDate, formatPhone, initials, parseLooseDate, uid, type LooseDate } from '../util';
 
 /**
  * A dialog. Escape or a click outside never closes it straight away once you've worked in it
@@ -30,7 +31,8 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
     return () => window.removeEventListener('keydown', k);
   }, []);
   const touch = () => { touched.current = true; };
-  return (
+  // Drawn at the top of the page, so nothing on it (sticky lanes, headers) can show through.
+  return createPortal(
     <div className="modal-backdrop" ref={backdrop} onMouseDown={(e) => e.target === e.currentTarget && tryClose()}>
       <div className={`modal ${props.wide ? 'wide' : ''} ${props.className || ''}`} role="dialog" aria-label={props.title}
         onInput={touch} onChange={touch} onPointerDown={(e) => !(e.target as HTMLElement).closest('.modal-head') && touch()}
@@ -54,7 +56,8 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -135,7 +138,8 @@ export function LabeledList(props: {
               onChange={(e) => set(x.id, { value: e.target.value })} />
           ) : (
             <input className="lv-value" type={props.valueType || 'text'} value={x.value}
-              placeholder={props.valuePlaceholder} onChange={(e) => set(x.id, { value: e.target.value })} />
+              placeholder={props.valuePlaceholder} onChange={(e) => set(x.id, { value: e.target.value })}
+              onBlur={props.valueType === 'tel' ? () => { const f = formatPhone(x.value); if (f !== x.value) set(x.id, { value: f }); } : undefined} />
           )}
           {props.linkPrefix && x.value && (
             <a className="icon" href={props.linkPrefix + x.value} title="Open" target="_blank" rel="noreferrer">↗</a>

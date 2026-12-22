@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDB } from '../store';
 import type { Database, Person } from '../types';
 import { genderOf, inferKinWord, kinLinks, kinOf, type Kin } from '../kinship';
-import { ageText, birthPosition, displayName, fullNameIn, shortNameIn, isOlder, lifeYears, siblingGroup } from '../util';
+import { ageText, birthPosition, birthSurname, displayName, fullNameIn, shortNameIn, isOlder, lifeYears, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
 import { linksFor, SuggestedLinks } from './Relationships';
 import { Avatar } from './ui';
@@ -102,8 +102,6 @@ export function yourFamily(db: Database): Map<string, string> {
 export type FamilyBranch = { name: string; people: Person[]; focus: Person; size: number; pets: number; married: boolean; linked: boolean };
 export type FamilyGroup = { focus: Person; size: number; pets: number; name: string; people: Person[]; branches: FamilyBranch[]; map: FamilyMapData };
 
-/** The surname someone was born with: their first (oldest) previous name, else their name now. */
-const birthSurname = (p: Person) => ((p.previousNames || [])[0]?.lastName || p.lastName || '').trim();
 
 export function familyGroups(db: Database): FamilyGroup[] {
   const done = new Set<string>();

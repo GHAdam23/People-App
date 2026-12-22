@@ -4,7 +4,7 @@
  * Each is turned into a test on a person; anything not understood falls back to word search.
  */
 import type { Database, Person } from './types';
-import { daysUntilAnniversary, displayName, passedAway, previousNamesText } from './util';
+import { birthMonth, daysUntilAnniversary, fmtBirthday, yearlyBirthday, displayName, passedAway, previousNamesText } from './util';
 import { genderOf, inferKinWord, kinOf, parseKin, type Gender, type Kin } from './kinship';
 import { matchesConnectionFrom, parseConnectionQuery } from './places';
 
@@ -175,8 +175,8 @@ function parseBirthdays(db: Database, t: string): Natural | null {
     if (mo) {
       return {
         label: `Birthdays in ${cap(MONTHS[mo - 1])}`, rest: m[3],
-        test: (p) => { const parts = p.birthday.split('-'); return !!p.birthday && Number(parts[parts.length - 2]) === mo; },
-        order: (p) => Number(p.birthday.split('-').pop()),
+        test: (p) => birthMonth(p) === mo,
+        order: (p) => (p.birthdayPrecision ? 99 : Number(p.birthday.split('-').pop())),
       };
     }
   }
@@ -201,7 +201,7 @@ function parseBirthdays(db: Database, t: string): Natural | null {
         } else {
           const mo = now.getMonth() + (m[3] === 'next' ? 2 : 1);
           const mm = ((mo - 1) % 12) + 1;
-          return { label: `Birthdays in ${cap(MONTHS[mm - 1])}`, rest, test: (p) => { const parts = p.birthday.split('-'); return !!p.birthday && Number(parts[parts.length - 2]) === mm; }, order: until };
+          return { label: `Birthdays in ${cap(MONTHS[mm - 1])}`, rest, test: (p) => birthMonth(p) === mm, order: until };
         }
       } else if (m[5]) {
         const d = m[5] === 'today' ? 0 : 1;
@@ -259,6 +259,7 @@ function parsePeople(db: Database, t: string): Natural | null {
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function birthdayNote(p: Person): string {
   if (!p.birthday) return '';
+  if (p.birthdayPrecision) return `born ${fmtBirthday(p)}`;
   const parts = p.birthday.split('-');
   const mo = Number(parts[parts.length - 2]), d = Number(parts[parts.length - 1]);
   const days = daysUntilAnniversary(p.birthday);
@@ -268,8 +269,8 @@ function birthdayNote(p: Person): string {
   return [`${MON[mo - 1]} ${d}`, when, turns && p.kind !== 'pet' ? `turns ${turns}` : turns ? `${turns} years old` : ''].filter(Boolean).join(' · ');
 }
 
-const until = (p: Person) => daysUntilAnniversary(p.birthday) ?? 999;
+const until = (p: Person) => daysUntilAnniversary(yearlyBirthday(p)) ?? 999;
 const inDays = (p: Person, from: number, to: number) => {
-  const d = daysUntilAnniversary(p.birthday);
+  const d = daysUntilAnniversary(yearlyBirthday(p));
   return d !== null && d >= from && d <= to;
 };

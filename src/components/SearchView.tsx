@@ -22,7 +22,7 @@ function csvCell(s: string) {
 
 /** The people export as a table (header + rows of text) — for CSV and Excel. */
 export function peopleTable(db: Database, people: Person[]): { head: string[]; rows: string[][] } {
-  const head = ['Type', 'Title', 'First', 'Middle', 'Last', 'Suffix', 'Nickname', 'Former name', 'Met', 'Birthday', 'Place met', 'Phones', 'Emails', 'Addresses', 'Tags', 'Locations', 'Flagged', 'Added', 'Edited'];
+  const head = ['Type', 'Title', 'First', 'Middle', 'Last', 'Suffix', 'Nickname', 'Former name', 'Met', 'Birthday', 'Place met', 'Phones', 'Emails', 'Addresses', 'Tags', 'Places', 'Flagged', 'Added', 'Edited'];
   const rows = people.map((p) => {
     const items = db.timeline.filter((t) => t.personId === p.id);
     const tags = [...new Set(items.filter((t) => t.tagId).map((t) => itemLabel(db, t)))];
@@ -127,8 +127,8 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
           <label className="field"><span>Tags</span>
             <ChipPicker options={db.tags} selected={q.tagIds} onChange={(tagIds) => set({ tagIds })} placeholder="Any tag" />
           </label>
-          <label className="field"><span>Locations</span>
-            <ChipPicker options={db.places} selected={q.placeIds} onChange={(placeIds) => set({ placeIds })} placeholder="Any location" />
+          <label className="field"><span>Places</span>
+            <ChipPicker options={db.places} selected={q.placeIds} onChange={(placeIds) => set({ placeIds })} placeholder="Any place" />
           </label>
           <label className="field"><span>Roles</span>
             <ChipPicker options={roleOptions} selected={q.roles || []} onChange={(roles) => set({ roles })} placeholder="Any role (Student, Employee…)" />
@@ -210,7 +210,7 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
             {tagged && <span className="muted small">{tagged}</span>}
             <label className="inline">Count by
               <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
-                <option value="none">—</option><option value="tag">Tag</option><option value="location">Location</option>
+                <option value="none">—</option><option value="tag">Tag</option><option value="location">Place</option>
                 <option value="lastName">Last name</option>
               </select>
             </label>

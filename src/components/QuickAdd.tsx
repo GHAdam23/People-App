@@ -33,7 +33,7 @@ export function QuickAdd({ onClose, onCreated, onBulk }: { onClose: () => void; 
       onClose={onClose}
       footer={
         <>
-          {onBulk && <button className="link small" onClick={() => { onClose(); onBulk(); }} title="A grid for adding a group who share a workplace, tag, location…">Add several at once…</button>}
+          {onBulk && <button className="link small" onClick={() => { onClose(); onBulk(); }} title="A grid for adding a group who share a workplace, tag, place…">Add several at once…</button>}
           <span className="spacer" />
           <button onClick={onClose}>Cancel</button>
           <button className="primary" disabled={!first.trim()} onClick={save}>Add & open</button>

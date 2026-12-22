@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  applyReview, buildReview, canPickContacts, findMatch, contactStatus, csvToPeople, pickPhoneContacts, reviewFields,
+  applyReview, buildReview, canPickContacts, findMatch, matchReason, contactStatus, csvToPeople, pickPhoneContacts, reviewFields,
   type ContactStatus, type ReviewContact,
 } from '../contactsImport';
 import { undo, useDB } from '../store';
-import type { Person } from '../types';
+import type { Database, Person } from '../types';
 import { displayName } from '../util';
 import { isVCard, parseVCards } from '../vcard';
 import { confetti } from '../confetti';
@@ -188,7 +188,8 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
                     </div>
                   </div>
                   <label className={`ci-match small ${original ? (c.matchId ? 'is-match merging' : 'is-match') : ''}`}>
-                    {original && <span className="ci-match-note">⚠ Already in People App{c.matchId ? ' — merging' : ' — kept separate'}</span>}
+                    {original && <span className="ci-match-note">⚠ Already in People App{c.matchId ? ' — merging' : ' — kept separate'}
+                      {matchReason(c.incoming, original) && <span className="ci-match-why"> · {matchReason(c.incoming, original)}</span>}</span>}
                     {original ? (
                       <select value={c.matchId} onChange={(e) => setContact(c.key, (x) => rematch(x, e.target.value))}>
                         <option value={original.id}>Merge into {displayName(original)}</option>
@@ -267,8 +268,7 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
 /** The person this contact was (or could be) matched to by name, so the choice can be switched back. */
 function buildReviewMatch(people: Person[], c: ReviewContact): Person | undefined {
   if (c.matchId) return people.find((p) => p.id === c.matchId);
-  const k = `${c.incoming.firstName} ${c.incoming.lastName}`.toLowerCase().trim();
-  return people.find((p) => `${p.firstName} ${p.lastName}`.toLowerCase().trim() === k);
+  return findMatch({ people } as Database, c.incoming);
 }
 
 /** Mounted once by App; opens when something calls openContactsImport(). */

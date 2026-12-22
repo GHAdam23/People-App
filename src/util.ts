@@ -1,5 +1,6 @@
-import type { DatePrecision, ISODate, Lane, Person, PreviousName, PreviousNameKind, Tag, TimelineItem } from './types';
+import type { DatePrecision, ISODate, Lane, Person, Place, PreviousName, PreviousNameKind, Tag, TimelineItem } from './types';
 import { parseKin } from './kinship';
+import { placeKind } from './places';
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -231,26 +232,45 @@ export function passedAway(db: { timeline: TimelineItem[] }, personId: string): 
 }
 
 /** Age today, or the age they reached when they passed away (frozen, not counting on). */
-export function lifeAge(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): { age: number | null; died?: TimelineItem } {
+type BdayFields = Pick<Person, 'id' | 'birthday'> & Partial<Pick<Person, 'birthdayPrecision' | 'birthdayApprox'>>;
+
+/** The birthday as it should read: "Jun 15, 1980", "Jun 15", "Jun 2005", "~2005". */
+export function fmtBirthday(p: Pick<Person, 'birthday'> & Partial<Pick<Person, 'birthdayPrecision' | 'birthdayApprox'>>): string {
+  return fmtFuzzy(p.birthday, p.birthdayPrecision || 'day', !!p.birthdayApprox);
+}
+
+/** The birthday for yearly reminders and the calendar: '' unless the month and day are known. */
+export const yearlyBirthday = (p: Pick<Person, 'birthday'> & Partial<Pick<Person, 'birthdayPrecision'>>): ISODate =>
+  p.birthdayPrecision ? '' : p.birthday;
+
+/** Birth month (1–12), if known. */
+export function birthMonth(p: Pick<Person, 'birthday'> & Partial<Pick<Person, 'birthdayPrecision'>>): number | null {
+  if (!p.birthday || p.birthdayPrecision === 'year') return null;
+  const parts = p.birthday.split('-');
+  return Number(parts[parts.length - 2]) || null;
+}
+
+export function lifeAge(db: { timeline: TimelineItem[] }, p: BdayFields): { age: number | null; died?: TimelineItem } {
   const died = passedAway(db, p.id);
   if (!died) return { age: ageOn(p.birthday) };
   return { age: died.start ? ageOn(p.birthday, died.start) : null, died };
 }
 
 /** "age 49", or "passed away at 85" / "passed away in 2019". */
-export function ageText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
+export function ageText(db: { timeline: TimelineItem[] }, p: BdayFields): string {
   const { age, died } = lifeAge(db, p);
-  if (died) return age !== null ? `passed away at ${died.approx || died.startPrecision ? '~' : ''}${age}` : died.start ? `passed away in ${died.approx ? '~' : ''}${died.start.slice(0, 4)}` : 'passed away';
-  return age !== null ? `age ${age}` : '';
+  const rough = p.birthdayPrecision || p.birthdayApprox ? '~' : '';
+  if (died) return age !== null ? `passed away at ${died.approx || died.startPrecision || rough ? '~' : ''}${age}` : died.start ? `passed away in ${died.approx ? '~' : ''}${died.start.slice(0, 4)}` : 'passed away';
+  return age !== null ? `age ${rough}${age}` : '';
 }
 
 /** "Passed away on Mar 1, 2019 at 89" (or "in 2019", "in Jun 2019" for less exact dates). */
-export function passedAwayText(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
+export function passedAwayText(db: { timeline: TimelineItem[] }, p: BdayFields): string {
   const { age, died } = lifeAge(db, p);
   if (!died) return '';
   if (!died.start) return 'Passed away (date unknown)';
   const when = fmtFuzzy(died.start, died.startPrecision, died.approx);
-  return `Passed away ${died.startPrecision ? 'in' : 'on'} ${when}${age !== null ? ` at ${died.approx || died.startPrecision ? '~' : ''}${age}` : ''}`;
+  return `Passed away ${died.startPrecision ? 'in' : 'on'} ${when}${age !== null ? ` at ${died.approx || died.startPrecision || p.birthdayPrecision || p.birthdayApprox ? '~' : ''}${age}` : ''}`;
 }
 
 /** A date written the short way, at the precision it's known: "1/5/1924", "5/1986", "~1986". */
@@ -263,19 +283,19 @@ export function fmtShort(d: ISODate, precision: DatePrecision = 'day', approx = 
 }
 
 /** "1/5/1924 – 4/3/1986" for someone who passed away ("? – ~1986" when the birthday is unknown). */
-export function lifeDates(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
+export function lifeDates(db: { timeline: TimelineItem[] }, p: BdayFields): string {
   const died = passedAway(db, p.id);
   if (!died) return '';
-  const born = p.birthday && !p.birthday.startsWith('--') ? fmtShort(p.birthday) : '?';
+  const born = p.birthday && !p.birthday.startsWith('--') ? fmtShort(p.birthday, p.birthdayPrecision || 'day', !!p.birthdayApprox) : '?';
   if (born === '?' && !died.start) return 'dates unknown';
   return `${born} – ${died.start ? fmtShort(died.start, died.startPrecision, died.approx) : '?'}`;
 }
 
 /** Years only, for small cards: "1924 – ~1986". */
-export function lifeYears(db: { timeline: TimelineItem[] }, p: Pick<Person, 'id' | 'birthday'>): string {
+export function lifeYears(db: { timeline: TimelineItem[] }, p: BdayFields): string {
   const died = passedAway(db, p.id);
   if (!died) return '';
-  const born = p.birthday && !p.birthday.startsWith('--') ? p.birthday.slice(0, 4) : '?';
+  const born = p.birthday && !p.birthday.startsWith('--') ? `${p.birthdayApprox ? '~' : ''}${p.birthday.slice(0, 4)}` : '?';
   if (born === '?' && !died.start) return 'remembered';
   return `${born} – ${died.start ? `${died.approx || died.startPrecision ? '~' : ''}${died.start.slice(0, 4)}` : '?'}`;
 }
@@ -520,8 +540,16 @@ export function dueText(dueIn: number): string {
   const d = -dueIn;
   return d < 14 ? `${d} day${d === 1 ? '' : 's'} overdue` : d < 60 ? `${Math.round(d / 7)} weeks overdue` : `${Math.round(d / 30)} months overdue`;
 }
-/** The lane a timeline entry is drawn in: a tag goes to its category's lane (or the general Tags lane). */
-export function laneOfItem(db: { lanes: Lane[]; tags: Tag[] }, it: TimelineItem): string {
+/**
+ * The lane a timeline entry is drawn in: a tag goes to its category's lane (or the general Tags lane).
+ * A group rather than a place (a club, church group, book club… anything whose type isn't a school,
+ * workplace, team or area) is drawn with the other tags.
+ */
+export function laneOfItem(db: { lanes: Lane[]; tags: Tag[]; places?: Place[] }, it: TimelineItem): string {
+  if (it.placeId) {
+    const place = db.places?.find((p) => p.id === it.placeId);
+    return place?.type && placeKind(place.type) === 'group' ? 'lane-tags' : it.laneId;
+  }
   if (!it.tagId) return it.laneId;
   const cat = db.tags.find((t) => t.id === it.tagId)?.categoryId;
   return cat && db.lanes.some((l) => l.id === cat) ? cat : 'lane-tags';
@@ -531,9 +559,9 @@ export function laneOfItem(db: { lanes: Lane[]; tags: Tag[] }, it: TimelineItem)
  * Lanes drawn on one contact's timeline: Life events, Location and Relationships, then each
  * tag category they have a tag in, then "Tags" (when they have tags with no category, or no tags yet).
  */
-export function timelineLanes(db: { lanes: Lane[]; tags: Tag[]; timeline: TimelineItem[] }, personId: string): Lane[] {
+export function timelineLanes(db: { lanes: Lane[]; tags: Tag[]; places?: Place[]; timeline: TimelineItem[] }, personId: string): Lane[] {
   // A category gets a lane only once one of its tags has a date (undated tags live in the Tags list only).
-  const used = new Set(db.timeline.filter((t) => t.personId === personId && t.tagId && t.start).map((t) => laneOfItem(db, t)));
+  const used = new Set(db.timeline.filter((t) => t.personId === personId && t.start && (t.tagId || laneOfItem(db, t) === 'lane-tags')).map((t) => laneOfItem(db, t)));
   return lanesFor(db, personId).filter((l) => l.kind !== 'tags' || used.has(l.id) || (l.id === 'lane-tags' && used.size === 0));
 }
 
@@ -632,3 +660,75 @@ export function cityStateOf(address: string): string | null {
 export const alpha = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 export const byName = <T extends { name: string }>(xs: readonly T[]): T[] => [...xs].sort((a, b) => alpha(a.name, b.name));
 export const sortedNames = (xs: readonly string[]): string[] => [...xs].sort(alpha);
+
+/**
+ * A phone number as +1 (000) 000-0000. Ten digits (or 1 + ten) are taken as North American;
+ * anything else (other countries, short codes) stays as typed. An extension ("x12") is kept.
+ */
+export function formatPhone(value: string): string {
+  const v = value.trim();
+  const m = v.match(/^(.*?)\s*(?:(?:x|ext\.?|extension)\s*(\d+))?$/i);
+  const main = m?.[1] || v, ext = m?.[2];
+  let d = main.replace(/\D/g, '');
+  if (main.trim().startsWith('+') && !d.startsWith('1')) return v; // another country: leave it
+  if (d.length === 11 && d.startsWith('1')) d = d.slice(1);
+  if (d.length !== 10 || /[a-z]/i.test(main)) return v;
+  return `+1 (${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}${ext ? ` x${ext}` : ''}`;
+}
+
+/** What makes two contact details the same: phone digits, an email in any case, an address or link in any spacing. */
+export function detailKey(kind: 'phones' | 'emails' | 'addresses' | 'links', value: string): string {
+  const v = value.trim().toLowerCase();
+  if (kind === 'phones') { const d = v.replace(/\D/g, ''); return d.length === 11 && d.startsWith('1') ? d.slice(1) : d || v; }
+  if (kind === 'links') return v.replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '');
+  return v.replace(/[\s,.]+/g, ' ').trim();
+}
+
+/** A list without repeats: the first of each stays (taking a label from a repeat if it had none). */
+export function dedupeDetails<T extends { label: string; value: string }>(list: T[], kind: 'phones' | 'emails' | 'addresses' | 'links'): T[] {
+  const out: T[] = [];
+  const at = new Map<string, number>();
+  for (const x of list) {
+    if (!x.value.trim()) { out.push(x); continue; }
+    const k = detailKey(kind, x.value);
+    const i = at.get(k);
+    if (i === undefined) { at.set(k, out.length); out.push(x); }
+    else if (!out[i].label && x.label) out[i] = { ...out[i], label: x.label };
+  }
+  return out;
+}
+
+/** Phones in one format and no repeated phones, emails, addresses or links. Same object back when nothing changes. */
+export function tidyDetails(p: Person): Person {
+  const phones = dedupeDetails(p.phones.map((x) => { const f = formatPhone(x.value); return f === x.value ? x : { ...x, value: f }; }), 'phones');
+  const emails = dedupeDetails(p.emails, 'emails');
+  const addresses = dedupeDetails(p.addresses, 'addresses');
+  const links = p.links ? dedupeDetails(p.links, 'links') : p.links;
+  const same = <T,>(a: T[] | undefined, b: T[] | undefined) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
+  if (same(phones, p.phones) && same(emails, p.emails) && same(addresses, p.addresses) && same(links, p.links)) return p;
+  return { ...p, phones, emails, addresses, ...(links ? { links } : {}) };
+}
+
+/**
+ * A birthday after the date someone passed away (or a passing before their birth): the message
+ * to show, or ''. Dates known only to the year or month count as that whole year / month.
+ */
+export function birthOrderProblem(
+  born: { date: ISODate; precision?: DatePrecision },
+  died: { date: ISODate; precision?: DatePrecision } | undefined,
+): string {
+  if (!born.date || born.date.startsWith('--') || !died?.date) return '';
+  const earliestBirth = snapDate(born.date, born.precision || 'day', 'start');
+  const latestDeath = snapDate(died.date, died.precision || 'day', 'end');
+  if (earliestBirth <= latestDeath) return '';
+  return `The birthday (${fmtFuzzy(born.date, born.precision || 'day')}) can’t be after the date of passing (${fmtFuzzy(died.date, died.precision || 'day')}).`;
+}
+
+/**
+ * The surname someone was born with: their birth / maiden name wherever it sits in their earlier
+ * names, else their oldest earlier last name, else their last name now.
+ */
+export function birthSurname(p: Pick<Person, 'lastName' | 'previousNames'>): string {
+  const names = sortedPreviousNames(p).filter((n) => n.lastName.trim());
+  return (names[0]?.lastName || p.lastName || '').trim();
+}

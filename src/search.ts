@@ -1,5 +1,5 @@
 import type { Database, Person, TimelineItem } from './types';
-import { dayNum, overlaps, passedAway, previousNamesText } from './util';
+import { birthMonth, dayNum, overlaps, passedAway, previousNamesText } from './util';
 import { genderOf, inferKinWord, parseKin } from './kinship';
 import { FAMILY_WORDS, parseNatural } from './nlsearch';
 import { yourFamily } from './components/FamilyView';
@@ -168,8 +168,7 @@ export function runQuery(db: Database, q: Query): Hit[] {
     if (q.kind !== 'any' && p.kind !== q.kind) continue;
     if (q.living !== 'any' && !!passedAway(db, p.id) !== (q.living === 'remembered')) continue;
     if (q.birthdayMonth) {
-      const parts = p.birthday.split('-');
-      if (!p.birthday || Number(parts[parts.length - 2]) !== q.birthdayMonth) continue;
+      if (birthMonth(p) !== q.birthdayMonth) continue;
     }
     if (q.relTypes.length) {
       const has = db.relationships.some(

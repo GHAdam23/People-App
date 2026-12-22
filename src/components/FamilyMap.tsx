@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Database, Person } from '../types';
 import { kinLinks } from '../kinship';
-import { displayName } from '../util';
+import { birthSurname, displayName } from '../util';
 import { Avatar } from './ui';
 import { PawIcon, RingIcon } from './icons';
 
@@ -24,7 +24,7 @@ export type Household = {
 export type FamilyMapData = { households: Household[]; lines: { from: string; to: string }[]; others: Person[] };
 
 /** The surname someone was born with: their first (oldest) previous name, else their name now. */
-export const birthSurname = (p: Person) => ((p.previousNames || [])[0]?.lastName || p.lastName || '').trim();
+export { birthSurname };
 
 /** "Rollin · Eklund": the name the couple kept first, then the married-in partner's birth name. */
 export function householdName(partners: Person[]): string {

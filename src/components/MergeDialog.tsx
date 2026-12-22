@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { mergePeople } from '../actions';
 import { undo, useDB } from '../store';
 import type { Person, PreviousName, PreviousNameKind } from '../types';
-import { displayName, findDuplicates, fmtDate, PREVIOUS_NAME_KINDS, uid } from '../util';
+import { displayName, findDuplicates, fmtBirthday, fmtDate, PREVIOUS_NAME_KINDS, uid } from '../util';
 import { PersonPicker } from './Relationships';
 import { Avatar, Modal, showToast } from './ui';
 
@@ -16,7 +16,7 @@ const FIELDS: { key: keyof Person; label: string; show?: (p: Person) => string }
   { key: 'nickname', label: 'Nickname' },
   { key: 'title', label: 'Title' },
   { key: 'suffix', label: 'Suffix' },
-  { key: 'birthday', label: 'Birthday', show: (p) => fmtDate(p.birthday) },
+  { key: 'birthday', label: 'Birthday', show: (p) => fmtBirthday(p) },
   { key: 'placeMet', label: 'Place met' },
   { key: 'species', label: 'Kind of animal' },
   { key: 'breed', label: 'Breed' },
