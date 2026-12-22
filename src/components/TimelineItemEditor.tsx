@@ -9,7 +9,7 @@ import { Avatar } from './ui';
 import { NameChangeDialog } from './Names';
 import { getDB, useDB } from '../store';
 import type { DatePrecision, TimelineItem } from '../types';
-import { fmtFuzzy, formatLooseRange, laneOfItem, lanesFor, parseLooseRange, tagsLaneName, uid, type LooseRange } from '../util';
+import { birthOrderProblem, fmtBirthday, fmtFuzzy, formatLooseRange, laneOfItem, lanesFor, parseLooseRange, tagsLaneName, uid, type LooseRange } from '../util';
 import { Modal } from './ui';
 
 /**
@@ -90,6 +90,12 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
     const approx = when.start.approx || (!!e && e !== 'present' && e.approx);
     const n = name.trim();
     if (!n) return setError(`Choose or type a ${lane.kind === 'tags' ? 'tag' : nameLabel.toLowerCase()}.`);
+    if (isEvent && /^passed away$/i.test(n)) {
+      // Not before they were born.
+      const who = getDB().people.find((p) => p.id === item.personId);
+      if (who?.birthday && birthOrderProblem({ date: who.birthday, precision: who.birthdayPrecision }, { date: start, precision: startPrecision }))
+        return setError(`The date of passing can’t be before ${who.firstName || 'their'}’s birthday (${fmtBirthday(who)}).`);
+    }
 
     const out: TimelineItem = {
       id: item.id || uid(),
@@ -158,9 +164,9 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
             {otherCat && <span className="muted small">“{existingTag!.name}” is in {tagsLaneName(db, otherCat)}, so it’s drawn there.</span>}
           </label>
         )}
-        {lane.kind === 'locations' && placeKindNow !== 'area' && (
+        {lane.kind === 'locations' && (
           <div className="field full stint-fields">
-            <span>Role there {placeNow && <a className="small" href={`#/place/${placeNow.id}`} onClick={onClose}>· open {placeNow.name} →</a>}</span>
+            <span>Role there{placeKindNow === 'area' ? ' (optional)' : ''} {placeNow && <a className="small" href={`#/place/${placeNow.id}`} onClick={onClose}>· open {placeNow.name} →</a>}</span>
             <div className="row wrap">
               <input value={role} list={`${listId}-roles`} placeholder={`e.g. ${roleOptions.slice(0, 2).join(', ')}`} onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
               <datalist id={`${listId}-roles`}>{roleOptions.map((r) => <option key={r} value={r} />)}</datalist>

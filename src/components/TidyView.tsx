@@ -1,7 +1,12 @@
 import { useState } from 'react';
+import { suggestLinks } from '../kinship';
+import { sharedDetail } from '../contactsImport';
+import { detailKey, norm } from '../util';
+import { MergeDialog } from './MergeDialog';
+import { SuggestedLinks } from './Relationships';
 import { addPlaceOfType, convertLinksToPlace, convertTagToPlace, dismissTidy, renameNamed, setPlaceInfo } from '../actions';
 import { useDB } from '../store';
-import type { Database, Place, Relationship, Tag } from '../types';
+import type { Database, Person, Place, Relationship, Tag } from '../types';
 import { defaultRole, guessPlaceType, placeKind, placeTypesOf, rolesFor } from '../places';
 import { displayName } from '../util';
 import { PlaceTypeSelect } from './PlaceView';
@@ -19,6 +24,34 @@ export interface TidyLinkGroup { key: string; word: string; type: string; rels: 
 export interface TidyTag { key: string; tag: Tag; type: string; people: number }
 export interface TidyType { key: string; place: Place; type: string }
 export interface TidyDup { key: string; keep: Place; merge: Place }
+export interface TidyPeople { key: string; a: Person; b: Person; why: string }
+
+/**
+ * People who may be the same person: the same first and last name, or a shared phone number or
+ * email address (one entry from an import, another typed by hand…). Pets are left out.
+ */
+export function possibleDuplicatePeople(db: Database): TidyPeople[] {
+  const dismissed = new Set(db.dismissedTidy || []);
+  const humans = db.people.filter((p) => p.kind !== 'pet');
+  const buckets = new Map<string, Person[]>();
+  const put = (k: string, p: Person) => { const b = buckets.get(k) || []; if (!b.includes(p)) b.push(p); buckets.set(k, b); };
+  for (const p of humans) {
+    if (norm(p.firstName) && norm(p.lastName)) put(`n:${norm(p.firstName)}|${norm(p.lastName)}`, p);
+    for (const x of p.phones) { const k = detailKey('phones', x.value); if (k.length >= 7) put(`p:${k}`, p); }
+    for (const x of p.emails) if (x.value.trim()) put(`e:${detailKey('emails', x.value)}`, p);
+  }
+  const out = new Map<string, TidyPeople>();
+  for (const [bk, ps] of buckets) {
+    if (ps.length < 2 || ps.length > 6) continue; // a shared office number isn't a sign
+    for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+      const [a, b] = [ps[i], ps[j]].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+      const key = `people:${[a.id, b.id].sort().join('+')}`;
+      if (dismissed.has(key) || out.has(key)) continue;
+      out.set(key, { key, a, b, why: bk.startsWith('n:') ? 'same name' : `same ${sharedDetail(a, b)}` });
+    }
+  }
+  return [...out.values()];
+}
 
 const squash = (s: string) => s.toLowerCase().replace(/\b(the|inc|llc|co|corp)\b|[^a-z0-9]/g, '');
 
@@ -57,7 +90,10 @@ export function tidySuggestions(db: Database) {
     const key = `dup:${[byLen[i].id, byLen[j].id].sort().join('+')}`;
     if (!dismissed.has(key)) dups.push({ key, keep: byLen[i], merge: byLen[j] });
   }
-  return { links: [...linkGroups.values()], tags, untyped, dups, count: linkGroups.size + tags.length + untyped.length + dups.length };
+  const family = suggestLinks(db).length;
+  const people = possibleDuplicatePeople(db);
+  return { links: [...linkGroups.values()], tags, untyped, dups, family, people,
+    count: linkGroups.size + tags.length + untyped.length + dups.length + family + people.length };
 }
 
 function typeFromCategory(cat: string, types: string[]): string {
@@ -77,10 +113,16 @@ export function TidyView() {
   const s = tidySuggestions(db);
   return (
     <div className="tidy-page">
-      <a className="button family-back" href="#/places">← Places</a>
+      <a className="button family-back" href="#/" onClick={(e) => { if (history.length > 1) { e.preventDefault(); history.back(); } }}>← Back</a>
       <h1 className="page-title">Tidy up</h1>
       <p className="muted small center">Suggestions for what’s already here. Nothing changes until you press a button, and every change can be undone (↶ at the top).</p>
       {s.count === 0 && <div className="card tidy-done"><b>All tidy ✓</b><p className="muted small">New suggestions show up here (and on the dashboard) when there’s something to tidy.</p></div>}
+      {s.people.length > 0 && <PeopleDupsCard dups={s.people} />}
+      {s.family > 0 && (
+        <section className="card tidy-card">
+          <SuggestedLinks personIds={db.people.map((p) => p.id)} title={`Family links to review (${s.family})`} />
+        </section>
+      )}
       {s.links.map((g) => <LinkGroupCard key={g.key} g={g} />)}
       {s.tags.length > 0 && (
         <section className="card tidy-card">
@@ -207,12 +249,35 @@ function TypeRow({ u }: { u: TidyType }) {
   );
 }
 
+/** Entries that may be the same person: compare and merge, or say they're different. */
+function PeopleDupsCard({ dups }: { dups: TidyPeople[] }) {
+  const [merging, setMerging] = useState<TidyPeople | null>(null);
+  return (
+    <section className="card tidy-card">
+      <h3>People who may be the same</h3>
+      <p className="muted small">Same name, or the same phone number or email. Merging keeps everything from both (no repeated phones or emails).</p>
+      {dups.map((d) => (
+        <div key={d.key} className="tidy-row">
+          <span><a href={`#/person/${d.a.id}`}>{displayName(d.a)}</a> and <a href={`#/person/${d.b.id}`}>{displayName(d.b)}</a> <span className="muted small">· {d.why}</span></span>
+          <span className="spacer" />
+          <button className="small primary" onClick={() => setMerging(d)}>Compare &amp; merge…</button>
+          <button className="small" onClick={() => dismissTidy(d.key)}>Different people</button>
+        </div>
+      ))}
+      {merging && <MergeDialog person={merging.a} otherId={merging.b.id} onClose={() => setMerging(null)} onMerged={() => setMerging(null)} />}
+    </section>
+  );
+}
+
 /** Dashboard / places nudge: shows only when there's something to tidy. */
 export function TidyNudge() {
   const db = useDB();
-  const n = tidySuggestions(db).count;
-  if (!n) return null;
+  const s = tidySuggestions(db);
+  if (!s.count) return null;
+  const what = [s.people.length && `${s.people.length} possible duplicate${s.people.length === 1 ? '' : 's'}`,
+    s.family && `${s.family} family link${s.family === 1 ? '' : 's'} to review`,
+    s.count - s.people.length - s.family && 'places, classmates and coworkers'].filter(Boolean).join(' · ');
   return (
-    <a className="tidy-nudge" href="#/tidy">🧹 {n} {n === 1 ? 'thing' : 'things'} to tidy — classmates, coworkers and places <span aria-hidden>→</span></a>
+    <a className="tidy-nudge" href="#/tidy">🧹 {s.count} {s.count === 1 ? 'thing' : 'things'} to tidy — {what} <span aria-hidden>→</span></a>
   );
 }

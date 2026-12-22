@@ -141,7 +141,7 @@ export function PlacesIndex() {
         <button className="primary" onClick={() => setAdding(true)}>+ Add a place or group</button>
       </div>
       {adding && <AddPlaceDialog onClose={() => setAdding(false)} />}
-      {db.places.length === 0 && <p className="muted center">No places yet. Add one above, or add a location to someone’s timeline.</p>}
+      {db.places.length === 0 && <p className="muted center">No places yet. Add one above, or add a place to someone’s timeline.</p>}
       {groups.map((g) => (
         <section key={g.t} className="place-group">
           <h2>{g.t === '' ? 'No type yet' : g.t === '__other' ? 'Other types' : g.t} <span className="muted small">{g.places.length}</span></h2>

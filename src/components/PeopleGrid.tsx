@@ -121,7 +121,7 @@ function ChipCell({ values, options, onAdd, onRemove, place, label }: {
           <button className="chip-x" onClick={() => onRemove(v)} aria-label={`Remove ${v}`} tabIndex={-1}>×</button>
         </span>
       ))}
-      <input ref={ref} value={text} placeholder={values.length ? '+' : place ? '+ location' : '+ tag'} aria-label={label} autoComplete="off"
+      <input ref={ref} value={text} placeholder={values.length ? '+' : place ? '+ place' : '+ tag'} aria-label={label} autoComplete="off"
         onChange={(e) => { setText(e.target.value); setActive(0); }}
         onFocus={() => setFocused(true)}
         onKeyDown={(e) => {
@@ -134,7 +134,7 @@ function ChipCell({ values, options, onAdd, onRemove, place, label }: {
         }}
         onBlur={() => { setFocused(false); if (text.trim()) add(); }} />
       {hits.length > 0 && <Suggest anchor={ref.current} text={text} options={hits} active={exact ? -1 : active} onPick={(v) => add(v)} />}
-      {focused && text.trim() && !exact && <span className="grid-new-hint">Enter: new {place ? 'location' : 'tag'}{hits.length ? ' · or pick ↓' : ''}</span>}
+      {focused && text.trim() && !exact && <span className="grid-new-hint">Enter: new {place ? 'place' : 'tag'}{hits.length ? ' · or pick ↓' : ''}</span>}
     </div>
   );
 }
@@ -398,9 +398,9 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
             </div>
           </div>
           <div className="grid-card gc-dates">
-            <h4>Dates for tags &amp; locations you add</h4>
+            <h4>Dates for tags &amp; places you add</h4>
             <input value={when} onChange={(e) => setWhen(e.target.value)} placeholder="e.g. 2019 – now, ~2004" aria-invalid={!!when.trim() && !range} />
-            <span className={`small ${when.trim() && !range ? 'tag-warning' : range ? 'when-preview' : 'muted'}`}>{anyChipAdded || when ? whenText : 'Applies to new tags and locations only.'}</span>
+            <span className={`small ${when.trim() && !range ? 'tag-warning' : range ? 'when-preview' : 'muted'}`}>{anyChipAdded || when ? whenText : 'Applies to new tags and places only.'}</span>
           </div>
           <div className="grid-card gc-link">
             <h4><label className="check"><input type="checkbox" checked={linkOn} onChange={(e) => setLinkOn(e.target.checked)} /> Link new rows to someone</label></h4>
@@ -436,7 +436,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                 {linking && <th className="gg-rel">Link</th>}
                 <th colSpan={3} className="gg-contact">Birthday &amp; contact</th>
                 <th colSpan={2} className="gg-met">How you know them</th>
-                <th colSpan={2} className="gg-tags">Tags &amp; locations</th>
+                <th colSpan={2} className="gg-tags">Tags &amp; places</th>
                 <th colSpan={2} className="gg-notes">Notes</th>
               </tr>
               <tr>
@@ -446,7 +446,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                 {linking && <th title={`What each new person is to ${linkTo ? displayName(linkTo) : 'them'}`}>Is {linkTo!.id === db.selfId ? 'your' : `${linkTo!.firstName || displayName(linkTo!)}’s`}…</th>}
                 <th>Birthday</th><th>Phone</th><th>Email</th>
                 <th>Place met</th><th title="Met in person">Met</th>
-                <th>Tags</th><th>Locations</th>
+                <th>Tags</th><th>Places</th>
                 <th>Note</th><th />
               </tr>
             </thead>
@@ -490,7 +490,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                     <td><SuggestInput value={r.placeMet} options={placeNames} onChange={(v) => setField(r.key, 'placeMet', v)} onBlur={() => { lastEdit.current = ''; }} aria-label={`Row ${i + 1} place met`} /></td>
                     <td className="grid-met"><input type="checkbox" checked={r.met} onChange={(e) => setField(r.key, 'met', e.target.checked)} aria-label={`Row ${i + 1} met`} /></td>
                     <td><ChipCell values={r.tags} options={tagNames} label={`Row ${i + 1} tags`} onAdd={(v) => addChip(r.key, 'tags', v)} onRemove={(v) => removeChip(r.key, 'tags', v)} /></td>
-                    <td><ChipCell values={r.places} options={placeNames} place label={`Row ${i + 1} locations`} onAdd={(v) => addChip(r.key, 'places', v)} onRemove={(v) => removeChip(r.key, 'places', v)} /></td>
+                    <td><ChipCell values={r.places} options={placeNames} place label={`Row ${i + 1} places`} onAdd={(v) => addChip(r.key, 'places', v)} onRemove={(v) => removeChip(r.key, 'places', v)} /></td>
                     <td>{text(r, 'notes', i)}</td>
                     <td className="bulk-flag">
                       {dup ? <a className="small" href={`#/person/${dup.person.id}`} target="_blank" rel="noreferrer" title={`${dup.reason}: ${displayName(dup.person)} is already in your people`}>⚠ already?</a>
@@ -502,7 +502,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
             </tbody>
           </table>
         </div>
-        <p className="muted small">Phone and email edit each person’s first one. Removing a tag or location here removes it from their timeline. Fine-tune dates on each person’s page.</p>
+        <p className="muted small">Phone and email edit each person’s first one. Removing a tag or place here removes it from their timeline. Fine-tune dates on each person’s page.</p>
       </div>
     </Modal>
   );

@@ -1,6 +1,6 @@
 import type { Database, Lane, Person, RelationshipType } from './types';
 import { kinGeneration, kinInverse, kinWord, parseKin } from './kinship';
-import { nowStamp, uid } from './util';
+import { nowStamp, tidyDetails, uid } from './util';
 import { placeKind, splitCity } from './places';
 
 export const DEFAULT_EVENT_TYPES = [
@@ -96,7 +96,7 @@ export const DEFAULT_FAVORITE_TYPES = [
 /** Built-in lanes; tag categories go between Relationships and the general Tags lane. */
 export const DEFAULT_LANES: Lane[] = [
   { id: 'lane-events', name: 'Life events', kind: 'events', builtIn: true },
-  { id: 'lane-locations', name: 'Location', kind: 'locations', builtIn: true },
+  { id: 'lane-locations', name: 'Places', kind: 'locations', builtIn: true },
   { id: 'lane-people', name: 'Relationships', kind: 'people', builtIn: true },
   { id: 'lane-tags', name: 'Tags', kind: 'tags', builtIn: true },
 ];
@@ -176,6 +176,8 @@ export function normalize(db: Partial<Database>): Database {
   out.batches = (db.batches || []).filter((b) => Date.now() - new Date(b.at).getTime() < 60 * 86400000).slice(0, 20);
   // Keep-in-touch reminders set before v2 counted from when the entry was added; count from the last edit instead.
   out.people = out.people.map((p) => (p.keepInTouch && !p.keepInTouchSince ? { ...p, keepInTouchSince: p.updatedAt.slice(0, 10) } : p));
+  // One phone format, and no phone / email / address / link listed twice (merges used to leave repeats).
+  out.people = out.people.map(tidyDetails);
   for (const k of ['relationships', 'tags', 'places', 'timeline'] as const) {
     (out as any)[k] = (db as any)[k] || [];
   }
@@ -230,6 +232,8 @@ export function normalize(db: Partial<Database>): Database {
   out.tags = out.tags.map((t) => (t.categoryId && !out.lanes.some((l) => l.id === t.categoryId) ? (({ categoryId: _c, ...rest }) => rest)(t) : t));
   // A lane can't be removed from one contact if it's one of the core lanes.
   out.lanes = out.lanes.map((l) => (l.hiddenFor && (l.kind === 'events' || l.kind === 'tags') ? { ...l, hiddenFor: undefined } : l));
+  // v3.11: "places" everywhere (the lane used to be called Location)
+  out.lanes = out.lanes.map((l) => (l.id === 'lane-locations' && /^locations?$/i.test(l.name) ? { ...l, name: 'Places' } : l));
   if ((db.version || 1) < 2) {
     // v2: new default relationship types; known family words become family links.
     const names = new Set(out.relationshipTypes.map((t) => t.name.toLowerCase()));

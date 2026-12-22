@@ -181,7 +181,7 @@ export function PeopleList({ selectedId, onSelect, onEdit, multi, setMulti }: {
         </label>
         {understoodAs(db, filter) && <div className="pl-understood small" title="How your search was read">Showing {understoodAs(db, filter)}</div>}
         <div className="pl-filter-row">
-          <a className={`button small ${nFilters ? 'on' : ''}`} href="#/people?filters" title="Filter by tags, locations, life events, dates, met, flagged…">
+          <a className={`button small ${nFilters ? 'on' : ''}`} href="#/people?filters" title="Filter by tags, places, roles, life events, dates, met, flagged…">
             ⚲ Filters{nFilters ? ` (${nFilters})` : ''}
           </a>
           {(nFilters > 0 || filter) && <button className="small clear-search" onClick={() => resetQuery()} title="Clear the search box and every filter">✕ Clear search</button>}

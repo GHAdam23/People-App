@@ -3,7 +3,7 @@ import { birthStart, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, 
 import { getDB, update } from './store';
 import { guessPlaceType, placeKind, splitCity } from './places';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
-import { nowStamp, uid } from './util';
+import { dedupeDetails, nowStamp, uid } from './util';
 
 const markDeleted = (db: Database, ids: string[]) => {
   const t = nowStamp();
@@ -742,6 +742,8 @@ const unionValues = (a: Person['phones'], b: Person['phones']) => {
   const have = new Set(a.map((x) => `${x.label}|${x.value}`.trim().toLowerCase()));
   return [...a, ...b.filter((x) => x.value.trim() && !have.has(`${x.label}|${x.value}`.trim().toLowerCase()))];
 };
+/** Phones, emails, addresses and links: the same number / address under another label or format counts once. */
+const unionDetails = (kind: 'phones' | 'emails' | 'addresses' | 'links', a: Person['phones'], b: Person['phones']) => dedupeDetails([...a, ...b.filter((x) => x.value.trim())], kind);
 
 /**
  * Fold `dropId` into `keepId`: fields the kept entry lacks are filled in (`choose` picks between
@@ -760,9 +762,9 @@ export function mergePeople(keepId: string, dropId: string, choose: Partial<Pers
       title: fill('title'), suffix: fill('suffix'), firstName: fill('firstName'), middleName: fill('middleName'), lastName: fill('lastName'),
       nickname: fill('nickname'), photo: fill('photo'), birthday: fill('birthday'), placeMet: fill('placeMet'), species: fill('species'), breed: fill('breed'),
       met: keep.met || drop.met,
-      phones: unionValues(keep.phones, drop.phones), emails: unionValues(keep.emails, drop.emails),
-      addresses: unionValues(keep.addresses, drop.addresses), favorites: unionValues(keep.favorites, drop.favorites),
-      customFields: unionValues(keep.customFields, drop.customFields), links: unionValues(keep.links || [], drop.links || []),
+      phones: unionDetails('phones', keep.phones, drop.phones), emails: unionDetails('emails', keep.emails, drop.emails),
+      addresses: unionDetails('addresses', keep.addresses, drop.addresses), favorites: unionValues(keep.favorites, drop.favorites),
+      customFields: unionValues(keep.customFields, drop.customFields), links: unionDetails('links', keep.links || [], drop.links || []),
       previousNames: [...(keep.previousNames || []), ...(drop.previousNames || []).filter((n) => !(keep.previousNames || []).some((k) => k.lastName === n.lastName && k.firstName === n.firstName)), ...extraNames],
       attachments: [...keep.attachments, ...drop.attachments.filter((a) => !keep.attachments.some((k) => k.name === a.name && k.size === a.size))],
       notes: !drop.notes.trim() || keep.notes.includes(drop.notes.trim()) ? keep.notes : [keep.notes, drop.notes].filter((x) => x.trim()).join('\n\n'),
@@ -771,6 +773,11 @@ export function mergePeople(keepId: string, dropId: string, choose: Partial<Pers
       updatedAt: nowStamp(),
       ...choose,
     };
+    // The birthday's precision goes with whichever birthday was kept.
+    const bdaySrc = merged.birthday === keep.birthday ? keep : drop;
+    merged.birthdayPrecision = bdaySrc.birthdayPrecision; merged.birthdayApprox = bdaySrc.birthdayApprox;
+    if (!merged.birthdayPrecision) delete merged.birthdayPrecision;
+    if (!merged.birthdayApprox) delete merged.birthdayApprox;
     // Every photo either had is kept: the one not chosen as main joins the extra photos.
     const allPhotos = [keep.photo, drop.photo, ...(keep.photos || []), ...(drop.photos || [])].filter(Boolean);
     const extra = [...new Set(allPhotos)].filter((x) => x !== merged.photo);

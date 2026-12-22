@@ -1686,3 +1686,4 @@ button.family-bubble { font: inherit; cursor: pointer; }
 .ci-photo-opt.on { opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .ci-photo-opt .ci-photo { width: 32px; height: 32px; }
 .ci-photo-row .ci-cur { display: block; margin-top: 3px; }
+.ci-match-why { text-transform: none; font-weight: 500; letter-spacing: 0; }

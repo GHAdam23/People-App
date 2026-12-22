@@ -16,7 +16,7 @@ export function peopleToVCard(people: Person[]): string {
     L.push(`N:${[p.lastName, p.firstName, p.middleName, p.title, p.suffix].map((x) => esc(x || '')).join(';')}`);
     L.push(`FN:${esc([p.title, p.firstName, p.middleName, p.lastName, p.suffix].filter(Boolean).join(' ') || p.nickname || 'Unnamed')}`);
     if (p.nickname) L.push(`NICKNAME:${esc(p.nickname)}`);
-    if (p.birthday) {
+    if (p.birthday && !p.birthdayPrecision) { // a year-only birthday isn't a vCard date
       const md = p.birthday.match(/^--(\d\d)-(\d\d)$/);
       L.push(md ? `BDAY;X-APPLE-OMIT-YEAR=1604:1604-${md[1]}-${md[2]}` : `BDAY:${p.birthday}`);
     }

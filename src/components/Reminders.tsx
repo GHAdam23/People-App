@@ -1,6 +1,6 @@
 import { saveTimelineItem } from '../actions';
 import { useDB } from '../store';
-import { daysUntilAnniversary, displayName, dueText, dueToReachOut, todayISO, uid } from '../util';
+import { daysUntilAnniversary, displayName, dueText, dueToReachOut, todayISO, uid, yearlyBirthday } from '../util';
 import { CakeIcon } from './Timeline';
 import { Avatar } from './ui';
 
@@ -19,7 +19,7 @@ export function ReachOut({ compact = false }: { compact?: boolean }) {
       : { id: uid(), personId, laneId: 'lane-events', start: todayISO(), end: '', eventType: 'Last contacted', note: '' });
   };
   const birthdays = compact
-    ? db.people.map((p) => ({ p, days: daysUntilAnniversary(p.birthday) })).filter((x) => x.days !== null && x.days <= 7).sort((a, b) => a.days! - b.days!)
+    ? db.people.map((p) => ({ p, days: daysUntilAnniversary(yearlyBirthday(p)) })).filter((x) => x.days !== null && x.days <= 7).sort((a, b) => a.days! - b.days!)
     : [];
   const anyCadence = db.people.some((p) => p.keepInTouch);
 

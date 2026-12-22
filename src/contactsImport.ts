@@ -2,7 +2,7 @@ import { newPerson } from './defaults';
 import { update } from './store';
 import { withBatch } from './actions';
 import type { Database, LabeledValue, Person } from './types';
-import { displayName, nowStamp, parseLooseDate, uid } from './util';
+import { detailKey, displayName, formatPhone, nowStamp, parseLooseDate, tidyDetails, uid } from './util';
 
 /**
  * Importing contacts (vCard, CSV or the phone's contact picker) with a review step:
@@ -187,11 +187,33 @@ const sameValue = (key: ReviewField['key'], a: string, b: string) =>
   : key === 'addresses' ? a.toLowerCase().replace(/[^a-z0-9]/g, '') === b.toLowerCase().replace(/[^a-z0-9]/g, '')
   : a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Who an incoming contact most likely is: same first + last name (or same nickname + last name). */
+/**
+ * Who an incoming contact most likely is: same first + last name (or nickname + last name), or else
+ * someone who shares a phone number or email address with it (a renamed or misspelled contact).
+ */
 export function findMatch(db: Database, p: Person): Person | undefined {
   const k = nameKey(p);
   return db.people.find((x) => nameKey(x) === k)
-    || db.people.find((x) => !!x.nickname && nameKey({ firstName: x.nickname, lastName: x.lastName }) === k);
+    || db.people.find((x) => !!x.nickname && nameKey({ firstName: x.nickname, lastName: x.lastName }) === k)
+    || db.people.find((x) => !!sharedDetail(p, x));
+}
+
+/** A phone or email two contacts share ("phone +1 (555) 111-2222"), or ''. */
+export function sharedDetail(a: Person, b: Person): string {
+  for (const kind of ['phones', 'emails'] as const) {
+    const keys = new Set(a[kind].filter((x) => x.value.trim()).map((x) => detailKey(kind, x.value)).filter((x) => kind === 'emails' || x.length >= 7));
+    const hit = b[kind].find((x) => x.value.trim() && keys.has(detailKey(kind, x.value)));
+    if (hit) return `${kind === 'phones' ? 'phone' : 'email'} ${kind === 'phones' ? formatPhone(hit.value) : hit.value}`;
+  }
+  return '';
+}
+
+/** Why an incoming contact was matched: "same name", or the shared phone / email. */
+export function matchReason(p: Person, m: Person): string {
+  const k = nameKey(p);
+  if (nameKey(m) === k || (m.nickname && nameKey({ firstName: m.nickname, lastName: m.lastName }) === k)) return 'same name';
+  const d = sharedDetail(p, m);
+  return d ? `same ${d}` : '';
 }
 
 /** Compare an incoming contact field by field with the person it's matched to (or none). */
@@ -296,7 +318,7 @@ export function applyReview(contacts: ReviewContact[], source = ''): { added: st
           customFields: ticked.filter((x) => x.key === 'customFields').map((x) => x.item!),
           createdAt: nowStamp(), updatedAt: nowStamp(),
         });
-        add.push(fresh);
+        add.push(tidyDetails(fresh));
         res.added.push(fresh.id);
         continue;
       }
@@ -317,7 +339,7 @@ export function applyReview(contacts: ReviewContact[], source = ''): { added: st
             (next as unknown as Record<string, string>)[t.key] = (c.incoming as unknown as Record<string, string>)[t.key];
           }
         }
-        return next;
+        return tidyDetails(next);
       });
       res.updated++;
     }

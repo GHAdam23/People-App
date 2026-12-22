@@ -1,4 +1,4 @@
-import { byName } from '../util';
+import { birthOrderProblem, byName, fmtBirthday, formatPhone, yearlyBirthday } from '../util';
 import { connectionsText, placeKind, yourConnections } from '../places';
 import { CohortInput, RoleInput } from './PlaceView';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -10,7 +10,7 @@ import { FLAGGED_LIST_ID } from '../defaults';
 import { getDB, undo, useDB } from '../store';
 import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
-  ageText, daysUntilAnniversary, lifeAge, lifeDates, previousNamesLine, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
+  ageText, daysUntilAnniversary, passedAway, lifeAge, lifeDates, previousNamesLine, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
   dayNum, fromDayNum, birthPosition, dueText, dueToReachOut, KEEP_IN_TOUCH, siblingGroup,
   imageToThumb, nowStamp, tagCategories, parseLooseDate, cityStateOf, parseLooseRange, todayISO, uid, type LooseDate,
 } from '../util';
@@ -30,7 +30,8 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const TITLES = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Mx.', 'Dr.', 'Prof.', 'Professor', 'Rev.', 'Pastor', 'Fr.', 'Sr.', 'Hon.', 'Judge', 'Coach', 'Capt.', 'Sgt.'];
 const SUFFIXES = ['Jr.', 'Sr.', 'II', 'III', 'IV', 'PhD', 'MD', 'DDS', 'Esq.', 'RN'];
 
-function BirthdayField({ value, onChange, ageLabel }: { value: string; onChange: (v: string) => void; ageLabel: string }) {
+function BirthdayField({ person, onChange, ageLabel, error }: { person: Person; onChange: (patch: Partial<Person>) => void; ageLabel: string; error?: string }) {
+  const value = person.birthday;
   const noYear = value.startsWith('--');
   const [m, d] = noYear ? value.slice(2).split('-').map(Number) : [0, 0];
   return (
@@ -39,22 +40,28 @@ function BirthdayField({ value, onChange, ageLabel }: { value: string; onChange:
       <div className="row">
         {noYear ? (
           <>
-            <select value={m || ''} onChange={(e) => onChange(`--${e.target.value.padStart(2, '0')}-${String(d || 1).padStart(2, '0')}`)}>
+            <select value={m || ''} onChange={(e) => onChange({ birthday: `--${e.target.value.padStart(2, '0')}-${String(d || 1).padStart(2, '0')}` })}>
               <option value="">Month</option>
               {MONTHS.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}
             </select>
             <input type="number" min={1} max={31} value={d || ''} placeholder="Day" style={{ width: 70 }}
-              onChange={(e) => onChange(`--${String(m || 1).padStart(2, '0')}-${e.target.value.padStart(2, '0')}`)} />
+              onChange={(e) => onChange({ birthday: `--${String(m || 1).padStart(2, '0')}-${e.target.value.padStart(2, '0')}` })} />
           </>
         ) : (
-          <input type="date" value={value} onChange={(e) => onChange(e.target.value)} />
+          // A full date, or only what's known: "6/2005", "2005", "~2005".
+          <LooseDateInput value={value} precision={person.birthdayPrecision} approx={person.birthdayApprox} edge="start"
+            placeholder="6/15/1980, 6/1980 or ~1980" ariaLabel="Birthday"
+            onCommit={(v) => onChange(v
+              ? { birthday: v.date, birthdayPrecision: v.precision === 'day' ? undefined : v.precision, birthdayApprox: v.approx || undefined }
+              : { birthday: '', birthdayPrecision: undefined, birthdayApprox: undefined })} />
         )}
         {ageLabel && <span className="age-chip">{ageLabel}</span>}
       </div>
+      {error && <p className="small tag-warning">{error}</p>}
       <label className="check small">
         <input type="checkbox" checked={noYear} onChange={(e) => {
-          if (e.target.checked) onChange(value ? `--${value.slice(5)}` : '--01-01');
-          else onChange('');
+          if (e.target.checked) onChange({ birthday: value && !person.birthdayPrecision ? `--${value.slice(5)}` : '--01-01', birthdayPrecision: undefined, birthdayApprox: undefined });
+          else onChange({ birthday: '' });
         }} /> Year unknown
       </label>
     </div>
@@ -234,10 +241,17 @@ function TagsSection({ person }: { person: Person }) {
   for (const id of new Set(items.filter((t) => t.placeId).map((t) => t.placeId!))) {
     const place = db.places.find((p) => p.id === id);
     if (!place) continue;
-    rows.push({ ref: { kind: 'place', id }, name: place.name, color: LOCATION_COLOR, group: 'Locations', order: cats.length + 1,
+    // A group (club, church group…) is listed with the other tags, as on the timeline.
+    const isGroup = !!place.type && placeKind(place.type) === 'group';
+    rows.push({ ref: { kind: 'place', id }, name: place.name, color: isGroup ? '#8a5cc2' : LOCATION_COLOR,
+      group: isGroup ? (cats.length ? 'Other tags' : 'Tags') : 'Places', order: isGroup ? cats.length : cats.length + 1,
       periods: items.filter((t) => t.placeId === id && t.start) });
   }
-  rows.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  // Within each category: the most recent on top, the earliest at the bottom, undated last (A–Z).
+  const recency = (t: TimelineItem) => (t.end === 'present' ? '9999' : t.end || t.start || '');
+  for (const r of rows) r.periods.sort((a, b) => recency(b).localeCompare(recency(a)) || (b.start || '').localeCompare(a.start || ''));
+  const latest = (r: Row) => (r.periods.length ? recency(r.periods[0]) : '');
+  rows.sort((a, b) => a.order - b.order || latest(b).localeCompare(latest(a)) || a.name.localeCompare(b.name));
   const showGroups = cats.length > 0 || rows.some((r) => r.ref.kind === 'place');
   const rowKey = (r: TagRef) => `${r.kind}:${r.id}`;
 
@@ -279,7 +293,7 @@ function TagsSection({ person }: { person: Person }) {
             // Remove straight away; a toast offers Undo for a few seconds.
             const removed = r.ref.kind === 'place' ? removePersonPlace(person.id, r.ref.id) : removePersonTag(person.id, r.ref.id);
             showToast({
-              text: `Deleted the “${r.name}” ${r.ref.kind === 'place' ? 'location' : 'tag'} from ${person.firstName || displayName(person)}.`,
+              text: `Deleted the “${r.name}” ${r.ref.kind === 'place' ? 'place' : 'tag'} from ${person.firstName || displayName(person)}.`,
               action: { label: `Undo delete ${r.name}`, run: () => restoreTimelineItems(removed) },
               ms: 8000,
             });
@@ -310,16 +324,16 @@ function TagsSection({ person }: { person: Person }) {
         })}
       </ul>
       <div className="row">
-        <input ref={addRef} value={text} list={listId} placeholder={asPlace ? 'Add a location…' : 'Add a tag…'} aria-invalid={!!existing || looksLikeDate}
+        <input ref={addRef} value={text} list={listId} placeholder={asPlace ? 'Add a place…' : 'Add a tag…'} aria-invalid={!!existing || looksLikeDate}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <datalist id={listId}>{(asPlace ? byName(db.places).map((p) => p.name) : byName(db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id))).map((t) => t.name))
           .map((n) => <option key={n} value={n} />)}</datalist>
         {known && !existing
           ? <span className="muted small nowrap">{cats.find((c) => c.id === known.categoryId)?.name || 'no category'}</span>
-          : <select className="cat-select" value={newCat} onChange={(e) => chooseCat(e.target.value)} aria-label="Category" title="What kind of tag: a category, or a location (where they lived, worked…)">
+          : <select className="cat-select" value={newCat} onChange={(e) => chooseCat(e.target.value)} aria-label="Category" title="What kind of tag: a category, or a place (where they lived, worked, went to school…)">
               <option value="">{cats.length ? 'No category' : 'Tag'}</option>
               {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              <option value={LOC}>📍 Location</option>
+              <option value={LOC}>📍 Place</option>
               <option value={NEW_CAT}>+ New category…</option>
             </select>}
         <button onClick={add} disabled={!typed || looksLikeDate}>{existing ? 'Show' : 'Add'}</button>
@@ -359,11 +373,11 @@ function AddressPlacePrompt({ person }: { person: Person }) {
       approx: range?.start.approx || undefined,
     });
     done();
-    showToast({ text: `Added ${city} to the locations — change its dates under Tags.`, ms: 6000 });
+    showToast({ text: `Added ${city} to their places — change its dates under Tags.`, ms: 6000 });
   };
   return (
     <div className="address-prompt">
-      <span><PinIcon size={16} /> Add <b>{city}</b> to {person.id === db.selfId ? 'your' : `${person.firstName || 'their'}’s`} locations on the timeline?</span>
+      <span><PinIcon size={16} /> Add <b>{city}</b> to {person.id === db.selfId ? 'your' : `${person.firstName || 'their'}’s`} places on the timeline?</span>
       <input value={when} onChange={(e) => setWhen(e.target.value)} placeholder="since when? e.g. 2019 – now (optional)" aria-invalid={!!when.trim() && !range}
         onKeyDown={(e) => e.key === 'Enter' && add()} />
       <button className="primary small" onClick={add}>Add</button>
@@ -430,7 +444,15 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const flagged = person.listIds.includes(FLAGGED_LIST_ID);
   const { died } = lifeAge(db, person);
   const ageLabel = ageText(db, person);
-  const bdayIn = died ? null : daysUntilAnniversary(person.birthday);
+  const [bdayError, setBdayError] = useState('');
+  // A birthday can't come after the date they passed away.
+  const setBirthday = (patch: Partial<Person>) => {
+    const d = passedAway(db, person.id);
+    const problem = 'birthday' in patch ? birthOrderProblem({ date: patch.birthday || '', precision: patch.birthdayPrecision }, d?.start ? { date: d.start, precision: d.startPrecision } : undefined) : '';
+    setBdayError(problem);
+    if (!problem) set(patch, 'birthday');
+  };
+  const bdayIn = died ? null : daysUntilAnniversary(yearlyBirthday(person));
   const inYourFamily = !isPet && yourFamily(db).has(person.id);
   const toSelf = !isSelf && db.selfId ? linksFor(db, db.selfId).filter((l) => l.other.id === person.id).map((l) => l.label) : [];
   const dupes = editing && !isPet ? findDuplicates(db.people, person.firstName, person.lastName, person.id).filter((d) => d.strong) : [];
@@ -600,7 +622,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                 </p>
               )}
               <div className="form-grid details">
-                <BirthdayField value={person.birthday} onChange={(v) => set({ birthday: v })} ageLabel={ageLabel} />
+                <BirthdayField person={person} onChange={(patch) => setBirthday(patch)} ageLabel={ageLabel} error={bdayError} />
                 {!isSelf && <PlaceMetField value={person.placeMet} onChange={(v) => set({ placeMet: v })} />}
                 {!isSelf && <div className="field"><span>Met in person?</span><MetToggle met={person.met} onChange={(met) => set({ met }, '')} /></div>}
               </div>
@@ -641,7 +663,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               )}
               <div className="info-line">
                 {phones.map((x) => (
-                  <InfoItem key={x.id} icon={<PhoneIcon size={17} />} title={x.label}><a href={`tel:${x.value.replace(/[^\d+]/g, '')}`}>{x.value}</a>{phones.length > 1 && <span className="muted small"> {x.label}</span>}</InfoItem>
+                  <InfoItem key={x.id} icon={<PhoneIcon size={17} />} title={x.label}><a href={`tel:${x.value.replace(/[^\d+]/g, '')}`}>{formatPhone(x.value)}</a>{phones.length > 1 && <span className="muted small"> {x.label}</span>}</InfoItem>
                 ))}
                 {emails.map((x) => (
                   <InfoItem key={x.id} icon={<MailIcon size={17} />} title={x.label}><a href={`mailto:${x.value}`}>{x.value}</a></InfoItem>
@@ -654,7 +676,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               </div>
               <div className="info-line">
                 <InfoItem icon={<CakeIcon size={17} />} title="Birthday">
-                  {person.birthday ? <>{fmtDate(person.birthday)}{!died && ageLabel && <span className="age-chip">{ageLabel}</span>}</> : <span className="muted">Birthday unknown</span>}
+                  {person.birthday ? <>{fmtBirthday(person)}{!died && ageLabel && <span className="age-chip">{ageLabel}</span>}</> : <span className="muted">Birthday unknown</span>}
                 </InfoItem>
                 {died && ageLabel && <span className="info-item passed">{ageLabel.charAt(0).toUpperCase() + ageLabel.slice(1)}</span>}
                 {!isSelf && inYourFamily && !person.placeMet && <InfoItem icon={<FamilyIcon size={18} />} title="Family" className="family-glow"><span className="glow-word">Family</span></InfoItem>}

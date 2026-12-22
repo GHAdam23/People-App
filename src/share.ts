@@ -60,6 +60,8 @@ export function buildShare(db: Database, o: ShareOptions): ShareFile {
     emails: f.contact ? p.emails : [],
     addresses: f.contact ? p.addresses : [],
     birthday: f.birthday ? p.birthday : '',
+    birthdayPrecision: f.birthday ? p.birthdayPrecision : undefined,
+    birthdayApprox: f.birthday ? p.birthdayApprox : undefined,
     photo: f.photo ? p.photo : '',
     links: f.links ? p.links : [],
     favorites: f.favorites ? p.favorites : [],
@@ -121,7 +123,7 @@ function mergePerson(mine: Person, theirs: Person): Person {
   return {
     ...mine,
     title: pick('title'), suffix: pick('suffix'), middleName: pick('middleName'), lastName: pick('lastName'),
-    formerName: pick('formerName'), nickname: pick('nickname'), photo: pick('photo'), birthday: pick('birthday'),
+    formerName: pick('formerName'), nickname: pick('nickname'), photo: pick('photo'), birthday: pick('birthday'), ...(mine.birthday ? {} : { birthdayPrecision: theirs.birthdayPrecision, birthdayApprox: theirs.birthdayApprox }),
     placeMet: pick('placeMet'), species: pick('species'), breed: pick('breed'),
     phones: unionLV(mine.phones, theirs.phones), emails: unionLV(mine.emails, theirs.emails),
     addresses: unionLV(mine.addresses, theirs.addresses), favorites: unionLV(mine.favorites, theirs.favorites),

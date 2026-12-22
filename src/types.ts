@@ -64,6 +64,10 @@ export interface Person {
   emails: LabeledValue[];
   addresses: LabeledValue[];
   birthday: ISODate; // '' if unknown; '--MM-DD' when year unknown
+  /** only the year ("2005", stored as 2005-01-01) or year and month ("Jun 2005", stored as 2005-06-01) is known */
+  birthdayPrecision?: 'year' | 'month';
+  /** the birthday is an estimate ("~2005") */
+  birthdayApprox?: boolean;
   placeMet: string;
   favorites: LabeledValue[];
   /** social media profiles and other web links (label = site name) */

@@ -43,7 +43,7 @@ export function occasions(db: Database): Occasion[] {
   const out: Occasion[] = [];
   const byId = new Map(db.people.map((p) => [p.id, p]));
   for (const p of db.people) {
-    if (!p.birthday) continue;
+    if (!p.birthday || p.birthdayPrecision) continue; // only a year (or month) known: no day to mark
     const parts = p.birthday.split('-');
     const known = !p.birthday.startsWith('--');
     out.push({
@@ -53,16 +53,27 @@ export function occasions(db: Database): Occasion[] {
       diedYear: ((d) => (d ? Number(d.start.slice(0, 4)) || 1 : undefined))(passedAway(db, p.id)),
     });
   }
-  // Group the same event on the same date (e.g. both spouses' "Wedding") into one occasion.
+  // One occasion per person, or per couple for a wedding / engagement (both spouses' "Wedding" on the
+  // same day is one occasion). Different couples married on the same day stay separate.
   const groups = new Map<string, Occasion>();
-  const add = (eventType: string, start: string, person: Person) => {
+  const COUPLE = ['Wedding', 'Engagement'];
+  const spouseOf = (person: Person, start: string, withId?: string): Person | undefined => {
+    if (withId) return byId.get(withId);
+    const spouses = kinLinks(db, person.id).filter((l) => SPOUSE_KINS.includes(l.kin)).map((l) => byId.get(l.otherId)).filter((x): x is Person => !!x && x.kind === 'person');
+    // The one with the same date on their timeline or on the link, else the only one.
+    const sameDay = spouses.find((o) => db.timeline.some((t) => t.personId === o.id && t.start === start && COUPLE.includes(canonicalEvent(t.eventType || '')))
+      || db.relationships.some((r) => r.start === start && ((r.fromId === person.id && r.toId === o.id) || (r.fromId === o.id && r.toId === person.id))));
+    return sameDay || (spouses.length === 1 ? spouses[0] : undefined);
+  };
+  const add = (eventType: string, start: string, person: Person, partner?: Person) => {
     const label = canonicalEvent(eventType);
     const kind: Kind = ANNIVERSARY_EVENTS.includes(label) ? 'anniversary' : MEMORIAL_EVENTS.includes(label) ? 'memorial' : 'other';
-    const key = `${label}|${start}`;
+    const who = COUPLE.includes(label) && partner ? [person.id, partner.id].sort().join('+') : person.id;
+    const key = `${label}|${start}|${who}`;
     const [y, m, d] = start.split('-').map(Number);
     const g = groups.get(key);
-    if (g) { if (!g.people.includes(person)) g.people.push(person); return g; }
-    const o: Occasion = { kind, month: m, day: d, year: y, label, people: [person] };
+    if (g) return g;
+    const o: Occasion = { kind, month: m, day: d, year: y, label, people: COUPLE.includes(label) && partner ? [person, partner] : [person] };
     groups.set(key, o);
     return o;
   };
@@ -71,14 +82,8 @@ export function occasions(db: Database): Occasion[] {
     if (t.eventType === 'Last contacted') continue;
     const person = byId.get(t.personId);
     if (!person) continue;
-    const o = add(t.eventType, t.start, person);
-    // A wedding on one spouse's timeline is the couple's: add the spouse it links to.
-    if (o.label === 'Wedding' || o.label === 'Engagement') {
-      for (const l of kinLinks(db, person.id)) {
-        const other = byId.get(l.otherId);
-        if (other && other.kind === 'person' && SPOUSE_KINS.includes(l.kin) && !o.people.includes(other) && o.people.length < 2) o.people.push(other);
-      }
-    }
+    const label = canonicalEvent(t.eventType);
+    add(t.eventType, t.start, person, COUPLE.includes(label) ? spouseOf(person, t.start, t.withId) : undefined);
   }
   // A Husband / Wife / Spouse link with an exact "since" day is a wedding date too.
   for (const r of db.relationships) {
@@ -87,9 +92,7 @@ export function occasions(db: Database): Occasion[] {
     if (kin !== 'spouse') continue;
     const a = byId.get(r.fromId), b = byId.get(r.toId);
     if (!a || !b) continue;
-    const g = groups.get(`Wedding|${r.start}`);
-    if (g) { for (const p of [a, b]) if (!g.people.includes(p)) g.people.push(p); }
-    else add('Wedding', r.start, a).people.push(b);
+    add('Wedding', r.start, a, b);
   }
   // An anniversary after one of the couple passed away counts as remembering them.
   for (const o of groups.values()) {
