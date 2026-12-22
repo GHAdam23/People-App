@@ -1,3 +1,4 @@
+import { understoodAs } from '../search';
 import { TrashDialog, trashToast } from './Trash';
 import { useEffect, useMemo, useState } from 'react';
 import { deletePerson, toggleList } from '../actions';
@@ -178,6 +179,7 @@ export function PeopleList({ selectedId, onSelect, onEdit, multi, setMulti }: {
             onChange={(e) => setQuery({ text: e.target.value })}
             onKeyDown={(e) => { if (e.key === 'Escape' && filter) { e.stopPropagation(); setQuery({ text: '' }); } }} />
         </label>
+        {understoodAs(db, filter) && <div className="pl-understood small" title="How your search was read">Showing {understoodAs(db, filter)}</div>}
         <div className="pl-filter-row">
           <a className={`button small ${nFilters ? 'on' : ''}`} href="#/people?filters" title="Filter by tags, locations, life events, dates, met, flagged…">
             ⚲ Filters{nFilters ? ` (${nFilters})` : ''}

@@ -454,6 +454,19 @@ Miscellaneous
 - [x] **Addresses on places** (with the same address suggestions as people) and a Map link
 - [x] Add-several grid: a pet row linked to the person chosen at the top is now their **Pet** (they're its Owner), whatever the default word for people; the row's box shows "Pet"
 
+### Version 3.9 — done (Dec 2026)
+- [x] **Natural-language search** (people search box, `src/nlsearch.ts`). How the search was read shows above the results ("Showing Janet Eklund’s daughters"):
+  - **Someone's people**: "Sarah's pets", "Barb's children", "Janet's daughters", "Julie's family", "Phil's siblings", "children of Janet", "my cousins", "my mom", "Sarah's friends" (any link word), "Sarah's dogs" (pets of that species). Family words include relatives worked out through the family, not only direct links. A name can be a first name, nickname or full name; when several people share it, all of them count ("Coworkers of anyone named Ben (2 people)")
+  - **Someone's place connections**: "Sarah's coworkers", "Kyle's classmates", "Ana's students", "Leo's past coworkers 2018-2020", worked out from places from that person's point of view
+  - **Families**: "the Prow family" (that surname now or before, plus partners, children and pets), "Prow family pets", "Prow family kids"
+  - **Birthdays**: "birthdays in June", "June birthdays", "birthdays in the next 45 days", "upcoming birthdays" (30 days), "birthdays this week / next week / this month / next month / today / tomorrow". Results are soonest first, each with "Jan 15 · in 24 days · turns 75"
+  - Plain words still work as before; a plural also finds the singular ("dogs" → Dog), and pets match "pet"
+- [x] **Roles** filter in Find people (every role used at any place). With locations chosen, the role must be at one of them ("Employee" + "Acme Inc")
+- [x] Lists whose order doesn't matter are A–Z: the Places page cards, tag / location / life-event / relationship pickers and suggestions, life event types and relationship words in Tags & types (lanes, favorites and linked people keep their own order)
+- [x] The **People** link at the top always goes to the plain people list: it clears the search, the filters and any multi-selection
+- [x] Contacts import: each name box is as wide as the name in it, so first and last names sit together
+- [x] Shift+click ranges: in Add several / the people grid and in Contacts import, Shift+click ticks or unticks everything from the last box clicked (it now works on the checkbox itself, and can untick). In Contacts import, Ctrl/⌘+click or Shift+click anywhere on a card also works
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

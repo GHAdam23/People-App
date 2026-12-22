@@ -627,3 +627,8 @@ export function cityStateOf(address: string): string | null {
   const one = parts[parts.length - 1]?.match(/^([A-Za-z .'-]+?)\s+([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
   return one ? `${one[1].trim()}, ${one[2]}` : null;
 }
+
+/** A–Z, ignoring case and accents, numbers in number order — for lists whose order doesn't matter. */
+export const alpha = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+export const byName = <T extends { name: string }>(xs: readonly T[]): T[] => [...xs].sort((a, b) => alpha(a.name, b.name));
+export const sortedNames = (xs: readonly string[]): string[] => [...xs].sort(alpha);

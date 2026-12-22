@@ -171,7 +171,7 @@ export function ChipPicker<T extends { id: string; name: string; color?: string 
   }, []);
   const matches = props.options.filter(
     (o) => !props.selected.includes(o.id) && o.name.toLowerCase().includes(text.toLowerCase()),
-  );
+  ).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
   return (
     <div className="chip-picker" ref={ref}>
       {props.selected.map((id) => {

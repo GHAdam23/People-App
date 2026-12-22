@@ -1,3 +1,4 @@
+import { sortedNames } from '../util';
 import { useId, useState } from 'react';
 import { addPlaceOfType, addTag, applyEventPartner, deleteTimelineItem, eventPartner, saveTimelineItem, setEventTypes } from '../actions';
 import { kinLinks } from '../kinship';
@@ -49,11 +50,11 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
     .filter((l) => (partner.kin === 'child' ? l.kin === 'child' : ['spouse', 'partner', 'exspouse'].includes(l.kin)))
     .map((l) => db.people.find((p) => p.id === l.otherId)!).filter(Boolean) : [];
 
-  const suggestions =
+  const suggestions = sortedNames(
     lane.kind === 'tags' ? db.tags.filter((t) => (lane.builtIn ? !t.categoryId : t.categoryId === lane.id)).map((t) => t.name)
     : lane.kind === 'locations' ? db.places.map((p) => p.name)
     : isEvent ? db.eventTypes
-    : [];
+    : []);
 
   const placeNow = lane.kind === 'locations' ? db.places.find((p) => p.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
   const placeKindNow = placeKind(placeNow?.type || guessPlaceType(name, db.placeTypes || []));

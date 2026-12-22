@@ -1,3 +1,4 @@
+import { byName } from '../util';
 import { connectionsText, placeKind, yourConnections } from '../places';
 import { CohortInput, RoleInput } from './PlaceView';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -72,7 +73,7 @@ function PlaceMetField({ value, onChange }: { value: string; onChange: (v: strin
     <label className="field">
       <span>Place met</span>
       <input value={value} list={listId} placeholder="e.g. Hermantown pickleball courts" onChange={(e) => onChange(e.target.value)} onBlur={remember} />
-      <datalist id={listId}>{db.places.map((p) => <option key={p.id} value={p.name} />)}</datalist>
+      <datalist id={listId}>{byName(db.places).map((p) => <option key={p.id} value={p.name} />)}</datalist>
     </label>
   );
 }
@@ -311,7 +312,7 @@ function TagsSection({ person }: { person: Person }) {
       <div className="row">
         <input ref={addRef} value={text} list={listId} placeholder={asPlace ? 'Add a location…' : 'Add a tag…'} aria-invalid={!!existing || looksLikeDate}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-        <datalist id={listId}>{(asPlace ? db.places.map((p) => p.name) : db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id)).map((t) => t.name))
+        <datalist id={listId}>{(asPlace ? byName(db.places).map((p) => p.name) : byName(db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id))).map((t) => t.name))
           .map((n) => <option key={n} value={n} />)}</datalist>
         {known && !existing
           ? <span className="muted small nowrap">{cats.find((c) => c.id === known.categoryId)?.name || 'no category'}</span>

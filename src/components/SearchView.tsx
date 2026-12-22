@@ -1,7 +1,8 @@
+import { byName } from '../util';
 import { useMemo, useState } from 'react';
 import { addTag, tagPeople } from '../actions';
 import { getDB, useDB } from '../store';
-import { isEmptyQuery, runQuery, type Hit, type Query } from '../search';
+import { isEmptyQuery, runQuery, understoodAs, type Hit, type Query } from '../search';
 import { filterCount, resetQuery, setQuery, useQuery } from '../peopleQuery';
 import { yourFamily } from './FamilyView';
 import type { Database, Person } from '../types';
@@ -47,7 +48,7 @@ export function peopleToCsv(db: Database, people: Person[]): string {
 export function usePeopleResults(): Hit[] {
   const db = useDB();
   const q = useQuery();
-  return useMemo(() => runQuery(db, q).sort((a, b) => sortKey(a.person).localeCompare(sortKey(b.person))), [db, q]);
+  return useMemo(() => runQuery(db, q).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || sortKey(a.person).localeCompare(sortKey(b.person))), [db, q]);
 }
 
 /**
@@ -103,6 +104,9 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
   const tagsOf = (id: string) => [...new Set(db.timeline.filter((t) => t.personId === id && t.tagId).map((t) => t.tagId!))]
     .map((tid) => db.tags.find((t) => t.id === tid)).filter(Boolean).slice(0, 3) as Database['tags'];
   const filterTotal = filterCount(q);
+  const roleOptions = useMemo(() => [...new Set(db.timeline.filter((t) => t.placeId && t.role?.trim()).map((t) => t.role!.trim()))]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((r) => ({ id: r, name: r })), [db.timeline]);
+  const understood = understoodAs(db, q.text);
 
   return (
     <div className="search-view sv2">
@@ -117,7 +121,7 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
         <label className="field narrow-only">
           <span>Name or any text</span>
           <input type="search" value={q.text} onChange={(e) => set({ text: e.target.value })}
-            placeholder="Name, place met, notes, favorites, “aunt”, “family”…" />
+            placeholder="Name, notes, “Sarah’s pets”, “birthdays in June”…" />
         </label>
         <div className="sv-grid">
           <label className="field"><span>Tags</span>
@@ -125,6 +129,9 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
           </label>
           <label className="field"><span>Locations</span>
             <ChipPicker options={db.places} selected={q.placeIds} onChange={(placeIds) => set({ placeIds })} placeholder="Any location" />
+          </label>
+          <label className="field"><span>Roles</span>
+            <ChipPicker options={roleOptions} selected={q.roles || []} onChange={(roles) => set({ roles })} placeholder="Any role (Student, Employee…)" />
           </label>
           <label className="field"><span>Life events</span>
             <ChipPicker options={db.eventTypes.map((e) => ({ id: e, name: e }))} selected={q.eventTypes}
@@ -172,6 +179,7 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
           <div className="total">
             <strong>{hits.length}</strong> {active ? (hits.length === 1 ? 'person matches' : 'people match') : (hits.length === 1 ? 'person' : 'people')}
             {active && <span className="muted"> of {db.people.length}</span>}
+            {understood && <span className="understood" title="How your search was read">“{understood}”</span>}
             {hits.length > 0 && (() => {
               const others = hits.filter((h) => h.person.id !== db.selfId);
               const met = others.filter((h) => h.person.met).length;
@@ -197,7 +205,7 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
             <span className="spacer" />
             <input className="tag-all" value={tagName} list="search-tag-names" placeholder="Tag all results…" aria-label="Tag all results"
               onChange={(e) => { setTagName(e.target.value); setTagged(''); }} onKeyDown={(e) => e.key === 'Enter' && tagAll()} />
-            <datalist id="search-tag-names">{db.tags.map((t) => <option key={t.id} value={t.name} />)}</datalist>
+            <datalist id="search-tag-names">{byName(db.tags).map((t) => <option key={t.id} value={t.name} />)}</datalist>
             <button disabled={!tagName.trim() || !hits.length} onClick={tagAll}>Tag</button>
             {tagged && <span className="muted small">{tagged}</span>}
             <label className="inline">Count by
@@ -220,7 +228,7 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
 
         {/* Everyone who matches, with enough to tell them apart — and why they matched. */}
         <ul className="result-grid">
-          {hits.map(({ person, items }) => {
+          {hits.map(({ person, items, note }) => {
             const rel = person.id === db.selfId ? 'You' : family.has(person.id) ? `Family${family.get(person.id) ? ` · your ${family.get(person.id)}` : ''}` : '';
             const sub = person.kind === 'pet' ? [person.breed, person.species || 'Pet'].filter(Boolean).join(' ') : rel || (person.placeMet ? `Met: ${person.placeMet}` : '');
             const tags = tagsOf(person.id);
@@ -231,6 +239,7 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
                   <span className="result-main">
                     <strong>{displayName(person)}{passedAway(db, person.id) && <span className="remembered-mark" title="Remembered — passed away"> ✿</span>}</strong>
                     {sub && <span className="muted small">{sub}</span>}
+                    {note && <span className="why"><span className="why-item">🎂 {note}</span></span>}
                     {tags.length > 0 && <span className="result-tags">{tags.map((t) => <span key={t.id} className="mini-tag" style={{ ['--c' as string]: t.color }}>{t.name}</span>)}</span>}
                     {items.length > 0 && (
                       <span className="why">
