@@ -1,3 +1,4 @@
+import { TidyNudge } from './TidyView';
 import { useMemo, useState } from 'react';
 import { useDB } from '../store';
 import type { Database, Person, TimelineItem } from '../types';
@@ -9,6 +10,7 @@ import { RingIcon } from './icons';
 import { Avatar } from './ui';
 import { ReachOut } from './Reminders';
 import { genderedWord, genderOf } from '../kinship';
+import { placeKind } from '../places';
 import { setQuery, resetQuery } from '../peopleQuery';
 import { openContactsImport } from './ContactsImport';
 import { openPeopleGrid } from './PeopleGrid';
@@ -80,7 +82,12 @@ function memories(db: Database): { today: Memory[]; week: Memory[] } {
         : `${who}: ${label}${other ? ` with ${other.firstName || displayName(other)}` : ''}`;
       push(it.id, it.start, txt, other ? [p, other] : [p]);
     } else if (it.tagId) push(it.id, it.start, `${who} became “${label}”`, [p]);
-    else if (it.placeId) push(it.id, it.start, `${who} moved to ${label}`, [p]);
+    else if (it.placeId) {
+      const place = db.places.find((x) => x.id === it.placeId);
+      const k = placeKind(place?.type);
+      push(it.id, it.start, !place?.type || k === 'area' ? `${who} moved to ${label}`
+        : `${who} started at ${place.name}${it.role ? ` (${it.role.toLowerCase()})` : ''}`, [p]);
+    }
   }
   for (const r of db.relationships) {
     if (!r.start || (r.startPrecision && r.startPrecision !== 'day') || (r.pairId && r.fromId > r.toId)) continue;
@@ -167,6 +174,7 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
         <div className="dash-hello">
           <h1>{greeting()}{self?.firstName ? <>, <span className="hello-name">{self.firstName}</span></> : ''}.</h1>
           <p className="muted">{humans.length} {humans.length === 1 ? 'person' : 'people'} in your circle{coming.length ? ` · ${coming.length} coming up this month` : ''}.</p>
+          <TidyNudge />
         </div>
         <div className="dash-search">
           <input type="search" value={search} placeholder="Find someone — a name, a place, anything…" aria-label="Find someone"

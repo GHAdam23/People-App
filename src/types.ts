@@ -120,6 +120,12 @@ export interface Tag {
 export interface Place {
   id: string;
   name: string;
+  /** what kind of place or group: School, Workplace, Church, Club, Team… (from the editable list) */
+  type?: string;
+  /** a place it's part of: a school in a city, an office of a company */
+  parentId?: string;
+  note?: string;
+  updatedAt?: string;
 }
 
 export interface NamedList {
@@ -166,6 +172,10 @@ export interface TimelineItem {
   approx?: boolean;
   /** life events: the other person involved (who they married, the child born…) */
   withId?: string;
+  /** locations: what they were there — Student, Teacher, Employee, Member… */
+  role?: string;
+  /** locations (schools): the class they belonged to, as a year ("2013" = Class of 2013) */
+  cohort?: string;
 }
 
 /** People added in one go: "12 from contacts.vcf", "5 in the grid". */
@@ -195,6 +205,10 @@ export interface Database {
   /** the master list of favorite kinds (Music, Books, Food…), offered on every contact */
   favoriteTypes: string[];
   relationshipTypes: RelationshipType[];
+  /** kinds of places and groups offered on place pages (School, Workplace…, and your own) */
+  placeTypes?: string[];
+  /** tidy-up suggestions the user said no to */
+  dismissedTidy?: string[];
   timeline: TimelineItem[];
   /** suggested family links the user said no to ("idA|idB", sorted) */
   dismissedSuggestions?: string[];

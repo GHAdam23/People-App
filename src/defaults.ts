@@ -107,6 +107,9 @@ export const TAG_COLORS = [
 
 export const FLAGGED_LIST_ID = 'list-flagged';
 
+/** Kinds of places and groups to start with; more can be added in Tags & types. */
+export const DEFAULT_PLACE_TYPES = ['City', 'School', 'College', 'Workplace', 'Church', 'Club', 'Team', 'Group', 'Neighborhood', 'Other'];
+
 export function emptyDatabase(): Database {
   return {
     version: 6,
@@ -120,6 +123,7 @@ export function emptyDatabase(): Database {
     eventTypes: [...DEFAULT_EVENT_TYPES],
     favoriteTypes: [...DEFAULT_FAVORITE_TYPES],
     relationshipTypes: DEFAULT_RELATIONSHIP_TYPES.map((r) => ({ ...r })),
+    placeTypes: [...DEFAULT_PLACE_TYPES],
     timeline: [],
     deleted: {},
     savedAt: nowStamp(),
@@ -200,6 +204,11 @@ export function normalize(db: Partial<Database>): Database {
   if (!db.eventTypes) out.eventTypes = base.eventTypes;
   if (!db.favoriteTypes) out.favoriteTypes = base.favoriteTypes;
   if (!db.relationshipTypes) out.relationshipTypes = base.relationshipTypes;
+  if (!db.placeTypes?.length) out.placeTypes = [...DEFAULT_PLACE_TYPES];
+  // A place type in use (typed on another device, or since removed from the list) stays offered.
+  for (const t of new Set(out.places.map((p) => p.type).filter((t): t is string => !!t))) {
+    if (!out.placeTypes!.some((x) => x.toLowerCase() === t.toLowerCase())) out.placeTypes = [...out.placeTypes!, t];
+  }
   out.deleted = db.deleted || {};
   out.selfId = db.selfId && out.people.some((p) => p.id === db.selfId) ? db.selfId : '';
   out.relationships = out.relationships.map((r) => (r.pairId ? r : { ...r, pairId: r.id }));

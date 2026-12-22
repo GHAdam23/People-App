@@ -1,3 +1,5 @@
+import { PlacePage, PlacesIndex } from './components/PlaceView';
+import { TidyView } from './components/TidyView';
 import { useEffect, useRef, useState } from 'react';
 import { CalendarView } from './components/CalendarView';
 import { FamilyView } from './components/FamilyView';
@@ -27,6 +29,8 @@ type Route =
   | { view: 'people'; id?: string; edit?: boolean; filters?: boolean }
   | { view: 'families'; id?: string }
   | { view: 'calendar' }
+  | { view: 'places'; id?: string }
+  | { view: 'tidy' }
   | { view: 'settings' }
   | { view: 'lists' };
 
@@ -48,6 +52,9 @@ function parseHash(): Route {
   if (a === 'settings') return { view: 'settings' };
   if (a === 'lists') return { view: 'lists' };
   if (a === 'calendar') return { view: 'calendar' };
+  if (a === 'places') return { view: 'places' };
+  if (a === 'place') return { view: 'places', id: b };
+  if (a === 'tidy') return { view: 'tidy' };
   return { view: 'dashboard' };
 }
 
@@ -261,6 +268,7 @@ export function App() {
         <nav>
           <a className={route.view === 'people' ? 'on' : ''} href={person ? `#/person/${person.id}` : '#/people'}>People</a>
           <a className={route.view === 'families' ? 'on' : ''} href="#/families">Families</a>
+          <a className={route.view === 'places' ? 'on' : ''} href="#/places" title="Schools, workplaces, churches, clubs, teams, cities">Places</a>
           <a className={route.view === 'calendar' ? 'on' : ''} href="#/calendar">Calendar</a>
           <a className={route.view === 'lists' ? 'on' : ''} href="#/lists" title="Tags, locations, timeline lanes, life events, favorites and relationship words">Tags & types</a>
         </nav>
@@ -303,6 +311,8 @@ export function App() {
         {route.view === 'settings' && <SettingsView page="settings" />}
         {!needsSelf && route.view === 'lists' && <SettingsView page="lists" />}
         {!needsSelf && route.view === 'calendar' && <CalendarView />}
+        {!needsSelf && route.view === 'places' && (route.id ? <PlacePage key={route.id} id={route.id} /> : <PlacesIndex />)}
+        {!needsSelf && route.view === 'tidy' && <TidyView />}
       </main>
 
       <Toasts />

@@ -45,6 +45,8 @@ export function mergeDatabases(local: Database, remote: Database): Database {
     eventTypes: newer.eventTypes,
     favoriteTypes: newer.favoriteTypes,
     relationshipTypes: newer.relationshipTypes,
+    placeTypes: newer.placeTypes || local.placeTypes || remote.placeTypes,
+    dismissedTidy: [...new Set([...(local.dismissedTidy || []), ...(remote.dismissedTidy || [])])],
     dismissedSuggestions: [...new Set([...(local.dismissedSuggestions || []), ...(remote.dismissedSuggestions || [])])],
     trash: mergeById(local.trash || [], remote.trash || [], deleted, remoteNewer),
     trashDays: newer.trashDays ?? local.trashDays ?? remote.trashDays,

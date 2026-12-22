@@ -1,6 +1,8 @@
+import { connectionText, placeKind, yourConnections } from '../places';
+import { CohortInput, RoleInput } from './PlaceView';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  addPersonPlace, addPersonTag, addPlace, addTagCategory, deletePerson, removePersonPlace, setLaneHidden, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
+  addPersonPlace, addPersonTag, patchStint, addPlace, addTagCategory, deletePerson, removePersonPlace, setLaneHidden, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
   setGender,
 } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
@@ -117,7 +119,7 @@ function TagPeriodRow({ personId, tagRef, item, onDone, autoFocus }: {
     // A dated location goes on the Location lane, so bring the lane back if it was removed from this contact.
     if (tagRef.kind === 'place' && getDB().lanes.find((l) => l.id === 'lane-locations')?.hiddenFor?.includes(personId)) setLaneHidden('lane-locations', personId, false);
     saveTimelineItem({
-      id: item?.id || uid(), personId, ...target, note: item?.note || '', text: item?.text,
+      id: item?.id || uid(), personId, ...target, note: item?.note || '', text: item?.text, role: item?.role, cohort: item?.cohort,
       start: startD.date, startPrecision: startD.precision === 'day' ? undefined : startD.precision,
       ...endVal,
       approx: startD.approx || (e && e !== 'keep' && e.approx) || undefined,
@@ -154,6 +156,7 @@ function TagPeriodRow({ personId, tagRef, item, onDone, autoFocus }: {
         <button className="icon" title="Cancel" onClick={onDone}>×</button>
       ) : <span className="icon-space" />}
     </div>
+    {tagRef.kind === 'place' && item && <PlaceRoleFields item={item} />}
     {focused && (
       <p className="date-hint muted small">
         When did this tag apply? Type as much as you know: a year (<b>2007</b>), a month (<b>6/2007</b>) or a day (<b>6/15/2007</b>).
@@ -161,6 +164,19 @@ function TagPeriodRow({ personId, tagRef, item, onDone, autoFocus }: {
       </p>
     )}
     </div>
+  );
+}
+
+/** Role (and class, at a school) for one period at a place. */
+function PlaceRoleFields({ item }: { item: TimelineItem }) {
+  const db = useDB();
+  const kind = placeKind(db.places.find((p) => p.id === item.placeId)?.type);
+  if (kind === 'area') return null;
+  return (
+    <span className="place-role-fields">
+      <RoleInput value={item.role || ''} kind={kind} listId={`roles-${kind}`} onCommit={(role) => patchStint(item.id, { role: role || undefined })} />
+      {kind === 'school' && <CohortInput value={item.cohort || ''} onCommit={(cohort) => patchStint(item.id, { cohort: cohort || undefined })} />}
+    </span>
   );
 }
 
@@ -265,7 +281,9 @@ function TagsSection({ person }: { person: Person }) {
             <li key={key} data-tag={key} className={fresh?.id === key ? 'fresh' : ''}>
               {showGroups && (ti === 0 || rows[ti - 1].group !== r.group) && <div className="tag-cat-head">{r.group}</div>}
               <div className="row">
-                <span className={`chip ${r.ref.kind === 'place' ? 'place-chip' : ''}`} style={{ background: r.color }}>{r.ref.kind === 'place' && '📍 '}{r.name}</span>
+                {r.ref.kind === 'place'
+                  ? <a className="chip place-chip" style={{ background: r.color }} href={`#/place/${r.ref.id}`} title="Open this place: everyone who was there">📍 {r.name}</a>
+                  : <span className="chip" style={{ background: r.color }}>{r.name}</span>}
                 {fresh?.id === key && <span className="muted small fresh-note">{fresh.dup ? 'already on this contact' : 'added'}</span>}
                 <span className="spacer" />
                 <button className="icon" title={`Remove ${r.name} from ${person.firstName || 'this contact'}`} onClick={remove}>×</button>
@@ -607,6 +625,11 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
           <div className="badges">
             {isSelf && <span className="badge you">This is you</span>}
             {toSelf.map((l) => <span key={l} className="badge">Your {l}</span>)}
+            {!isSelf && (yourConnections(db).get(person.id) || []).map((c) => (
+              <a key={c.placeId} className="badge place-badge" href={`#/place/${c.placeId}`} title="Worked out from when you were both there — open the place">
+                {connectionText(db, c)}
+              </a>
+            ))}
             {birthPos && <span className="badge">{birthPos.charAt(0).toUpperCase() + birthPos.slice(1)} siblings</span>}
             {bdayIn !== null && bdayIn <= 30 && (
               <span className="badge"><CakeIcon size={14} /> {bdayIn === 0 ? 'Birthday today!' : `Birthday in ${bdayIn} day${bdayIn === 1 ? '' : 's'}`}</span>

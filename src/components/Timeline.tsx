@@ -28,10 +28,15 @@ const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 
 export { CakeIcon } from './icons';
 import { CakeIcon } from './icons';
+import { stintRoleText } from '../places';
 
 export function itemLabel(db: Database, it: TimelineItem): string {
   if (it.tagId) return db.tags.find((t) => t.id === it.tagId)?.name || '(deleted tag)';
-  if (it.placeId) return db.places.find((t) => t.id === it.placeId)?.name || '(deleted place)';
+  if (it.placeId) {
+    const name = db.places.find((t) => t.id === it.placeId)?.name || '(deleted place)';
+    const role = stintRoleText(it);
+    return role ? `${name} · ${role}` : name;
+  }
   if (it.eventType) {
     const w = it.withId && db.people.find((p) => p.id === it.withId);
     const base = w ? `${it.eventType} · ${w.id === db.selfId ? 'you' : [w.firstName, w.lastName].filter(Boolean).join(' ')}` : it.eventType;
@@ -278,8 +283,36 @@ export function Timeline({ person }: { person: Person }) {
 
   const myLanes = timelineLanes(db, person.id);
   const relById = new Map(relBars.map((b) => [b.item.id, b.link]));
+  // A long Relationships lane is grouped: "Friends · 34 ▸" is one bar until it's opened.
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  const relGroups = useMemo(() => {
+    const groups = new Map<string, { name: string; color: string; items: TimelineItem[] }>();
+    for (const b of relBars) {
+      const fam = db.relationshipTypes.find((t) => t.name.toLowerCase() === b.link.label.toLowerCase())?.family;
+      const key = b.link.other.kind === 'pet' ? 'pets' : fam ? 'family' : b.link.label.toLowerCase();
+      const name = key === 'pets' ? 'Pets' : key === 'family' ? 'Family' : /s$/i.test(b.link.label) ? b.link.label : `${b.link.label}s`;
+      const g = groups.get(key) || { name, color: relColor(db, b.link), items: [] };
+      g.items.push(b.item);
+      groups.set(key, g);
+    }
+    return groups;
+  }, [relBars, db]);
+  const groupedRels = relBars.length > 8;
+  const groupItemId = (key: string) => `grp-${key}`;
+  const peopleItems: TimelineItem[] = !groupedRels ? relBars.map((b) => b.item) : [...relGroups.entries()].flatMap(([key, g]) => {
+    if (g.items.length < 4) return g.items;
+    const starts = g.items.map((i) => i.start).sort();
+    const ends = g.items.map((i) => i.end || i.start);
+    const end = ends.includes('present') ? 'present' : ends.sort()[ends.length - 1];
+    const open = openGroups.has(key);
+    const summary: TimelineItem = { id: groupItemId(key), personId: person.id, laneId: 'lane-people', start: starts[0], end, note: '',
+      text: `${g.name} · ${g.items.length} ${open ? '▾' : '▸'}` };
+    return open ? [summary, ...g.items] : [summary];
+  });
+  const groupOfItem = (id: string) => (id.startsWith('grp-') ? id.slice(4) : '');
+  const toggleGroup = (key: string) => setOpenGroups((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const lanes: LaneLayout[] = myLanes.map((lane) => {
-    const laneItems = lane.kind === 'people' ? relBars.map((b) => b.item) : items.filter((i) => laneOfItem(db, i) === lane.id);
+    const laneItems = lane.kind === 'people' ? peopleItems : items.filter((i) => laneOfItem(db, i) === lane.id);
     if (lane.kind === 'tags') {
       // One row (or more, if periods overlap) per tag, labelled with the tag.
       const byTag = new Map<string, TimelineItem[]>();
@@ -296,7 +329,7 @@ export function Timeline({ person }: { person: Person }) {
       }
       return { lane, placed, rows: Math.max(1, rowLabels.length), head: rowLabels.length ? SUBHEAD_H : 0, rowLabels };
     }
-    const { placed, rows } = pack(laneItems, ppd, minDay, width, (it) => itemLabel(db, it) + (lane.kind === 'people' ? ` · ${rangeLabel(it, ppd)}` : ''));
+    const { placed, rows } = pack(laneItems, ppd, minDay, width, (it) => itemLabel(db, it) + (lane.kind === 'people' && !groupOfItem(it.id) ? ` · ${rangeLabel(it, ppd)}` : ''));
     return { lane, placed, rows, head: 0, rowLabels: [] };
   });
   // An empty lane with a hint under its name gets room for the hint (two short lines).
@@ -651,8 +684,9 @@ export function Timeline({ person }: { person: Person }) {
                   {l.placed.map(({ item, s, e, row }) => {
                     const point = !item.end;
                     const rel = relById.get(item.id);
+                    const grp = groupOfItem(item.id);
                     const label = rel ? `${itemLabel(db, item)} · ${rangeLabel(item, ppd)}` : l.head ? tagBarLabel(itemLabel(db, item), item, ppd) : itemLabel(db, item);
-                    const color = rel ? relColor(db, rel) : itemColor(db, item, l.lane);
+                    const color = grp ? relGroups.get(grp)?.color || '#6b7a8f' : rel ? relColor(db, rel) : itemColor(db, item, l.lane);
                     const w = Math.max((e - s + 1) * ppd, point ? 0 : 3);
                     const lw = label.length * 6.6 + 12;
                     const shift = point ? 0 : Math.max(0, Math.min(viewport.left - x(s), w - lw));
@@ -660,10 +694,10 @@ export function Timeline({ person }: { person: Person }) {
                     return (
                       <button
                         key={item.id}
-                        className={`tl-item ${point ? 'point' : 'bar'} ${item.end === 'present' ? 'ongoing' : ''} ${flip ? 'flip' : ''} ${item.approx ? 'approx' : ''}`}
+                        className={`tl-item ${point ? 'point' : 'bar'} ${item.end === 'present' ? 'ongoing' : ''} ${flip ? 'flip' : ''} ${item.approx ? 'approx' : ''} ${grp ? 'tl-group' : ''}`}
                         style={{ left: x(s), top: l.head + LANE_PAD + row * ROW_H, ['--c' as string]: color, ['--w' as string]: `${w}px`, ['--shift' as string]: `${shift}px` }}
-                        title={`${itemLabel(db, item)}\n${fmtRange(item)}${item.note ? `\n${item.note}` : ''}`}
-                        onClick={() => (rel ? setOpenLink(rel) : setEditing(item))}
+                        title={grp ? `${item.text} — click to ${openGroups.has(grp) ? 'fold them back into one bar' : 'show each one'}` : `${itemLabel(db, item)}\n${fmtRange(item)}${item.note ? `\n${item.note}` : ''}`}
+                        onClick={() => (grp ? toggleGroup(grp) : rel ? setOpenLink(rel) : setEditing(item))}
                       >
                         {point ? <span className="tl-dot" /> : <span className="tl-bar" />}
                         <span className="tl-text">{label}</span>

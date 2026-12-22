@@ -1,3 +1,6 @@
+import { renamePlaceType, setPlaceInfo, setPlaceTypes } from '../actions';
+import { placeTypesOf } from '../places';
+import { PlaceTypeSelect } from './PlaceView';
 import { guessType } from '../kinship';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -484,18 +487,34 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
           <AddRow placeholder="e.g. Pickleball Team" onAdd={(n) => addTag(n)} />
         </Section>
 
-        <Section title="Locations">
+        <Section title="Places & groups" actions={<a className="button small" href="#/tidy">🧹 Tidy up</a>}>
+          <p className="muted small">Cities, schools, workplaces, churches, clubs, teams… Open one to see everyone who was there. The type decides the roles offered and who counts as a classmate or coworker.</p>
           <ul className="edit-list">
             {[...db.places].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })).map((p) => (
               <li key={p.id}>
-                <NamedItem value={p.name} what="location" onOpen={() => openFilter({ placeIds: [p.id] })} onRename={(v) => (!db.places.some((x) => x.id !== p.id && x.name.toLowerCase() === v.toLowerCase())
-                  || confirm(`There's already a location called “${v}”. Combine “${p.name}” into it on every contact?`)) && renameNamed('place', p.id, v)} />
+                <NamedItem value={p.name} what="place" onOpen={() => (location.hash = `#/place/${p.id}`)} onRename={(v) => (!db.places.some((x) => x.id !== p.id && x.name.toLowerCase() === v.toLowerCase())
+                  || confirm(`There's already a place called “${v}”. Combine “${p.name}” into it on every contact?`)) && renameNamed('place', p.id, v)} />
+                <PlaceTypeSelect className="cat-select" value={p.type || ''} onChange={(t) => setPlaceInfo(p.id, { type: t || undefined })} />
                 <span className="muted small use-count" title="People with it on their timeline or as their place met">{count(placeUsers(p.name, p.id))}</span>
-                <button className="icon" title="Delete location" onClick={() => confirm(`Delete “${p.name}”? It comes off every timeline, and out of “Place met” wherever it was typed.`) && deletePlace(p.id)}>×</button>
+                <button className="icon" title="Delete place" onClick={() => confirm(`Delete “${p.name}”? It comes off every timeline, and out of “Place met” wherever it was typed.`) && deletePlace(p.id)}>×</button>
               </li>
             ))}
           </ul>
-          <AddRow placeholder="e.g. Duluth, MN" onAdd={addPlace} />
+          <AddRow placeholder="e.g. Duluth, MN or Hermantown High School" onAdd={addPlace} />
+        </Section>
+
+        <Section title="Kinds of places & groups">
+          <p className="muted small">Add your own (Scout troop, Book club, Camp…). Renaming one changes it on every place.</p>
+          <ul className="edit-list">
+            {placeTypesOf(db).map((t, i) => (
+              <li key={t}>
+                <NamedItem value={t} what="kind of place" onOpen={() => (location.hash = '#/places')} onRename={(v) => renamePlaceType(t, v)} />
+                <span className="muted small use-count">{((n) => (n ? `${n} ${n === 1 ? 'place' : 'places'}` : 'not used'))(db.places.filter((p) => p.type === t).length)}</span>
+                <button className="icon" title="Remove from the list (places keep it)" onClick={() => setPlaceTypes(placeTypesOf(db).filter((_, j) => j !== i))}>×</button>
+              </li>
+            ))}
+          </ul>
+          <AddRow placeholder="e.g. Scout troop" onAdd={(v) => !placeTypesOf(db).some((x) => x.toLowerCase() === v.toLowerCase()) && setPlaceTypes([...placeTypesOf(db), v])} />
         </Section>
 
         <Section title="Timeline lanes & tag categories">
