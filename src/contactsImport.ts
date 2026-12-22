@@ -167,6 +167,8 @@ export interface ReviewField {
   status: FieldStatus;
   /** ticked = bring it in (for a conflict: use the incoming value instead of the current one) */
   checked: boolean;
+  /** a photo conflict: keep the current photo too (with the new one ticked: the new one is added as an extra photo) */
+  keepCurrent?: boolean;
 }
 export type ContactStatus = 'new' | 'merge' | 'conflict' | 'duplicate';
 export interface ReviewContact {
@@ -225,8 +227,9 @@ export function reviewFields(incoming: Person, current?: Person): ReviewField[] 
   list('links', 'Link');
   single('notes', 'Notes');
   if (incoming.photo) {
-    const status: FieldStatus = !current || !current.photo ? 'new' : current.photo === incoming.photo ? 'same' : 'conflict';
-    out.push({ id: uid(), key: 'photo', label: 'Photo', incoming: incoming.photo, current: current?.photo || '', status, checked: status === 'new' });
+    const status: FieldStatus = !current || !current.photo ? 'new'
+      : current.photo === incoming.photo || (current.photos || []).includes(incoming.photo) ? 'same' : 'conflict';
+    out.push({ id: uid(), key: 'photo', label: 'Photo', incoming: incoming.photo, current: current?.photo || '', status, checked: status === 'new', ...(status === 'conflict' ? { keepCurrent: true } : {}) });
   }
   return out;
 }
@@ -305,6 +308,9 @@ export function applyReview(contacts: ReviewContact[], source = ''): { added: st
           if (t.item) {
             const k = t.key as 'phones' | 'emails' | 'addresses' | 'links' | 'customFields';
             next[k] = [...(next[k] || []), { ...t.item, id: uid() }];
+          } else if (t.key === 'photo' && t.status === 'conflict' && t.keepCurrent) {
+            // both: the current photo stays the main one; the new one is kept with it
+            next.photos = [...(x.photos || []), c.incoming.photo];
           } else if (t.key === 'notes' && t.status === 'conflict') {
             next.notes = `${x.notes.trim()}\n\n${c.incoming.notes.trim()}`;
           } else {

@@ -49,7 +49,8 @@ export function occasions(db: Database): Occasion[] {
     out.push({
       kind: 'birthday', month: Number(parts[parts.length - 2]), day: Number(parts[parts.length - 1]),
       year: known ? Number(parts[0]) : null, label: 'Birthday', people: [p],
-      diedYear: Number(passedAway(db, p.id)?.start.slice(0, 4)) || undefined,
+      // passed away with no date known: remembered in every year shown
+      diedYear: ((d) => (d ? Number(d.start.slice(0, 4)) || 1 : undefined))(passedAway(db, p.id)),
     });
   }
   // Group the same event on the same date (e.g. both spouses' "Wedding") into one occasion.
@@ -90,6 +91,12 @@ export function occasions(db: Database): Occasion[] {
     if (g) { for (const p of [a, b]) if (!g.people.includes(p)) g.people.push(p); }
     else add('Wedding', r.start, a).people.push(b);
   }
+  // An anniversary after one of the couple passed away counts as remembering them.
+  for (const o of groups.values()) {
+    if (o.kind !== 'anniversary') continue;
+    const died = o.people.map((p) => ((d) => (d ? Number(d.start.slice(0, 4)) || 1 : 0))(passedAway(db, p.id))).filter(Boolean);
+    if (died.length) o.diedYear = Math.min(...died);
+  }
   return [...out, ...groups.values()];
 }
 
@@ -118,6 +125,8 @@ const names = (ps: Person[]) => {
 export function occursIn(o: Occasion, year: number, show?: Show): boolean {
   const n = o.year === null ? null : year - o.year;
   if (n !== null && n < 0) return false;
+  // "Memorials" off: also hide the birthdays and wedding anniversaries of those who have passed.
+  if (show && !show.memorial && o.diedYear && year > o.diedYear && (o.kind === 'birthday' || o.kind === 'anniversary')) return false;
   if (o.kind === 'birthday') return !show || show.birthday;
   if (n === 0) return !show || show.events;
   return !show || show[o.kind];
@@ -252,7 +261,7 @@ export function CalendarView() {
           <span className="spacer" />
           <div className="row wrap small">
             {(['birthday', 'anniversary', 'memorial', 'events', 'other'] as (keyof Show)[]).map((k) => (
-              <label key={k} className="check" title={{ birthday: '', anniversary: 'Wedding and engagement anniversaries', memorial: 'Years since someone passed away', events: 'Life events on the day they happened (Wedding, Graduation…)', other: 'Yearly reminders of other life events (moves, graduations…)' }[k]}>
+              <label key={k} className="check" title={{ birthday: '', anniversary: 'Wedding and engagement anniversaries', memorial: 'Years since someone passed away — unticked, the birthdays and anniversaries of those who have passed are hidden too', events: 'Life events on the day they happened (Wedding, Graduation…)', other: 'Yearly reminders of other life events (moves, graduations…)' }[k]}>
                 <input type="checkbox" checked={show[k]} onChange={(e) => setShow({ ...show, [k]: e.target.checked })} />
                 {{ birthday: 'Birthdays', anniversary: 'Anniversaries', memorial: 'Memorials', events: 'Life events', other: 'Other yearly events' }[k]}
               </label>

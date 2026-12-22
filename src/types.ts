@@ -58,6 +58,8 @@ export interface Person {
   previousNames: PreviousName[];
   nickname: string;
   photo: string; // data URL, downscaled
+  /** more photos (data URLs) besides the main one: kept from an import, or added in the photo viewer */
+  photos?: string[];
   phones: LabeledValue[];
   emails: LabeledValue[];
   addresses: LabeledValue[];

@@ -467,6 +467,14 @@ Miscellaneous
 - [x] Contacts import: each name box is as wide as the name in it, so first and last names sit together
 - [x] Shift+click ranges: in Add several / the people grid and in Contacts import, Shift+click ticks or unticks everything from the last box clicked (it now works on the checkbox itself, and can untick). In Contacts import, Ctrl/⌘+click or Shift+click anywhere on a card also works
 
+### Version 3.10 — done (Dec 2026)
+- [x] Search result cards show ○ for anyone not met yet, pets included (as the people list already did)
+- [x] An opened family bubble shrinks again once you leave Families (it stays open while you visit its trees)
+- [x] Contacts import, a matched person who already has a different photo: small previews of the **Current** and **New** photo, each with a tick. Current only = keep it; New only = replace it; both = keep both (the current one stays the main photo, the new one is kept as an extra photo). At least one stays ticked
+- [x] **Photo viewer**: clicking a person's photo shows it large (with no photo yet, it still opens the file picker). From there: **Change**, **Add photo** (extra photos), **Make main photo**, **Remove**, and a strip of all their photos. Extra photos are stored in `Person.photos`; merging two people keeps every photo either had
+- [x] Pressing **F** (or /) selects what's already in the search box, so typing replaces it
+- [x] Calendar: with **Memorials** unticked, the birthdays and wedding anniversaries of people who have passed away are hidden too (from the year they passed; always, if no date is known)
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)
