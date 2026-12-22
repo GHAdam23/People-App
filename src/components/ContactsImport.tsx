@@ -201,7 +201,35 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
                   ) : (
                     <table className="ci-fields">
                       <tbody>
-                        {c.fields.filter((f) => f.key !== 'firstName' && f.key !== 'lastName').map((f) => (
+                        {c.fields.filter((f) => f.key !== 'firstName' && f.key !== 'lastName').map((f) => f.key === 'photo' && f.status === 'conflict' ? (
+                          <tr key={f.id} className="f-conflict ci-photo-row">
+                            <td className="ci-check" />
+                            <th>Photo</th>
+                            <td>
+                              <span className="ci-photo-pick" role="group" aria-label="Which photo to keep">
+                                {([['current', 'Current', f.current || '', f.keepCurrent !== false], ['new', 'New', f.incoming, f.checked]] as const).map(([which, label, src, on]) => (
+                                  <label key={which} className={`ci-photo-opt ${on ? 'on' : ''}`} title={which === 'current' ? 'The photo already in People App' : 'The photo in this contact'}>
+                                    <input type="checkbox" checked={on} disabled={!c.include} onChange={(e) => setContact(c.key, (x) => ({
+                                      ...x, fields: x.fields.map((y) => {
+                                        if (y.id !== f.id) return y;
+                                        let keep = which === 'current' ? e.target.checked : y.keepCurrent !== false;
+                                        let use = which === 'new' ? e.target.checked : y.checked;
+                                        if (!keep && !use) { if (which === 'current') use = true; else keep = true; } // one of them, at least
+                                        return { ...y, keepCurrent: keep, checked: use };
+                                      }),
+                                    }))} />
+                                    <img src={src} alt={`${label} photo`} className="ci-photo" />
+                                    <span className="small">{label}</span>
+                                  </label>
+                                ))}
+                              </span>
+                              <span className="ci-cur">
+                                {f.checked && f.keepCurrent !== false ? 'keeping both — the current one stays the main photo'
+                                  : f.checked ? 'the new photo replaces the current one' : 'keeping the current photo'}
+                              </span>
+                            </td>
+                          </tr>
+                        ) : (
                           <tr key={f.id} className={`f-${f.status}`}>
                             <td className="ci-check">
                               {f.status === 'same' ? <span className="ci-same" title="Already in People App">✓</span>

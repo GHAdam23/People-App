@@ -237,7 +237,8 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
                 <button className="result" onClick={() => onOpen(person.id)}>
                   <Avatar person={person} size={40} />
                   <span className="result-main">
-                    <strong>{displayName(person)}{passedAway(db, person.id) && <span className="remembered-mark" title="Remembered — passed away"> ✿</span>}</strong>
+                    <strong>{displayName(person)}{passedAway(db, person.id) && <span className="remembered-mark" title="Remembered — passed away"> ✿</span>}
+                      {!person.met && person.id !== db.selfId && !passedAway(db, person.id) && <span className="unmet-mark" title="Not met yet"> ○</span>}</strong>
                     {sub && <span className="muted small">{sub}</span>}
                     {note && <span className="why"><span className="why-item">🎂 {note}</span></span>}
                     {tags.length > 0 && <span className="result-tags">{tags.map((t) => <span key={t.id} className="mini-tag" style={{ ['--c' as string]: t.color }}>{t.name}</span>)}</span>}

@@ -771,6 +771,10 @@ export function mergePeople(keepId: string, dropId: string, choose: Partial<Pers
       updatedAt: nowStamp(),
       ...choose,
     };
+    // Every photo either had is kept: the one not chosen as main joins the extra photos.
+    const allPhotos = [keep.photo, drop.photo, ...(keep.photos || []), ...(drop.photos || [])].filter(Boolean);
+    const extra = [...new Set(allPhotos)].filter((x) => x !== merged.photo);
+    if (extra.length) merged.photos = extra; else delete merged.photos;
     const removed: string[] = [dropId];
 
     // Timeline: everything moves over; exact repeats (and an undated copy of a tag already there) go.

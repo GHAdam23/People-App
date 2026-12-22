@@ -1670,3 +1670,19 @@ button.family-bubble { font: inherit; cursor: pointer; }
 .ci-name-edit { flex-wrap: wrap; gap: 2px; }
 .ci-name-edit { gap: 0; }
 .ci-name-edit input { width: auto; field-sizing: content; min-width: 3ch; max-width: 100%; padding: 3px 3px; }
+
+/* ---- v3.10 ---- */
+/* Photo viewer */
+.photo-viewer .modal-body { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.pv-big { width: min(420px, 100%); height: auto; max-height: 62vh; border-radius: 14px; object-fit: contain; box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
+.pv-strip { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.pv-strip button { position: relative; padding: 0; border: 2px solid transparent; border-radius: 10px; background: none; overflow: hidden; width: 56px; height: 56px; }
+.pv-strip button.on { border-color: var(--accent); }
+.pv-strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pv-main { position: absolute; left: 0; right: 0; bottom: 0; font-size: 10px; text-align: center; background: rgb(0 0 0 / .55); color: #fff; }
+/* Contacts import: current vs new photo */
+.ci-photo-pick { display: inline-flex; gap: 10px; }
+.ci-photo-opt { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px 3px 3px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; opacity: .55; }
+.ci-photo-opt.on { opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ci-photo-opt .ci-photo { width: 32px; height: 32px; }
+.ci-photo-row .ci-cur { display: block; margin-top: 3px; }

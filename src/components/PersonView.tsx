@@ -24,7 +24,7 @@ import { TimelineItemEditor } from './TimelineItemEditor';
 import { linksFor, Relationships } from './Relationships';
 import { CakeIcon, Timeline } from './Timeline';
 import { BellIcon, FamilyIcon, RingIcon, MailIcon, MeetIcon, PhoneIcon, PinIcon } from './icons';
-import { Avatar, LabeledList, LooseDateInput, Section, showToast, TextField } from './ui';
+import { Avatar, LabeledList, LooseDateInput, Modal, Section, showToast, TextField } from './ui';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TITLES = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Mx.', 'Dr.', 'Prof.', 'Professor', 'Rev.', 'Pastor', 'Fr.', 'Sr.', 'Hon.', 'Judge', 'Coach', 'Capt.', 'Sgt.'];
@@ -394,6 +394,9 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const firstMet = db.timeline.some((t) => t.personId === person.id && t.eventType === 'First met');
   const set = (patch: Partial<Person>, key = Object.keys(patch).join(',')) => updatePerson(person.id, patch, key);
   const [dragOver, setDragOver] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null); // the photo shown large
+  const photoMode = useRef<'replace' | 'add'>('replace');
+  const replacing = useRef(''); // which extra photo "Change" swaps out ('' = the main one)
   const setPhoto = async (blob: Blob) => {
     const had = person.photo;
     set({ photo: await imageToThumb(blob) }, '');
@@ -474,8 +477,9 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   return (
     <div className={`person-view ${editing ? 'editing' : ''}`}>
       <header className="person-header">
-        <button className={`photo-btn ${dragOver ? 'drag-over' : ''}`} onClick={() => photoInput.current?.click()}
-          title="Change photo — or drag a picture here, or copy one and press Ctrl+V on this page"
+        <button className={`photo-btn ${dragOver ? 'drag-over' : ''}`}
+          onClick={() => { if (person.photo) setViewing(person.photo); else { photoMode.current = 'replace'; replacing.current = ''; photoInput.current?.click(); } }}
+          title={person.photo ? 'See the photo — or drag a new picture here, or copy one and press Ctrl+V on this page' : 'Add a photo — or drag a picture here, or copy one and press Ctrl+V on this page'}
           onDragOver={(e) => { if ([...e.dataTransfer.items].some((i) => i.type.startsWith('image/')) || e.dataTransfer.types.includes('text/uri-list')) { e.preventDefault(); setDragOver(true); } }}
           onDragLeave={() => setDragOver(false)}
           onDrop={async (e) => {
@@ -491,13 +495,52 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
             }
           }}>
           <Avatar person={person} size={96} />
-          <span className="photo-hint">{person.photo ? 'Change' : 'Add photo'}</span>
+          <span className="photo-hint">{person.photo ? 'View' : 'Add photo'}</span>
         </button>
         <input ref={photoInput} type="file" accept="image/*" hidden onChange={async (e) => {
           const f = e.target.files?.[0];
-          if (f) set({ photo: await imageToThumb(f) }, '');
           e.target.value = '';
+          if (!f) return;
+          const pic = await imageToThumb(f);
+          if (photoMode.current === 'add' && person.photo) set({ photos: [...(person.photos || []), pic] }, '');
+          else if (replacing.current && (person.photos || []).includes(replacing.current)) set({ photos: person.photos!.map((x) => (x === replacing.current ? pic : x)) }, '');
+          else set({ photo: pic }, '');
+          replacing.current = '';
+          setViewing((v) => (v ? pic : v));
         }} />
+        {viewing && (() => {
+          const all = [person.photo, ...(person.photos || [])].filter(Boolean);
+          const shown = all.includes(viewing) ? viewing : all[0];
+          if (!shown) return null;
+          const isMain = shown === person.photo;
+          const pick = (mode: 'replace' | 'add') => { photoMode.current = mode; replacing.current = mode === 'replace' && !isMain ? shown : ''; photoInput.current?.click(); };
+          return (
+            <Modal title={`${displayName(person)}${all.length > 1 ? ` — photo ${all.indexOf(shown) + 1} of ${all.length}` : ''}`} onClose={() => setViewing(null)} className="photo-viewer"
+              footer={<>
+                {!isMain && <button onClick={() => set({ photo: shown, photos: all.filter((x) => x !== shown) }, '')}>Make main photo</button>}
+                <button className="danger-text" onClick={() => {
+                  const rest = all.filter((x) => x !== shown);
+                  set({ photo: rest[0] || '', photos: rest.slice(1) }, '');
+                  setViewing(rest[0] || null);
+                  showToast({ text: 'Photo removed.', action: { label: 'Undo', run: () => undo() }, ms: 6000 });
+                }}>Remove</button>
+                <span className="spacer" />
+                <button onClick={() => pick('add')}>Add photo</button>
+                <button className="primary" onClick={() => pick('replace')}>Change{isMain ? '' : ' this one'}</button>
+              </>}>
+              <img src={shown} alt={`Photo of ${displayName(person)}`} className="pv-big" />
+              {all.length > 1 && (
+                <div className="pv-strip">
+                  {all.map((src, i) => (
+                    <button key={i} className={src === shown ? 'on' : ''} onClick={() => setViewing(src)} title={i === 0 ? 'Main photo' : `Photo ${i + 1}`}>
+                      <img src={src} alt="" />{i === 0 && <span className="pv-main">Main</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </Modal>
+          );
+        })()}
         <div className="person-title">
           {editing ? (
             <div className="header-edit">

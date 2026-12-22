@@ -203,7 +203,12 @@ export function App() {
   const [, force] = useState(0);
 
   useEffect(() => {
-    const on = () => setRoute(parseHash());
+    const on = () => {
+      const r = parseHash();
+      // An opened family bubble stays open while you visit its trees, and shrinks once you leave Families.
+      if (r.view !== 'families') sessionStorage.removeItem('people.familyOpen');
+      setRoute(r);
+    };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -241,7 +246,8 @@ export function App() {
           // Focus the people list's search box (opening the People page if needed).
           e.preventDefault();
           if (!location.hash.startsWith('#/person') && !location.hash.startsWith('#/people')) go('#/people');
-          setTimeout(() => document.getElementById('people-search')?.focus(), 50);
+          // Select what's already there, so typing replaces it.
+          setTimeout(() => { const box = document.getElementById('people-search') as HTMLInputElement | null; box?.focus(); box?.select(); }, 50);
         }
       }
     };
