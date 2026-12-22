@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { addPlaceOfType, convertLinksToPlace, convertTagToPlace, dismissTidy, renameNamed, setPlaceInfo } from '../actions';
 import { useDB } from '../store';
 import type { Database, Place, Relationship, Tag } from '../types';
-import { defaultRole, guessPlaceType, placeKind, placeTypesOf, ROLES } from '../places';
+import { defaultRole, guessPlaceType, placeKind, placeTypesOf, rolesFor } from '../places';
 import { displayName } from '../util';
 import { PlaceTypeSelect } from './PlaceView';
 import { showToast } from './ui';
@@ -166,7 +166,7 @@ function LinkGroupCard({ g }: { g: TidyLinkGroup }) {
         {!placeId && <input placeholder="Name, e.g. Hermantown High School" value={newName} onChange={(e) => { setNewName(e.target.value); const t = guessPlaceType(e.target.value, placeTypesOf(db)); if (t) setType(t); }} />}
         {!chosen?.type && <PlaceTypeSelect value={type} onChange={(t) => { setType(t); setRole(defaultRole(t)); }} />}
         <input className="role-input" list={`tidy-roles-${g.key}`} value={role} placeholder="Role" onChange={(e) => setRole(e.target.value)} aria-label="Role" />
-        <datalist id={`tidy-roles-${g.key}`}>{ROLES[kind].map((x) => <option key={x} value={x} />)}</datalist>
+        <datalist id={`tidy-roles-${g.key}`}>{rolesFor(db, chosen?.id, kind).map((x) => <option key={x} value={x} />)}</datalist>
         {kind === 'school' && <input className="cohort-input" value={cohort} placeholder={myStint?.cohort ? `Class of ${myStint.cohort}` : 'Class of'} inputMode="numeric"
           onChange={(e) => setCohort(e.target.value.replace(/[^\d]/g, '').slice(0, 4))} aria-label="Class of" />}
         <span className="spacer" />

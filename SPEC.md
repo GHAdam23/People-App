@@ -159,9 +159,9 @@ While adding (Quick add, and creating someone from Linked people), the app check
 - **Families page** (v3): each family is a floating, semi-translucent **bubble** (faces, names, count). Clicking one opens its tree; the other families stay as small pills on the side (a scrolling row on phones) with "← All families". Generation labels are bold. Click a card to centre on that person; double-click to open their page.
 
 ## 8a. Places & groups (v3.8)
-- A place has a name, a **type** (built-in list + user-added types, `db.placeTypes`), optional parent place and note.
+- A place has a name, a **type** (built-in list + user-added types, `db.placeTypes`, shown A–Z), optional parent place, note, address, and for cities region and country.
 - Time at a place = a Location-lane timeline entry with `placeId`, `role`, `cohort` (class / graduating year, schools only) and dates.
-- Connections are derived, never stored (`src/places.ts`): school — same cohort → Classmate (overlap not needed); overlap otherwise → Schoolmate; teacher/staff ↔ student → Teacher / Student. Workplace → Coworker; team → Teammate / Coach; church, club, group → fellow Member. Cities → none. Each has past / current.
+- Connections are derived, never stored (`src/places.ts`): school — same cohort → Classmate (overlap not needed); overlap otherwise → Schoolmate; teacher ↔ student → Teacher / Student, other staff → Staff, staff ↔ staff → Coworker. A person can hold several roles at one place (separate entries); each kind of connection is kept. Workplace → Coworker; team → Teammate / Coach; church, club, group → fellow Member. Cities → none. Each has past / current.
 - Place pages (`#/places`, `#/place/:id`) with an editable member grid and an add-people grid; per-row dates always editable.
 - Tidy tool (`#/tidy`) converts old person-to-person links and place-like tags; dismissals are kept in `db.dismissedTidy`.
 
@@ -440,6 +440,19 @@ Miscellaneous
 - [x] **Grouped Relationships lane**: when someone has more than 8 links, groups of 4 or more (Family, Pets, Friends, Coworkers…) fold into one bar ("Family · 8 ▸") that opens in place to show each one
 - [x] **Tidy up** (`#/tidy`, linked from Places, Tags & types and — only when there's something to tidy — a dashboard nudge): turn "Classmate", "Schoolmate", "Coworker", "Colleague", "Teammate"… links into time at a place (pick the place — your one school / workplace is preselected — type, role and class; dates come from the link; untick people who were at a different place); turn tags that look like places (by name, or in a Schools / Employment-style category) into places, keeping every period; set guessed types on untyped places; combine near-duplicate places ("Acme" / "Acme Inc"). Each suggestion can be dismissed and stays dismissed; every change is one undo step
 - [x] Tags & types: "Locations" is now **Places & groups** (type picker per place, opens the place page)
+
+### Version 3.8.1 — done (Dec 2026)
+- [x] Families page bubbles: at most two family names ("Rollin · Courtier + 3") and the counts on two short lines, so nothing spills out of the circle
+- [x] **Role suggestions learn from the place**: role boxes (place page, add-people grid, person page, timeline editor, tidy) suggest roles already used at that place first (most used first), then roles used at places of the same kind, then the defaults. Roles typed in other rows of the add grid are suggested before saving. Type "cyb" and "Cybersecurity analyst" comes up
+- [x] **More than one role at a place**: "+ role" on a person's row (and "+ another role" for you) asks for the role and adds it with the same dates, which can then be changed. Each role has its own dates and can overlap. Connections keep each kind ("Coworker & student at UNW"). Role reading fixed: any role at a school or college that isn't a student role ("Cybersecurity analyst", "Student worker") counts as staff, so staff are coworkers, student workers are coworkers of staff, and a student sees a non-teaching employee as Staff. Students are grouped by class; staff by role
+- [x] A new dated entry at a place only replaces an undated entry with the same (or no) role, so an undated second role isn't lost
+- [x] "~" (estimated) dates on the timeline: a thin, light dashed outline instead of a heavy one
+- [x] **Cities**: recognised with or without a comma ("Duluth MN", "Duluth, Minnesota", "Toronto, ON, Canada", "Manila, Philippines"): US states and Canadian provinces (codes and names) and about 90 countries. Cities have **State / region** and **Country** fields, filled in from the name (also for cities already in the app) and shown on the Places page; a Map link on every place
+- [x] Places page counts and place pages include people whose **"Place met"** is that place. A "Met here" section lists those not yet on the place, with + (or "Put all here") to put them there. "Met at …" on a person's page links to the place
+- [x] **"+ Add a place or group"** opens a dialog (name, type, guessed from the name, part of, and address, or state and country for a city). "Add" keeps the dialog open for the next one without leaving the list; "Add & open" goes to the place
+- [x] Kinds of places listed A–Z everywhere (Other last)
+- [x] **Addresses on places** (with the same address suggestions as people) and a Map link
+- [x] Add-several grid: a pet row linked to the person chosen at the top is now their **Pet** (they're its Owner), whatever the default word for people; the row's box shows "Pet"
 
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3

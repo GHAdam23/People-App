@@ -1,4 +1,4 @@
-import { connectionText, placeKind, yourConnections } from '../places';
+import { connectionsText, placeKind, yourConnections } from '../places';
 import { CohortInput, RoleInput } from './PlaceView';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -167,6 +167,12 @@ function TagPeriodRow({ personId, tagRef, item, onDone, autoFocus }: {
   );
 }
 
+const byPlace = <T extends { placeId: string }>(xs: T[]) => {
+  const m = new Map<string, T[]>();
+  for (const x of xs) m.set(x.placeId, [...(m.get(x.placeId) || []), x]);
+  return m;
+};
+
 /** Role (and class, at a school) for one period at a place. */
 function PlaceRoleFields({ item }: { item: TimelineItem }) {
   const db = useDB();
@@ -174,7 +180,7 @@ function PlaceRoleFields({ item }: { item: TimelineItem }) {
   if (kind === 'area') return null;
   return (
     <span className="place-role-fields">
-      <RoleInput value={item.role || ''} kind={kind} listId={`roles-${kind}`} onCommit={(role) => patchStint(item.id, { role: role || undefined })} />
+      <RoleInput value={item.role || ''} kind={kind} placeId={item.placeId} onCommit={(role) => patchStint(item.id, { role: role || undefined })} />
       {kind === 'school' && <CohortInput value={item.cohort || ''} onCommit={(cohort) => patchStint(item.id, { cohort: cohort || undefined })} />}
     </span>
   );
@@ -609,7 +615,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                 {died && ageLabel && <span className="info-item passed">{ageLabel.charAt(0).toUpperCase() + ageLabel.slice(1)}</span>}
                 {!isSelf && inYourFamily && !person.placeMet && <InfoItem icon={<FamilyIcon size={18} />} title="Family" className="family-glow"><span className="glow-word">Family</span></InfoItem>}
                 {!isSelf && person.placeMet && (
-                  <InfoItem icon={<MeetIcon size={17} />} title="Place met">Met at {person.placeMet}
+                  <InfoItem icon={<MeetIcon size={17} />} title="Place met">Met at {((pl) => pl ? <a href={`#/place/${pl.id}`} title="Open this place">{person.placeMet}</a> : person.placeMet)(db.places.find((x) => x.name.trim().toLowerCase() === person.placeMet.trim().toLowerCase()))}
                     {!firstMet && (
                       <button className="link small add-first-met" title="Add a “First met” life event at this place to the timeline"
                         onClick={() => setFirstMetDraft({ id: '', personId: person.id, laneId: 'lane-events', start: '', end: '', eventType: 'First met', text: person.placeMet, note: '' })}>
@@ -625,9 +631,9 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
           <div className="badges">
             {isSelf && <span className="badge you">This is you</span>}
             {toSelf.map((l) => <span key={l} className="badge">Your {l}</span>)}
-            {!isSelf && (yourConnections(db).get(person.id) || []).map((c) => (
-              <a key={c.placeId} className="badge place-badge" href={`#/place/${c.placeId}`} title="Worked out from when you were both there — open the place">
-                {connectionText(db, c)}
+            {!isSelf && [...byPlace(yourConnections(db).get(person.id) || [])].map(([placeId, cs]) => (
+              <a key={placeId} className="badge place-badge" href={`#/place/${placeId}`} title="Worked out from when you were both there — open the place">
+                {connectionsText(db, cs)}
               </a>
             ))}
             {birthPos && <span className="badge">{birthPos.charAt(0).toUpperCase() + birthPos.slice(1)} siblings</span>}

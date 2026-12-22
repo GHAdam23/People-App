@@ -29,9 +29,11 @@ export const ROLES: Record<PlaceKind, string[]> = {
 };
 export const defaultRole = (type?: string) => ROLES[placeKind(type)][0];
 
-const STAFF = /teacher|coach|staff|professor|instructor|principal|faculty|tutor|counselor|aide|admin/i;
-const isStudent = (role?: string) => !role || /student|pupil|alum|graduate|grad\b|freshman|senior/i.test(role) || !STAFF.test(role);
-
+const TEACHING = /teacher|coach|professor|instructor|principal|faculty|tutor|lecturer|dean/i;
+/** A student role: "Student", "Freshman", "Alum"… but not "Student worker" or "Student teacher". */
+export const isStudent = (role?: string) => !role?.trim()
+  || (/student|pupil|alum|graduate|\bgrad\b|freshman|sophomore|junior|senior|undergrad|learner|camper/i.test(role)
+    && !/worker|employee|staff|assistant|teacher|aide|ambassador|\bta\b|intern/i.test(role));
 /** Guess a place type from its name ("Hermantown High School" → School). '' = no idea. */
 export function guessPlaceType(name: string, types: string[]): string {
   const n = name.toLowerCase();
@@ -41,8 +43,60 @@ export function guessPlaceType(name: string, types: string[]): string {
   if (/\b(church|parish|chapel|cathedral|synagogue|temple|mosque|ministries|fellowship)\b/.test(n)) return pick('Church');
   if (/\b(inc|llc|ltd|corp|corporation|company|co\.|group inc|hospital|clinic|bank|store|restaurant|agency|services|partners|associates|technologies|labs?)\b/.test(n)) return pick('Workplace');
   if (/\b(team|league|fc|united|club)\b/.test(n)) return /\bclub\b/.test(n) ? pick('Club') : pick('Team');
-  if (/^[^,]+,\s*[a-z]{2}$/i.test(name.trim()) || /,\s*(usa|us|canada|uk)$/i.test(name.trim())) return pick('City');
+  if (splitCity(name).region || splitCity(name).country) return pick('City');
   return '';
+}
+
+const US = 'AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC PR'.split(' ');
+const US_NAMES = ['Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut', 'Delaware', 'Florida', 'Georgia', 'Hawaii',
+  'Idaho', 'Illinois', 'Indiana', 'Iowa', 'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi',
+  'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey', 'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio',
+  'Oklahoma', 'Oregon', 'Pennsylvania', 'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas', 'Utah', 'Vermont', 'Virginia',
+  'Washington', 'West Virginia', 'Wisconsin', 'Wyoming'];
+const CA = 'AB BC MB NB NL NS NT NU ON PE QC SK YT'.split(' ');
+const CA_NAMES = ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 'Newfoundland', 'Nova Scotia', 'Ontario', 'Quebec', 'Saskatchewan', 'Yukon'];
+const COUNTRIES = ['USA', 'US', 'United States', 'Canada', 'Mexico', 'UK', 'United Kingdom', 'England', 'Scotland', 'Wales', 'Ireland', 'Northern Ireland',
+  'France', 'Germany', 'Spain', 'Portugal', 'Italy', 'Netherlands', 'Belgium', 'Switzerland', 'Austria', 'Denmark', 'Norway', 'Sweden', 'Finland', 'Iceland',
+  'Poland', 'Czechia', 'Czech Republic', 'Hungary', 'Greece', 'Turkey', 'Ukraine', 'Russia', 'Romania', 'Israel', 'Egypt', 'Morocco', 'Kenya', 'Nigeria',
+  'Ghana', 'Ethiopia', 'South Africa', 'India', 'Pakistan', 'Bangladesh', 'Nepal', 'China', 'Hong Kong', 'Taiwan', 'Japan', 'South Korea', 'Korea',
+  'Philippines', 'Vietnam', 'Thailand', 'Malaysia', 'Singapore', 'Indonesia', 'Australia', 'New Zealand', 'Brazil', 'Argentina', 'Chile', 'Peru',
+  'Colombia', 'Ecuador', 'Guatemala', 'Honduras', 'El Salvador', 'Costa Rica', 'Cuba', 'Jamaica', 'Haiti', 'Dominican Republic', 'Puerto Rico',
+  'Somalia', 'Liberia', 'Laos', 'Cambodia', 'Myanmar', 'Lebanon', 'Jordan', 'Iran', 'Iraq', 'Syria', 'Afghanistan', 'Sri Lanka', 'Venezuela', 'Bolivia'];
+/** Country names for pickers (no abbreviations). */
+export const COUNTRY_NAMES = [...new Set(COUNTRIES.filter((c) => c.length > 3 || c === 'USA').map((c) => (c === 'United States' ? 'USA' : c)))].sort();
+const lower = (xs: string[]) => new Map(xs.map((x) => [x.toLowerCase(), x]));
+const US_SET = new Set(US), CA_SET = new Set(CA), US_N = lower(US_NAMES),
+  CA_N = lower(CA_NAMES), CO_N = lower(COUNTRIES);
+
+/**
+ * "Duluth, MN", "Duluth MN", "Duluth, Minnesota", "Toronto, ON, Canada", "Manila, Philippines":
+ * the city and its state / region and country. Empty region and country = not recognisably a city.
+ */
+export function splitCity(name: string): { city: string; region: string; country: string } {
+  const raw = name.trim().replace(/\s+/g, ' ');
+  const none = { city: raw, region: '', country: '' };
+  if (!raw || /\d/.test(raw)) return none;
+  let parts = raw.split(/\s*,\s*/).filter(Boolean);
+  // "Duluth MN" — a trailing state / province code without a comma.
+  if (parts.length === 1) {
+    const m = raw.match(/^(.+?)\s+([A-Z]{2})$/);
+    if (!m || !(US_SET.has(m[2]) || CA_SET.has(m[2]))) return none;
+    parts = [m[1], m[2]];
+  }
+  if (parts.length < 2 || parts.length > 3) return none;
+  const [city, ...rest] = parts;
+  let region = '', country = '';
+  for (const r of rest) {
+    const up = r.toUpperCase(), lo = r.toLowerCase();
+    if (!region && US_SET.has(up) && r.length === 2) { region = up; country ||= 'USA'; }
+    else if (!region && CA_SET.has(up) && r.length === 2) { region = up; country ||= 'Canada'; }
+    else if (!region && US_N.has(lo)) { region = US_N.get(lo)!; country ||= 'USA'; }
+    else if (!region && CA_N.has(lo)) { region = CA_N.get(lo)!; country ||= 'Canada'; }
+    else if (CO_N.has(lo)) country = /^(us|usa|united states)$/.test(lo) ? 'USA' : /^(uk|united kingdom)$/.test(lo) ? 'UK' : CO_N.get(lo)!;
+    else if (!region && rest.length === 2 && r === rest[0]) region = r; // "Leeds, West Yorkshire, England"
+    else return none;
+  }
+  return { city, region, country };
 }
 
 /** First and last day an entry covers (a year-only date covers the whole year). Null = no dates. */
@@ -77,7 +131,7 @@ export type Connection = {
 
 const SEARCH_GROUP: Record<string, string> = {
   Classmate: 'classmate', Schoolmate: 'schoolmate', Coworker: 'coworker', Teammate: 'teammate',
-  Teacher: 'teacher', Student: 'student', Coach: 'coach', 'Fellow member': 'member',
+  Teacher: 'teacher', Student: 'student', Coach: 'coach', Staff: 'staff', 'Fellow member': 'member',
 };
 
 /** What `b` is to `a` through one pair of entries at the same place, or null if nothing. */
@@ -98,17 +152,20 @@ function connect(place: Place, a: TimelineItem, b: TimelineItem): Omit<Connectio
   if (kind === 'school') {
     const sa = isStudent(a.role), sb = isStudent(b.role);
     if (sa && sb) word = a.cohort && a.cohort === b.cohort ? 'Classmate' : 'Schoolmate';
-    else if (sa && !sb) word = /coach/i.test(b.role || '') ? 'Coach' : 'Teacher';
+    else if (sa && !sb) word = /coach/i.test(b.role || '') ? 'Coach' : TEACHING.test(b.role || '') ? 'Teacher' : 'Staff';
     else if (!sa && sb) word = 'Student';
-    else word = 'Coworker';
+    else word = 'Coworker'; // staff with staff, a student worker with the people they work with
   } else if (kind === 'work') word = 'Coworker';
   else if (kind === 'team') word = /coach/i.test(b.role || '') && !/coach/i.test(a.role || '') ? 'Coach' : 'Teammate';
   return { word, current, from, to, cohort: a.cohort && a.cohort === b.cohort ? a.cohort : undefined };
 }
 
-const RANK = ['Classmate', 'Teacher', 'Coach', 'Teammate', 'Coworker', 'Schoolmate', 'Student', 'Fellow member'];
+const RANK = ['Classmate', 'Teacher', 'Coach', 'Teammate', 'Coworker', 'Schoolmate', 'Student', 'Staff', 'Fellow member'];
 
-/** Each place's connections between two people: the strongest per place, current over past. */
+/**
+ * How two people were connected at each place. Someone can hold two roles at one place (a student
+ * who is also a student worker), so each kind of connection is kept — strongest first, current over past.
+ */
 export function connectionsBetween(db: Database, aId: string, bId: string): Connection[] {
   if (aId === bId) return [];
   const mine = db.timeline.filter((t) => t.personId === aId && t.placeId);
@@ -121,11 +178,15 @@ export function connectionsBetween(db: Database, aId: string, bId: string): Conn
     if (!place) continue;
     const c = connect(place, a, b);
     if (!c) continue;
-    const prev = out.get(place.id);
-    const better = !prev || (c.current && !prev.current) || (c.current === prev.current && RANK.indexOf(c.word) < RANK.indexOf(prev.word));
-    if (better) out.set(place.id, { placeId: place.id, ...c });
+    const key = `${place.id}|${c.word}`;
+    const prev = out.get(key);
+    if (!prev) { out.set(key, { placeId: place.id, ...c }); continue; }
+    // The same kind twice (two periods): keep the whole span, current if either is.
+    out.set(key, { ...prev, current: prev.current || c.current,
+      from: prev.from == null ? c.from : c.from == null ? prev.from : Math.min(prev.from, c.from),
+      to: prev.to == null ? c.to : c.to == null ? prev.to : Math.max(prev.to, c.to) });
   }
-  return [...out.values()];
+  return [...out.values()].sort((x, y) => Number(y.current) - Number(x.current) || RANK.indexOf(x.word) - RANK.indexOf(y.word));
 }
 
 const selfCache = new WeakMap<Database, Map<string, Connection[]>>();
@@ -157,6 +218,16 @@ export function connectionText(db: Database, c: Connection, short = false): stri
   const cls = c.word === 'Classmate' && c.cohort ? `class of ${c.cohort}` : '';
   const extra = [cls, when].filter(Boolean).join(', ');
   return short ? `${c.word}${c.current ? '' : c.from !== null ? ' (past)' : ''}` : `${c.word} at ${place}${extra ? ` (${extra})` : ''}`;
+}
+
+/** All of someone's connections at one place in one line: "Coworker & student at UNW (since 2022)". */
+export function connectionsText(db: Database, cs: Connection[]): string {
+  if (cs.length === 1) return connectionText(db, cs[0]);
+  const words = cs.map((c, i) => (i ? c.word.toLowerCase() : c.word)).join(' & ');
+  const merged: Connection = { ...cs[0], current: cs.some((c) => c.current),
+    from: cs.every((c) => c.from != null) ? Math.min(...cs.map((c) => c.from!)) : null,
+    to: cs.every((c) => c.to != null) ? Math.max(...cs.map((c) => c.to!)) : null };
+  return connectionText(db, merged).replace(cs[0].word, words);
 }
 
 /** Words for plain-text search: "classmate schoolmate hermantown high school past class of 2013". */
@@ -231,7 +302,28 @@ export function stintDates(it: TimelineItem): string {
 }
 
 /** Place types in use or offered, in list order. */
-export const placeTypesOf = (db: Database) => db.placeTypes?.length ? db.placeTypes : [];
+/** Kinds of places, A–Z (Other last). */
+export const placeTypesOf = (db: Database) => [...(db.placeTypes || [])].sort((a, b) =>
+  Number(a === 'Other') - Number(b === 'Other') || a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
+/**
+ * Roles to suggest at a place: those already used there (most used first — type "cyb" and
+ * "Cybersecurity analyst" comes up), then those used at other places of its kind, then the defaults.
+ */
+export function rolesFor(db: Database, placeId?: string, kind: PlaceKind = placeKind(db.places.find((p) => p.id === placeId)?.type)): string[] {
+  const here = new Map<string, number>(), alike = new Map<string, number>();
+  const kindOf = new Map(db.places.map((p) => [p.id, placeKind(p.type)]));
+  for (const t of db.timeline) {
+    const r = t.role?.trim();
+    if (!r || !t.placeId) continue;
+    const m = t.placeId === placeId ? here : kindOf.get(t.placeId) === kind ? alike : null;
+    m?.set(r, (m.get(r) || 0) + 1);
+  }
+  const byUse = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([r]) => r);
+  const out: string[] = [];
+  for (const r of [...byUse(here), ...byUse(alike), ...ROLES[kind]]) if (!out.some((x) => x.toLowerCase() === r.toLowerCase())) out.push(r);
+  return out;
+}
 
 export const placeName = (db: Database, id?: string) => (id && db.places.find((p) => p.id === id)?.name) || '';
 

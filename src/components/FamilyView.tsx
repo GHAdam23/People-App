@@ -182,6 +182,14 @@ export function familyGroups(db: Database): FamilyGroup[] {
 
 const PETS_ROW = 99;
 
+/** Bubbles have room for two family names: "Rollin · Courtier + 3". */
+function bubbleName(name: string): string {
+  const m = name.match(/^(.*?)(?: \+ (\d+))?$/)!;
+  const parts = m[1].split(' · ');
+  const more = parts.length - 2 + Number(m[2] || 0);
+  return parts.length > 2 || m[2] ? `${parts.slice(0, 2).join(' · ')}${more > 0 ? ` + ${more}` : ''}` : name;
+}
+
 /** Which side of the family someone is on, seen from the person in focus. */
 export type Side = 'father' | 'mother' | 'self' | 'partner' | 'inlaw' | 'unknown';
 const SIDE_RANK: Record<Side, number> = { father: 0, self: 1, mother: 2, partner: 3, inlaw: 4, unknown: 5 };
@@ -800,8 +808,9 @@ export function FamilyView({ focusId }: { focusId?: string }) {
           const size = Math.round(140 + Math.min(40, g.size * 2.5));
           const inner = <>
             <span className="fb-faces">{faces.map((x) => <Avatar key={x.id} person={x} size={30} />)}</span>
-            <span className="fb-name">{g.name}</span>
-            <span className="fb-count">{count}{hh > 1 ? ` · ${hh} households` : ''}</span>
+            <span className="fb-name">{bubbleName(g.name)}</span>
+            <span className="fb-count">{count}</span>
+            {hh > 1 && <span className="fb-count">{hh} households</span>}
           </>;
           return hh ? (
             <button key={g.focus.id} type="button" className={`family-bubble fb-${(gi * 2) % 6}`} style={{ ['--i' as string]: gi, width: size, height: size }}

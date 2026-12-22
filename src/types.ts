@@ -125,6 +125,11 @@ export interface Place {
   /** a place it's part of: a school in a city, an office of a company */
   parentId?: string;
   note?: string;
+  /** street address (any place) */
+  address?: string;
+  /** state / province / region and country — mostly for cities ("Duluth" · "MN" · "USA") */
+  region?: string;
+  country?: string;
   updatedAt?: string;
 }
 
