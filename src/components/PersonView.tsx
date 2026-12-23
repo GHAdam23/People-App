@@ -581,6 +581,19 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   Merge with another entry…
                 </button>
               </div>
+              {!isSelf && (
+                <div className="kind-switch row">
+                  <span className="muted small">This is a</span>
+                  <div className="seg" role="radiogroup" aria-label="Person or pet">
+                    {(['person', 'pet'] as const).map((k) => (
+                      <button key={k} role="radio" aria-checked={person.kind === k} className={person.kind === k ? 'on' : ''}
+                        onClick={() => { if (person.kind !== k) { set({ kind: k, kindSetByHand: true }, 'kind'); showToast({ text: `${displayName(person)} is now a ${k}.`, action: { label: 'Undo', run: () => undo() }, ms: 6000 }); } }}>
+                        {k === 'person' ? 'Person' : '🐾 Pet'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <datalist id="titles">{TITLES.map((t) => <option key={t} value={t} />)}</datalist>
               <datalist id="suffixes">{SUFFIXES.map((t) => <option key={t} value={t} />)}</datalist>
               {isPet ? (

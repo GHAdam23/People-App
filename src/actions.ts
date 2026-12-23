@@ -1,5 +1,5 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
-import { birthStart, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
+import { birthStart, withLinkedPets, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
 import { guessPlaceType, placeKind, splitCity } from './places';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
@@ -89,12 +89,12 @@ export function bulkAddPeople(rows: BulkRow[], common: BulkCommon): string[] {
       }
     }
     if (!people.length) return db;
-    return {
+    return withLinkedPets({
       ...db, tags, places,
       people: [...(common.linkTo ? touch(db, common.linkTo.personId) : db.people), ...people],
       timeline: [...db.timeline, ...timeline],
       relationships: [...db.relationships, ...relationships],
-    };
+    });
   });
   return ids;
 }
@@ -262,7 +262,8 @@ export function addRelationship(fromId: string, toId: string, type: string, also
       { id: uid(), fromId, toId, type, pairId, createdAt: nowStamp(), ...clean },
     ];
     if (alsoInverse) rels.push({ id: uid(), fromId: toId, toId: fromId, type: alsoInverse, pairId, createdAt: nowStamp(), ...clean });
-    return { ...db, relationships: rels, people: touch(db, fromId, toId) };
+    // Linked as someone's pet (or with them as its owner): it's a pet, even if added as a person.
+    return withLinkedPets({ ...db, relationships: rels, people: touch(db, fromId, toId) });
   });
 }
 
@@ -957,12 +958,12 @@ export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates
     dropItems.forEach((id) => { deleted[id] = nowStamp(); });
     timeline = timeline.filter((t) => !dropItems.has(t.id));
     if (linkTo && newPeople.length) people = people.map((x) => (x.id === linkTo.personId ? { ...x, updatedAt: nowStamp() } : x));
-    return withBatch({
+    return withBatch(withLinkedPets({
       ...db, tags, places, deleted,
       people: [...people, ...newPeople],
       timeline: [...timeline, ...newItems],
       relationships: [...db.relationships, ...relationships],
-    }, 'grid', batchLabel || `${newPeople.length} added in the grid`, newPeople.length > 1 ? newPeople.map((p) => p.id) : []);
+    }), 'grid', batchLabel || `${newPeople.length} added in the grid`, newPeople.length > 1 ? newPeople.map((p) => p.id) : []);
   });
   return result;
 }

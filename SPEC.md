@@ -499,6 +499,15 @@ Miscellaneous
   - Tidy up offers to turn "Neighbor" relationship links into a neighborhood place
   - Cities stay as before: living in the same city connects no one
 
+### Version 3.13 — done (Dec 2026)
+- [x] Family tree zoom: a two-finger pinch zooms around the spot between the fingers, which stays put and follows them (it used to zoom into the top-left corner); Ctrl + scroll zooms around the mouse. Keeping the person you tapped in place now works too: the page scrolls inside the app's main area, not the window
+- [x] Family bubbles: one family name per line ("Rollin" / "· Courtier" / "+ 3 more"), never broken mid-word. A double-barrelled name can break at its hyphen, and long names get smaller type so they fit the bubble
+- [x] Families made of nothing but an ex-couple (a divorced couple with no children or pets linked) aren't shown as a family
+- [x] Add people at a place: the grid scrolls in its own box with the column labels frozen at the top
+- [x] Suggestions follow what's typed: names that start with the letters first ("son" → Son, Son-in-law), then a later word, then anything containing them (Godson), A–Z within each. Applies to relationship words (link dialog, its "…and" box, the grid's default) and the filter pickers
+- [x] **Pets from links**: someone on the pet side of a Pet / Owner link who was added as a person is marked as a pet when the link is made ("Rex is now marked as a pet" note), and on load for links already there. You never are
+- [x] **Person / Pet switch** when editing someone (not you). A choice made here is kept (`kindSetByHand`), so a Pet link won't change it back
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

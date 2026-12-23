@@ -1,4 +1,4 @@
-import { sortedNames } from '../util';
+import { byTyped, sortedNames } from '../util';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { applyGrid, gridRowOf, setRelationshipTypes, type GridRow } from '../actions';
 import { guessType } from '../kinship';
@@ -414,7 +414,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                 <span className="small">· default</span>
                 <input className="bulk-rel" value={relType} list={relList} placeholder="e.g. Coworker"
                   onChange={(e) => { setRelType(e.target.value); setRelInverse(inverseOf(db, e.target.value) || guessType(e.target.value).inverse || e.target.value); }} />
-                <datalist id={relList}>{relNames.map((n) => <option key={n} value={n} />)}</datalist>
+                <datalist id={relList}>{byTyped(relNames, relType).map((n) => <option key={n} value={n} />)}</datalist>
                 <span className="muted small grid-rel-help">Each new row gets an “Is …’s” box: type Mother, Brother, Daughter… (blank = the default; no default = not linked).</span>
               </div>
             ) : <span className="muted small">e.g. add a family: Mother, Father, Brother — each linked to you.</span>}

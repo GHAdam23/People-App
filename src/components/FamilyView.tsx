@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useDB } from '../store';
 import type { Database, Person } from '../types';
 import { genderOf, inferKinWord, kinLinks, kinOf, type Kin } from '../kinship';
@@ -111,6 +112,8 @@ export function familyGroups(db: Database): FamilyGroup[] {
     const { members, edges } = buildFamily(db, p.id, false);
     members.forEach((_, id) => done.add(id));
     if (members.size < 2) continue;
+    // Only exes linked to each other (a divorced couple, no children or pets): not a family.
+    if (edges.every((e) => kinOf(db, e.label) === 'exspouse')) continue;
     const people = [...members.keys()].map((id) => db.people.find((x) => x.id === id)!).filter(Boolean);
     const humans = people.filter((x) => x.kind !== 'pet');
     // Oldest generation first, so a tree opened from here reads top-down.
@@ -186,6 +189,31 @@ function bubbleName(name: string): string {
   const parts = m[1].split(' · ');
   const more = parts.length - 2 + Number(m[2] || 0);
   return parts.length > 2 || m[2] ? `${parts.slice(0, 2).join(' · ')}${more > 0 ? ` + ${more}` : ''}` : name;
+}
+
+/**
+ * A bubble's name, one family name per line ("Rollin" / "· Courtier" / "+ 3"), never broken in
+ * the middle; long names get a smaller size so they fit across the bubble.
+ */
+function BubbleName({ name }: { name: string }) {
+  const m = bubbleName(name).match(/^(.*?)(?: \+ (\d+))?$/)!;
+  const parts = m[1].split(' · ');
+  // Sized by the longest piece that can't wrap (a double-barrelled name can break at its hyphen).
+  const longest = Math.max(...parts.flatMap((x) => x.split(/(?<=-)|\s+/)).map((w) => w.length));
+  return (
+    <span className="fb-name" style={{ ['--len' as string]: Math.max(6, longest) }} title={name}>
+      {parts.map((x, i) => <span key={i} className="fb-line">{i ? `·\u00a0${x}` : x}</span>)}
+      {m[2] && <span className="fb-more">+ {m[2]} more</span>}
+    </span>
+  );
+}
+
+/** What scrolls the page up and down around an element (the app's main area, or the window). */
+function pageScroller(el: HTMLElement): HTMLElement {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;
+  }
+  return (document.scrollingElement as HTMLElement) || document.documentElement;
 }
 
 /** Which side of the family someone is on, seen from the person in focus. */
@@ -577,7 +605,7 @@ function FamilyTree({ focusId }: { focusId: string }) {
       // as scrolling allows, and let everyone else glide from their old place to their new one.
       const r = card.getBoundingClientRect();
       v.scrollLeft += r.left - snap.rects.get(focusId)!.left;
-      window.scrollBy(0, r.top - snap.rects.get(focusId)!.top);
+      pageScroller(v).scrollTop += r.top - snap.rects.get(focusId)!.top;
       gliding.current = performance.now() + 520;
       for (const c of el.querySelectorAll<HTMLElement>('[data-pid]')) {
         const was = snap.rects.get(c.dataset.pid!);
@@ -599,29 +627,49 @@ function FamilyTree({ focusId }: { focusId: string }) {
 
 
 
-  // Two-finger pinch (phones) and Ctrl + scroll (computers) zoom the tree.
+  // Two-finger pinch (phones) and Ctrl + scroll (computers) zoom the tree around the spot
+  // between the fingers (or under the mouse), which stays put — and follows the fingers as they move.
   useEffect(() => {
     const v = view.current;
     if (!v) return;
-    let pinch: { d: number; z: number } | null = null;
-    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const start = (e: TouchEvent) => { if (e.touches.length === 2) pinch = { d: dist(e.touches), z: zoomRef.current }; };
-    const move = (e: TouchEvent) => {
-      if (!pinch || e.touches.length !== 2) return;
-      e.preventDefault();
-      setZoom(pinch.z * dist(e.touches) / pinch.d);
+    /** the point of the tree (unzoomed pixels) under the screen point (x, y) */
+    const pointAt = (x: number, y: number) => {
+      const r = box.current!.getBoundingClientRect();
+      return { px: (x - r.left) / zoomRef.current, py: (y - r.top) / zoomRef.current };
     };
-    const end = () => { pinch = null; };
-    const wheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
+    /** zoom to z, then scroll so tree point (px, py) is at screen point (x, y) */
+    const zoomAt = (z: number, x: number, y: number, at: { px: number; py: number }) => {
+      flushSync(() => setZoom(z));
+      const r = box.current!.getBoundingClientRect();
+      v.scrollLeft += r.left + at.px * zoomRef.current - x;
+      pageScroller(v).scrollTop += r.top + at.py * zoomRef.current - y;
+    };
+    let pinch: { d: number; z: number; at: { px: number; py: number } } | null = null;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const mid = (t: TouchList) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || !box.current) return;
+      const m = mid(e.touches);
+      pinch = { d: dist(e.touches), z: zoomRef.current, at: pointAt(m.x, m.y) };
+    };
+    const move = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2 || !box.current) return;
       e.preventDefault();
-      setZoom(zoomRef.current * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+      const m = mid(e.touches);
+      zoomAt(pinch.z * dist(e.touches) / pinch.d, m.x, m.y, pinch.at);
+    };
+    const end = (e: TouchEvent) => { if (e.touches.length < 2) pinch = null; };
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey || !box.current) return;
+      e.preventDefault();
+      zoomAt(zoomRef.current * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX, e.clientY, pointAt(e.clientX, e.clientY));
     };
     v.addEventListener('touchstart', start, { passive: true });
     v.addEventListener('touchmove', move, { passive: false });
     v.addEventListener('touchend', end);
+    v.addEventListener('touchcancel', end);
     v.addEventListener('wheel', wheel, { passive: false });
-    return () => { v.removeEventListener('touchstart', start); v.removeEventListener('touchmove', move); v.removeEventListener('touchend', end); v.removeEventListener('wheel', wheel); };
+    return () => { v.removeEventListener('touchstart', start); v.removeEventListener('touchmove', move); v.removeEventListener('touchend', end); v.removeEventListener('touchcancel', end); v.removeEventListener('wheel', wheel); };
   }, []);
 
   const genName = (g: number) => g === PETS_ROW ? 'Pets' :
@@ -806,7 +854,7 @@ export function FamilyView({ focusId }: { focusId?: string }) {
           const size = Math.round(140 + Math.min(40, g.size * 2.5));
           const inner = <>
             <span className="fb-faces">{faces.map((x) => <Avatar key={x.id} person={x} size={30} />)}</span>
-            <span className="fb-name">{bubbleName(g.name)}</span>
+            <BubbleName name={g.name} />
             <span className="fb-count">{count}</span>
             {hh > 1 && <span className="fb-count">{hh} households</span>}
           </>;

@@ -1687,3 +1687,17 @@ button.family-bubble { font: inherit; cursor: pointer; }
 .ci-photo-opt .ci-photo { width: 32px; height: 32px; }
 .ci-photo-row .ci-cur { display: block; margin-top: 3px; }
 .ci-match-why { text-transform: none; font-weight: 500; letter-spacing: 0; }
+
+/* ---- v3.13 ---- */
+/* Bubble names: one family name per line, sized to fit */
+.family-bubble .fb-name { display: flex; flex-direction: column; align-items: center; max-width: 100%; font-size: clamp(0.72rem, calc(215px / var(--len, 8)), 1.15rem); }
+.fb-line { max-width: 100%; overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.fb-more { font-size: 0.72em; font-weight: 700; color: var(--muted); }
+.family-bubbles.mini .fb-name { flex-direction: row; flex-wrap: wrap; gap: 0 4px; font-size: 0.95rem; }
+@media (max-width: 760px) {
+  .family-bubble .fb-name { font-size: clamp(0.66rem, calc(158px / var(--len, 8)), 1.05rem); }
+}
+/* Add people at a place: the grid scrolls in its own box, column labels frozen at the top */
+.add-here .table-scroll { max-height: min(62vh, 640px); overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+.add-here .add-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--panel); box-shadow: 0 1px 0 var(--border); }
+.kind-switch { gap: 8px; align-items: center; margin-bottom: 8px; }
