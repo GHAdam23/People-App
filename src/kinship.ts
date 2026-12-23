@@ -349,3 +349,25 @@ export function birthStart(db: Database, aId: string, bId: string, type: string)
   if (!ab || !bb) return null; // same generation: need both to know who is younger
   return ab > bb ? { date: ab, person: a! } : { date: bb, person: b! };
 }
+
+/**
+ * People on the pet side of a Pet / Owner link ("Biscuit is Julie's Pet", "Julie is Biscuit's
+ * Owner") who are still marked as a person: they were added before being linked. You never are.
+ */
+export function petsByLinks(db: Database): Set<string> {
+  const out = new Set<string>();
+  for (const r of db.relationships) {
+    const k = kinOf(db, r.type);
+    const pet = k === 'pet' ? r.toId : k === 'owner' ? r.fromId : '';
+    const p = pet ? db.people.find((x) => x.id === pet) : undefined;
+    if (p && p.id !== db.selfId && p.kind === 'person' && !p.kindSetByHand) out.add(p.id);
+  }
+  return out;
+}
+
+/** Mark them as pets (names and everything else kept). Same database back if none. */
+export function withLinkedPets(db: Database): Database {
+  const ids = petsByLinks(db);
+  if (!ids.size) return db;
+  return { ...db, people: db.people.map((p) => (ids.has(p.id) ? { ...p, kind: 'pet' as const } : p)) };
+}

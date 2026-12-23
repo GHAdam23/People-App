@@ -732,3 +732,21 @@ export function birthSurname(p: Pick<Person, 'lastName' | 'previousNames'>): str
   const names = sortedPreviousNames(p).filter((n) => n.lastName.trim());
   return (names[0]?.lastName || p.lastName || '').trim();
 }
+
+/**
+ * Suggestions in the order of what's typed: names that start with it first ("son" → Son,
+ * Son-in-law), then a later word starting with it (Step son), then anything containing it
+ * (Godson); A–Z within each. Nothing typed: plain A–Z.
+ */
+export function byTyped(names: readonly string[], typed: string): string[] {
+  const t = typed.trim().toLowerCase();
+  const rank = (n: string) => {
+    const s = n.toLowerCase();
+    if (!t) return 0;
+    if (s === t) return -1;
+    if (s.startsWith(t)) return 0;
+    if (s.split(/[\s\-/()]+/).some((w) => w.startsWith(t))) return 1;
+    return s.includes(t) ? 2 : 3;
+  };
+  return [...names].sort((a, b) => rank(a) - rank(b) || alpha(a, b));
+}

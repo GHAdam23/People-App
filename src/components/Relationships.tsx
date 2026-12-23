@@ -1,4 +1,4 @@
-import { byName } from '../util';
+import { byTyped } from '../util';
 import { useId, useMemo, useState } from 'react';
 import { acceptSuggestions, setGender, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
@@ -7,7 +7,7 @@ import { birthStart, genderedWord, genderOf, guessType, kinGendered, kinLinks, k
 import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type LooseDate, matchPeople, passedAway, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
 import { confetti } from '../confetti';
-import { Avatar, LooseDateInput, Modal } from './ui';
+import { Avatar, LooseDateInput, Modal, showToast } from './ui';
 
 export interface LinkView {
   rel: Relationship;
@@ -348,7 +348,11 @@ export function LinkForm({ person, onDone, initialStart }: {
       add.push({ name: inv, inverse: t, family, generation: family ? guessType(inv).generation || -guessType(t).generation : 0 });
     }
     if (add.length) setRelationshipTypes([...cur.relationshipTypes, ...add]);
+    const wasPerson = new Set([person, target].filter((p) => p.kind === 'person').map((p) => p.id));
     addRelationship(person.id, target.id, t, inv, toDates(sinceShown, until));
+    // Linked as someone's pet: it's now marked as a pet.
+    const nowPet = getDB().people.find((p) => wasPerson.has(p.id) && p.kind === 'pet');
+    if (nowPet) showToast({ text: `${displayName(nowPet)} is now marked as a pet (Edit → Person / Pet changes it back).`, ms: 7000 });
     onDone();
   };
 
@@ -369,14 +373,16 @@ export function LinkForm({ person, onDone, initialStart }: {
           {self && self.id !== person.id && <button onClick={() => pick(self)}>Me</button>}
         </div>
       )}
-      <datalist id={typeList}>{byName(db.relationshipTypes).map((r) => <option key={r.name} value={r.name} />)}</datalist>
+      {/* Two lists, each ordered by what's typed in its own box ("son" → Son before Godson). */}
+      <datalist id={typeList}>{byTyped(db.relationshipTypes.map((r) => r.name), type).map((n) => <option key={n} value={n} />)}</datalist>
+      <datalist id={`${typeList}-inv`}>{byTyped(db.relationshipTypes.map((r) => r.name), inverse).map((n) => <option key={n} value={n} />)}</datalist>
       <label className="field">
         <span>{`${cap(isAre(targetName))} ${possessive(name)}…`}</span>
         <input value={type} list={typeList} placeholder="e.g. Husband" onChange={(e) => chooseType(e.target.value)} />
       </label>
       <label className="field">
         <span>{`…and ${isAre(name)} ${possessive(targetName)}`}</span>
-        <input value={inverse} list={typeList} placeholder="e.g. Wife (leave blank for one-way)"
+        <input value={inverse} list={`${typeList}-inv`} placeholder="e.g. Wife (leave blank for one-way)"
           onChange={(e) => { setInverse(e.target.value); setInverseTouched(true); }} />
       </label>
       {type.trim() && !known && (

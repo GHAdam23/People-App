@@ -1,5 +1,5 @@
 import type { Database, Lane, Person, RelationshipType } from './types';
-import { kinGeneration, kinInverse, kinWord, parseKin } from './kinship';
+import { kinGeneration, kinInverse, kinWord, parseKin, withLinkedPets } from './kinship';
 import { nowStamp, tidyDetails, uid } from './util';
 import { placeKind, splitCity } from './places';
 
@@ -317,7 +317,8 @@ export function normalize(db: Partial<Database>): Database {
   }
   out.dismissedSuggestions = db.dismissedSuggestions || [];
   out.version = 6;
-  return dedupeNamed(out);
+  // Someone linked as a pet but still marked as a person (added before the link): a pet.
+  return withLinkedPets(dedupeNamed(out));
 }
 
 /**

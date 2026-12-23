@@ -40,6 +40,8 @@ export type DatePrecision = 'day' | 'month' | 'year';
 export interface Person {
   id: string;
   kind: PersonKind;
+  /** person / pet was chosen by hand: a Pet link doesn't change it */
+  kindSetByHand?: boolean;
   species: string; // pets: Dog, Cat…
   /** pets: Yorkshire terrier, Maine coon… */
   breed?: string;

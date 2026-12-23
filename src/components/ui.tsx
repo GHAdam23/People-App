@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { DatePrecision, LabeledValue, Person } from '../types';
-import { formatLooseDate, formatPhone, initials, parseLooseDate, uid, type LooseDate } from '../util';
+import { byTyped, formatLooseDate, formatPhone, initials, parseLooseDate, uid, type LooseDate } from '../util';
 
 /**
  * A dialog. Escape or a click outside never closes it straight away once you've worked in it
@@ -175,7 +175,10 @@ export function ChipPicker<T extends { id: string; name: string; color?: string 
   }, []);
   const matches = props.options.filter(
     (o) => !props.selected.includes(o.id) && o.name.toLowerCase().includes(text.toLowerCase()),
-  ).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  );
+  // What starts with the typed letters first, then the rest (A–Z within each).
+  const order = byTyped(matches.map((o) => o.name), text);
+  matches.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
   return (
     <div className="chip-picker" ref={ref}>
       {props.selected.map((id) => {
