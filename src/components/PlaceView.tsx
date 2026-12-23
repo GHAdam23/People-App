@@ -269,7 +269,7 @@ export function PlacePage({ id }: { id: string }) {
             {(['all', 'overlap', 'current'] as const).map((f) => (
               <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)} disabled={f === 'overlap' && !myStints.length}
                 title={f === 'overlap' ? (kind === 'school' ? 'In your class, or there at the same time as you' : 'There at the same time as you') : undefined}>
-                {f === 'all' ? 'Everyone' : f === 'overlap' ? (kind === 'school' ? 'Your class & overlap' : 'Overlapped with you') : 'Still there'}
+                {f === 'all' ? 'Everyone' : f === 'overlap' ? (kind === 'school' ? 'Your class & overlap' : kind === 'neighborhood' ? 'Your neighbors' : 'Overlapped with you') : 'Still there'}
               </button>
             ))}
           </div>

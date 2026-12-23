@@ -8,14 +8,16 @@ import type { Database, Person, Place, TimelineItem } from './types';
 import { dayNum, displayName, fmtFuzzy, todayISO } from './util';
 
 /** How a kind of place connects people. Custom types are groups people are members of. */
-export type PlaceKind = 'school' | 'work' | 'team' | 'area' | 'group';
+export type PlaceKind = 'school' | 'work' | 'team' | 'neighborhood' | 'area' | 'group';
 
 export function placeKind(type?: string): PlaceKind {
   const t = (type || '').toLowerCase();
   if (/school|college|university|academy|seminary|preschool|kindergarten|class/.test(t)) return 'school';
   if (/work|employer|company|job|office|business|firm/.test(t)) return 'work';
   if (/team|league|squad|band|choir/.test(t)) return 'team';
-  if (/city|town|neighbo|country|state|county|village|area|region/.test(t)) return 'area';
+  // Where people live near each other: those there at the same time are neighbors.
+  if (/neighbo|subdivision|apartment|condo|townhome|street|block|building|dorm|residence hall/.test(t)) return 'neighborhood';
+  if (/city|town|country|state|county|village|area|region/.test(t)) return 'area';
   return 'group';
 }
 
@@ -24,6 +26,7 @@ export const ROLES: Record<PlaceKind, string[]> = {
   school: ['Student', 'Teacher', 'Coach', 'Staff'],
   work: ['Employee', 'Manager', 'Owner', 'Intern', 'Contractor', 'Volunteer'],
   team: ['Player', 'Coach', 'Member'],
+  neighborhood: ['Resident', 'Owner', 'Renter', 'Landlord'],
   area: ['Resident'],
   group: ['Member', 'Leader', 'Volunteer', 'Staff'],
 };
@@ -42,6 +45,7 @@ export function guessPlaceType(name: string, types: string[]): string {
   if (/\b(school|high|elementary|middle|academy|preschool|kindergarten|montessori|prep)\b/.test(n)) return pick('School');
   if (/\b(church|parish|chapel|cathedral|synagogue|temple|mosque|ministries|fellowship)\b/.test(n)) return pick('Church');
   if (/\b(inc|llc|ltd|corp|corporation|company|co\.|group inc|hospital|clinic|bank|store|restaurant|agency|services|partners|associates|technologies|labs?)\b/.test(n)) return pick('Workplace');
+  if (/\b(neighbou?rhood|subdivision|apartments|condos|townhomes|street|avenue|road|lane|drive|court|boulevard)\b/.test(n)) return pick('Neighborhood');
   if (/\b(team|league|fc|united|club)\b/.test(n)) return /\bclub\b/.test(n) ? pick('Club') : pick('Team');
   if (splitCity(name).region || splitCity(name).country) return pick('City');
   return '';
@@ -132,6 +136,7 @@ export type Connection = {
 const SEARCH_GROUP: Record<string, string> = {
   Classmate: 'classmate', Schoolmate: 'schoolmate', Coworker: 'coworker', Teammate: 'teammate',
   Teacher: 'teacher', Student: 'student', Coach: 'coach', Staff: 'staff', 'Fellow member': 'member',
+  Neighbor: 'neighbor', Landlord: 'landlord', Tenant: 'tenant',
 };
 
 /** What `b` is to `a` through one pair of entries at the same place, or null if nothing. */
@@ -157,10 +162,14 @@ function connect(place: Place, a: TimelineItem, b: TimelineItem): Omit<Connectio
     else word = 'Coworker'; // staff with staff, a student worker with the people they work with
   } else if (kind === 'work') word = 'Coworker';
   else if (kind === 'team') word = /coach/i.test(b.role || '') && !/coach/i.test(a.role || '') ? 'Coach' : 'Teammate';
+  else if (kind === 'neighborhood') {
+    const la = /landlord|manager/i.test(a.role || ''), lb = /landlord|manager/i.test(b.role || '');
+    word = lb && !la ? 'Landlord' : la && !lb ? 'Tenant' : 'Neighbor';
+  }
   return { word, current, from, to, cohort: a.cohort && a.cohort === b.cohort ? a.cohort : undefined };
 }
 
-const RANK = ['Classmate', 'Teacher', 'Coach', 'Teammate', 'Coworker', 'Schoolmate', 'Student', 'Staff', 'Fellow member'];
+const RANK = ['Classmate', 'Teacher', 'Coach', 'Teammate', 'Coworker', 'Neighbor', 'Landlord', 'Tenant', 'Schoolmate', 'Student', 'Staff', 'Fellow member'];
 
 /**
  * How two people were connected at each place. Someone can hold two roles at one place (a student
@@ -255,11 +264,12 @@ export type ConnectionQuery = { word: string; when: 'any' | 'current' | 'past'; 
 const Q_WORDS: Record<string, string> = {
   classmate: 'classmate', schoolmate: 'schoolmate', coworker: 'coworker', 'co-worker': 'coworker', colleague: 'coworker',
   teammate: 'teammate', teacher: 'teacher', coach: 'coach', student: 'student', staff: 'staff', member: 'member', 'fellow member': 'member',
+  neighbor: 'neighbor', neighbour: 'neighbor', landlord: 'landlord', tenant: 'tenant',
 };
 /** `extended`: also students / staff / members (for "Sarah's students", where it can't mean a role). */
 export function parseConnectionQuery(text: string, extended = false): { q: ConnectionQuery | null; rest: string } {
   const re = extended
-    ? /\b(?:(current|present|now|past|former|old|ex)\s+)?(classmate|schoolmate|co-?worker|colleague|teammate|teacher|coach|student|staff|member|fellow member)s?\b(?:\s+(?:from|in|during|between)?\s*(\d{4})(?:\s*(?:-|–|to|through)\s*(\d{4}|now|present))?)?/i
+    ? /\b(?:(current|present|now|past|former|old|ex)\s+)?(classmate|schoolmate|co-?worker|colleague|teammate|teacher|coach|student|staff|member|fellow member|neighbou?r|landlord|tenant)s?\b(?:\s+(?:from|in|during|between)?\s*(\d{4})(?:\s*(?:-|–|to|through)\s*(\d{4}|now|present))?)?/i
     : /\b(?:(current|present|now|past|former|old|ex)\s+)?(classmate|schoolmate|co-?worker|colleague|teammate|teacher|coach)s?\b(?:\s+(?:from|in|during|between)?\s*(\d{4})(?:\s*(?:-|–|to|through)\s*(\d{4}|now|present))?)?/i;
   const m = text.match(re);
   if (!m) return { q: null, rest: text };

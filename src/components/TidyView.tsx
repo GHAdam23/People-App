@@ -16,6 +16,7 @@ import { showToast } from './ui';
 const LINK_KINDS: Record<string, string> = {
   classmate: 'School', schoolmate: 'School', 'school friend': 'School', coworker: 'Workplace', 'co-worker': 'Workplace',
   colleague: 'Workplace', teammate: 'Team', 'church friend': 'Church', 'club member': 'Club',
+  neighbor: 'Neighborhood', neighbour: 'Neighborhood', 'next-door neighbor': 'Neighborhood',
 };
 /** Tag categories whose tags are really places. */
 const PLACEY_CATEGORY = /school|educat|college|employ|work|job|career|church|club|team|sport|group|org/i;

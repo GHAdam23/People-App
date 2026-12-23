@@ -85,7 +85,7 @@ function memories(db: Database): { today: Memory[]; week: Memory[] } {
     else if (it.placeId) {
       const place = db.places.find((x) => x.id === it.placeId);
       const k = placeKind(place?.type);
-      push(it.id, it.start, !place?.type || k === 'area' ? `${who} moved to ${label}`
+      push(it.id, it.start, !place?.type || k === 'area' || k === 'neighborhood' ? `${who} moved to ${label}`
         : `${who} started at ${place.name}${it.role ? ` (${it.role.toLowerCase()})` : ''}`, [p]);
     }
   }

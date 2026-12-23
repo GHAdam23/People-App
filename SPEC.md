@@ -489,6 +489,16 @@ Miscellaneous
 - [x] Calendar: weddings and engagements are one occasion per **couple**; different couples married on the same day are listed separately (and other life events on the same day are per person)
 - [x] Family bubbles and households use the **birth / maiden name** wherever it is in someone's earlier names (it used to read only the first earlier name, so a maiden name added after another entry was missed)
 
+### Version 3.12 — done (Dec 2026)
+- [x] **Neighborhoods**: a new kind of place for where people live near each other. Types containing neighborhood, subdivision, apartment, condo, townhome, street, block, building or dorm count; "Neighborhood" was already in the list. Names like "Maple Street", "Oak Ridge Apartments" or "Elm Court" guess it
+  - Roles: Resident (default), Owner, Renter, Landlord
+  - People there at the same time are **Neighbors**, or past neighbors when one has moved out, worked out like coworkers. No overlap, no connection. A Landlord (or manager) is "Landlord" to the residents, and they are "Tenant" to them
+  - The badge on a person's page reads "Neighbor at Maple Street (2016–2017)"; the place page's filter reads "Your neighbors"
+  - Search: "my neighbors", "my past neighbors", "my current neighbors", "Sarah's neighbors", "my landlord"
+  - On the dashboard, someone starting at a neighborhood "moved to" it, like a city
+  - Tidy up offers to turn "Neighbor" relationship links into a neighborhood place
+  - Cities stay as before: living in the same city connects no one
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)
