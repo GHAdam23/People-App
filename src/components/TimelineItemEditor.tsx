@@ -166,7 +166,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
         )}
         {lane.kind === 'locations' && (
           <div className="field full stint-fields">
-            <span>Role there{placeKindNow === 'area' ? ' (optional)' : ''} {placeNow && <a className="small" href={`#/place/${placeNow.id}`} onClick={onClose}>· open {placeNow.name} →</a>}</span>
+            <span>Role there{placeKindNow === 'area' || placeKindNow === 'neighborhood' ? ' (optional)' : ''} {placeNow && <a className="small" href={`#/place/${placeNow.id}`} onClick={onClose}>· open {placeNow.name} →</a>}</span>
             <div className="row wrap">
               <input value={role} list={`${listId}-roles`} placeholder={`e.g. ${roleOptions.slice(0, 2).join(', ')}`} onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
               <datalist id={`${listId}-roles`}>{roleOptions.map((r) => <option key={r} value={r} />)}</datalist>
