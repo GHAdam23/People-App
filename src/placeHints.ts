@@ -110,11 +110,17 @@ export function areaPlaces(db: Database): Place[] {
  * People with nothing tying them in: no link to anyone, no place, group or tag on their timeline.
  * You aren't counted, and neither is anyone set aside with "Fine as is".
  */
-export function unlinkedPeople(db: Database): Person[] {
-  const dismissed = new Set(db.dismissedTidy || []);
+/** Everyone linked to someone, or in a circle or tag (or named in someone's life event). */
+export function connectedIds(db: Database): Set<string> {
   const tied = new Set<string>();
   for (const r of db.relationships) { tied.add(r.fromId); tied.add(r.toId); }
   for (const t of db.timeline) if (t.placeId || t.tagId || t.withId) { tied.add(t.personId); if (t.withId) tied.add(t.withId); }
+  return tied;
+}
+
+export function unlinkedPeople(db: Database): Person[] {
+  const dismissed = new Set(db.dismissedTidy || []);
+  const tied = connectedIds(db);
   return db.people
     .filter((p) => p.id !== db.selfId && !tied.has(p.id) && !dismissed.has(`float:${p.id}`))
     .sort((a, b) => displayName(a).localeCompare(displayName(b)));

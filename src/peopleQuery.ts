@@ -25,5 +25,5 @@ export function useQuery(): Query {
 /** How many filters (besides the search text) are on. */
 export function filterCount(q: Query): number {
   return [q.tagIds.length, q.placeIds.length, q.eventTypes.length, q.relTypes.length, q.roles?.length, q.flagged, q.from || q.to,
-    q.birthdayMonth, q.hasPhoto !== 'any', q.met !== 'any', q.kind !== 'any', (q.living || 'any') !== 'any'].filter(Boolean).length;
+    q.birthdayMonth, q.hasPhoto !== 'any', q.met !== 'any', q.kind !== 'any', (q.living || 'any') !== 'any', q.unconnected].filter(Boolean).length;
 }

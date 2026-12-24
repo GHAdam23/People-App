@@ -1,8 +1,10 @@
 /**
- * Places & groups: schools, workplaces, churches, clubs, teams… Someone's time at a place is a
- * timeline entry on the Locations lane with a role (Student, Employee…) and, at schools, a class
- * year. Classmates, coworkers and teammates are worked out from those entries — who was at the
- * same place, in what role, at the same time — instead of being linked one by one.
+ * Circles: locations (cities, neighborhoods), schools, workplaces and groups (churches, clubs,
+ * teams). In the data each is a Place; someone's time at one is a timeline entry with a role
+ * (Student, Employee…) and, at schools, a class year. It's drawn in the lane for its kind —
+ * Locations, Education, Employment or Groups. Neighbors, classmates, coworkers and teammates are
+ * worked out from those entries — who was there, in what role, at the same time — instead of
+ * being linked one by one.
  */
 import type { Database, Person, Place, TimelineItem } from './types';
 import { dayNum, displayName, fmtFuzzy, todayISO } from './util';
@@ -10,8 +12,13 @@ import { dayNum, displayName, fmtFuzzy, todayISO } from './util';
 /** How a kind of place connects people. Custom types are groups people are members of. */
 export type PlaceKind = 'school' | 'work' | 'team' | 'neighborhood' | 'area' | 'group';
 
+/** Kinds chosen for custom types in Tags & types ("Hospital" → work), by type name in lower case. */
+let typeKinds: Record<string, PlaceKind> = {};
+export function setPlaceTypeKinds(m?: Record<string, PlaceKind>) { typeKinds = m || {}; }
+
 export function placeKind(type?: string): PlaceKind {
   const t = (type || '').toLowerCase();
+  if (typeKinds[t]) return typeKinds[t];
   if (/school|college|university|academy|seminary|preschool|kindergarten|class/.test(t)) return 'school';
   if (/work|employer|company|job|office|business|firm/.test(t)) return 'work';
   if (/team|league|squad|band|choir/.test(t)) return 'team';
@@ -392,3 +399,26 @@ export function fillK12Cohorts(db: Database, personIds?: string[]): Database {
 /** A city, town, state… — typed so, or untyped with a name that reads like one ("Duluth MN"). */
 export const isAreaPlace = (p: { name: string; type?: string }) =>
   placeKind(p.type) === 'area' || (!p.type && (!!splitCity(p.name).region || !!splitCity(p.name).country));
+
+/** The four timeline lanes for time at a circle. */
+export type CircleLane = 'lane-locations' | 'lane-education' | 'lane-employment' | 'lane-groups';
+export const CIRCLE_LANES: { id: CircleLane; name: string; one: string; kinds: PlaceKind[]; type: string }[] = [
+  { id: 'lane-locations', name: 'Locations', one: 'Location', kinds: ['area', 'neighborhood'], type: 'City' },
+  { id: 'lane-education', name: 'Education', one: 'School', kinds: ['school'], type: 'School' },
+  { id: 'lane-employment', name: 'Employment', one: 'Workplace', kinds: ['work'], type: 'Workplace' },
+  { id: 'lane-groups', name: 'Groups', one: 'Group', kinds: ['team', 'group'], type: 'Group' },
+];
+export const isCircleLane = (id?: string): id is CircleLane => CIRCLE_LANES.some((l) => l.id === id);
+export const laneOfKind = (k: PlaceKind): CircleLane => CIRCLE_LANES.find((l) => l.kinds.includes(k))!.id;
+/** The lane a place's entries are drawn in. An untyped place that reads like a city is a location; otherwise a group. */
+export const laneOfPlace = (p?: { name: string; type?: string }): CircleLane =>
+  !p ? 'lane-groups' : !p.type && isAreaPlace(p) ? 'lane-locations' : laneOfKind(placeKind(p.type));
+/** The kind each lane's choice in Tags & types stands for. */
+export const KIND_OF_LANE: Record<CircleLane, PlaceKind> = { 'lane-locations': 'area', 'lane-education': 'school', 'lane-employment': 'work', 'lane-groups': 'group' };
+export const CIRCLE_ICON: Record<string, string> = { 'lane-locations': '📍', 'lane-education': '🎓', 'lane-employment': '💼', 'lane-groups': '👥' };
+
+/** Where you met someone: the circle that their old "Place met" became (noted "Where you met"). */
+export function metAtName(db: { timeline: TimelineItem[]; places: Place[] }, personId: string): string {
+  const it = db.timeline.find((t) => t.personId === personId && t.placeId && t.note === 'Where you met');
+  return (it && db.places.find((p) => p.id === it.placeId)?.name) || '';
+}

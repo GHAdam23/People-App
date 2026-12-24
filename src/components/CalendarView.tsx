@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useDB } from '../store';
-import { kinLinks } from '../kinship';
+import { divorcedPair, kinLinks, kinOf } from '../kinship';
 import type { Database, Person } from '../types';
 import { dayNum, displayName, download, fromDayNum, passedAway, todayISO } from '../util';
 import { Avatar } from './ui';
@@ -26,6 +26,8 @@ export interface Occasion {
   label: string; // "Wedding", "Birthday"
   /** birthdays: the year they passed away (later birthdays read "would have turned") */
   diedYear?: number;
+  /** anniversaries stop on this day: a wedding at the divorce, an engagement at the wedding */
+  until?: string;
   people: Person[];
 }
 
@@ -94,6 +96,24 @@ export function occasions(db: Database): Occasion[] {
     if (!a || !b) continue;
     add('Wedding', r.start, a, b);
   }
+  // A wedding's anniversaries end at the divorce (or when the marriage ended); an engagement's at the wedding.
+  const startOf = (o: Occasion) => `${o.year}-${String(o.month).padStart(2, '0')}-${String(o.day).padStart(2, '0')}`;
+  for (const o of groups.values()) {
+    if (o.kind !== 'anniversary' || o.people.length !== 2) continue;
+    const [a, b] = o.people.map((p) => p.id);
+    if (o.label === 'Wedding' && divorcedPair(db, a, b)) {
+      const ev = db.timeline.find((t) => /divorc|separat/i.test(t.eventType || '') && t.start
+        && ((t.personId === a && (!t.withId || t.withId === b)) || (t.personId === b && (!t.withId || t.withId === a))));
+      const link = db.relationships.find((r) => ((r.fromId === a && r.toId === b) || (r.fromId === b && r.toId === a))
+        && ['spouse', 'partner', 'exspouse'].includes(kinOf(db, r.type) || '') && r.end && r.end !== 'present');
+      // No date known: the wedding stays on its own day, with no yearly anniversaries.
+      o.until = ev?.start || link?.end || startOf(o);
+    }
+    if (o.label === 'Engagement') {
+      const wed = [...groups.values()].find((w) => w.label === 'Wedding' && w.people.length === 2 && w.people.every((p) => o.people.includes(p)));
+      if (wed) o.until = startOf(wed);
+    }
+  }
   // An anniversary after one of the couple passed away counts as remembering them.
   for (const o of groups.values()) {
     if (o.kind !== 'anniversary') continue;
@@ -132,6 +152,7 @@ export function occursIn(o: Occasion, year: number, show?: Show): boolean {
   if (show && !show.memorial && o.diedYear && year > o.diedYear && (o.kind === 'birthday' || o.kind === 'anniversary')) return false;
   if (o.kind === 'birthday') return !show || show.birthday;
   if (n === 0) return !show || show.events;
+  if (o.until && inYear(o, year) >= o.until) return false;
   return !show || show[o.kind];
 }
 
@@ -168,11 +189,12 @@ function toIcs(list: Occasion[]): string {
     // First repeat: the first anniversary (the birthday itself for birthdays).
     const y = o.year === null ? 2000 : o.kind === 'birthday' ? o.year : o.year + 1;
     const start = inYear(o, y).replace(/-/g, '');
+    if (o.until && inYear(o, y) >= o.until) continue; // ended before the first anniversary
     const next = fromDayNum(dayNum(inYear(o, y)) + 1).replace(/-/g, '');
     const title = o.kind === 'birthday' ? `${names(o.people)}’s birthday${o.year ? ` (born ${o.year})` : ''}`
       : `${names(o.people)} — ${o.label}${o.year ? ` (${o.year})` : ''}`;
     lines.push('BEGIN:VEVENT', `UID:${o.kind}-${o.people.map((p) => p.id).join('-')}-${start}@people-app`, `DTSTAMP:${stamp}`,
-      `DTSTART;VALUE=DATE:${start}`, `DTEND;VALUE=DATE:${next}`, 'RRULE:FREQ=YEARLY',
+      `DTSTART;VALUE=DATE:${start}`, `DTEND;VALUE=DATE:${next}`, `RRULE:FREQ=YEARLY${o.until ? `;UNTIL=${fromDayNum(dayNum(o.until) - 1).replace(/-/g, '')}` : ''}`,
       `SUMMARY:${title.replace(/[,;]/g, '\\$&')}`, 'TRANSP:TRANSPARENT', 'END:VEVENT');
   }
   lines.push('END:VCALENDAR');

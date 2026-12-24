@@ -14,13 +14,16 @@ export function openCompareTimelines(ids: string[]) {
 /** One colour per person: distinct on light and dark, and told apart by more than hue alone (labels carry the name). */
 const COLORS = ['#2f6fdf', '#e0573b', '#22936a', '#9a5ad6', '#c98a0c', '#1597ad', '#d6458f', '#6f8a1f', '#a0522d', '#4b5bd6', '#d1495b', '#3d8f8f'];
 
-type LaneKey = 'life' | 'events' | 'places' | 'people' | 'tags';
+type LaneKey = 'life' | 'events' | 'lane-locations' | 'lane-education' | 'lane-employment' | 'lane-groups' | 'people' | 'tags';
 const LANES: { key: LaneKey; name: string }[] = [
   { key: 'life', name: 'Lifetimes' },
   { key: 'events', name: 'Life events' },
-  { key: 'places', name: 'Places' },
+  { key: 'lane-locations', name: 'Locations' },
+  { key: 'lane-education', name: 'Education' },
+  { key: 'lane-employment', name: 'Employment' },
+  { key: 'lane-groups', name: 'Groups' },
   { key: 'people', name: 'Relationships' },
-  { key: 'tags', name: 'Tags & groups' },
+  { key: 'tags', name: 'Tags' },
 ];
 
 interface Bar { key: string; personId: string; lane: LaneKey; s: number; e: number; point: boolean; label: string; detail: string }
@@ -43,7 +46,7 @@ function barsFor(db: Database, p: Person, today: number): Bar[] {
   for (const it of db.timeline) {
     if (it.personId !== p.id || !it.start || it.eventType === 'Passed away' && out.some((x) => x.lane === 'life')) continue;
     const lane = laneOfItem(db, it);
-    const key: LaneKey = it.laneId === 'lane-events' ? 'events' : lane === 'lane-locations' ? 'places' : 'tags';
+    const key: LaneKey = it.laneId === 'lane-events' ? 'events' : it.placeId ? lane as LaneKey : 'tags';
     out.push(toBar(db, it, key, p, who));
   }
   for (const b of relationshipBars(db, p)) {
@@ -138,7 +141,7 @@ export function CompareTimelines({ ids, onClose }: { ids: string[]; onClose: () 
       </div>
       <div className="row wrap cmp-tools">
         <span className="muted small">Show:</span>
-        {LANES.map((l) => (
+        {LANES.filter((l) => l.key === 'life' || all.some((b) => b.lane === l.key)).map((l) => (
           <label key={l.key} className="check small"><input type="checkbox" checked={!lanesOff.has(l.key)} onChange={() => toggleLane(l.key)} /> {l.name}</label>
         ))}
         <span className="spacer" />
@@ -175,7 +178,7 @@ export function CompareTimelines({ ids, onClose }: { ids: string[]; onClose: () 
           ))}
         </div>
       </div>
-      {!all.length && <p className="muted">None of them has anything dated yet — add birthdays, places or life events with dates.</p>}
+      {!all.length && <p className="muted">None of them has anything dated yet — add birthdays, schools, workplaces, locations or life events with dates.</p>}
     </Modal>
   );
 }

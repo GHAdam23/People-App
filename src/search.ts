@@ -3,6 +3,7 @@ import { birthMonth, dayNum, overlaps, passedAway, previousNamesText } from './u
 import { genderOf, inferKinWord, parseKin } from './kinship';
 import { FAMILY_WORDS, parseNatural } from './nlsearch';
 import { yourFamily } from './components/FamilyView';
+import { connectedIds } from './placeHints';
 import { connectionSearchText, matchesConnection, parseConnectionQuery, stintsText } from './places';
 
 const familyCache = new WeakMap<Database, Map<string, string>>();
@@ -46,6 +47,8 @@ export interface Query {
   kind: 'any' | 'person' | 'pet';
   /** living, or remembered (passed away) */
   living: 'any' | 'living' | 'remembered';
+  /** only people with no link to anyone and no circle or tag */
+  unconnected?: boolean;
 }
 
 export const emptyQuery = (): Query => ({
@@ -70,7 +73,7 @@ export function isEmptyQuery(q: Query) {
   return (
     !q.text.trim() && !q.tagIds.length && !q.placeIds.length && !q.eventTypes.length &&
     !q.flagged && !q.relTypes.length && !q.roles?.length && !q.from && !q.to && !q.birthdayMonth && q.hasPhoto === 'any' &&
-    q.met === 'any' && q.kind === 'any' && q.living === 'any'
+    q.met === 'any' && q.kind === 'any' && q.living === 'any' && !q.unconnected
   );
 }
 
@@ -92,7 +95,7 @@ export function personText(p: Person, db: Database): string {
   const lv = (xs: { label: string; value: string }[]) => xs.map((x) => `${x.label} ${x.value}`).join(' ');
   const items = db.timeline.filter((t) => t.personId === p.id);
   return [
-    p.title, p.firstName, p.middleName, p.lastName, p.suffix, previousNamesText(p), p.nickname, p.species, p.breed || '', p.placeMet, p.notes,
+    p.title, p.firstName, p.middleName, p.lastName, p.suffix, previousNamesText(p), p.nickname, p.species, p.breed || '', p.notes,
     lv(p.phones), lv(p.emails), lv(p.addresses), lv(p.favorites), lv(p.customFields), lv(p.links || []),
     p.attachments.map((a) => a.name).join(' '),
     p.kind === 'pet' ? 'pet pets animal' : '',
@@ -129,9 +132,8 @@ export function runQuery(db: Database, q: Query): Hit[] {
   const to = expandDate(q.to, 'end') ?? Infinity;
   const hasRange = from !== -Infinity || to !== Infinity;
   const timelineFilters = q.tagIds.length || q.placeIds.length || q.eventTypes.length;
-  // A location also matches the people whose "Place met" is that location (it has no dates).
-  const placeNames = new Set(db.places.filter((p) => q.placeIds.includes(p.id)).map((p) => p.name.trim().toLowerCase()));
 
+  const tied = q.unconnected ? connectedIds(db) : new Set<string>();
   const byPerson = new Map<string, TimelineItem[]>();
   for (const t of db.timeline) {
     const arr = byPerson.get(t.personId);
@@ -161,6 +163,7 @@ export function runQuery(db: Database, q: Query): Hit[] {
       connItems = db.timeline.filter((t) => t.personId === p.id && cs.some((c) => c.placeId === t.placeId));
     }
     if (q.flagged && !p.listIds.includes('list-flagged')) continue;
+    if (q.unconnected && (p.id === db.selfId || tied.has(p.id))) continue;
     if (q.hasPhoto === 'yes' && !p.photo) continue;
     if (q.hasPhoto === 'no' && p.photo) continue;
     if (q.met === 'yes' && !p.met) continue;
@@ -184,8 +187,7 @@ export function runQuery(db: Database, q: Query): Hit[] {
     if (timelineFilters) {
       // Each kind of filter must be met by at least one item inside the date range.
       const tagOk = !q.tagIds.length || own.some((t) => t.tagId && q.tagIds.includes(t.tagId) && inRange(t));
-      const placeOk = !q.placeIds.length || own.some((t) => t.placeId && q.placeIds.includes(t.placeId) && inRange(t))
-        || (!(hasRange && q.dateField === 'timeline') && !!p.placeMet && placeNames.has(p.placeMet.trim().toLowerCase()));
+      const placeOk = !q.placeIds.length || own.some((t) => t.placeId && q.placeIds.includes(t.placeId) && inRange(t));
       const evOk = !q.eventTypes.length || own.some((t) => t.eventType && q.eventTypes.includes(t.eventType) && inRange(t));
       if (!(tagOk && placeOk && evOk)) continue;
       items = own.filter(

@@ -1,7 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { birthStart, withLinkedPets, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
-import { fillK12Cohorts, guessPlaceType, isAreaPlace, isK12, isStudent, placeKind, splitCity } from './places';
+import { CIRCLE_LANES, type CircleLane, KIND_OF_LANE, setPlaceTypeKinds, fillK12Cohorts, guessPlaceType, isAreaPlace, laneOfKind, isK12, isStudent, placeKind, splitCity } from './places';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { dedupeDetails, nowStamp, uid } from './util';
 
@@ -219,30 +219,41 @@ export function addPersonTag(personId: string, tagName: string, categoryId?: str
 }
 
 /** Remove every period of a tag from one person. */
-export function removePersonTag(personId: string, tagId: string): TimelineItem[] {
-  let removed: TimelineItem[] = [];
+/**
+ * Take a tag off one person. If nobody else has it, it leaves the list of tags too (returned as
+ * `tag`, so Undo can put it back). Circles are never removed this way: one can sit empty.
+ */
+export function removePersonTag(personId: string, tagId: string): TimelineItem[] & { tag?: Tag } {
+  let removed: TimelineItem[] & { tag?: Tag } = [];
   update((db) => {
     removed = db.timeline.filter((t) => t.personId === personId && t.tagId === tagId);
     const ids = removed.map((t) => t.id);
+    const timeline = db.timeline.filter((t) => !ids.includes(t.id));
+    const last = !timeline.some((t) => t.tagId === tagId) ? db.tags.find((t) => t.id === tagId) : undefined;
+    if (last) removed.tag = last;
     return {
       ...db,
-      timeline: db.timeline.filter((t) => !ids.includes(t.id)),
+      timeline,
+      tags: last ? db.tags.filter((t) => t.id !== tagId) : db.tags,
       people: touch(db, personId),
-      deleted: markDeleted(db, ids),
+      deleted: markDeleted(db, last ? [...ids, tagId] : ids),
     };
   });
   return removed;
 }
 
 /** Put back timeline entries that were just removed (the "Undo" on a toast). */
-export function restoreTimelineItems(items: TimelineItem[]) {
+export function restoreTimelineItems(items: TimelineItem[] & { tag?: Tag }) {
   if (!items.length) return;
+  const tag = items.tag;
   update((db) => {
     const ids = new Set(items.map((t) => t.id));
     const deleted = { ...db.deleted };
     ids.forEach((id) => delete deleted[id]);
+    if (tag) delete deleted[tag.id];
     return {
       ...db,
+      tags: tag && !db.tags.some((t) => t.id === tag.id) ? [...db.tags, tag] : db.tags,
       timeline: [...db.timeline.filter((t) => !ids.has(t.id)), ...items],
       people: touch(db, ...new Set(items.map((t) => t.personId))),
       deleted,
@@ -283,7 +294,7 @@ export function withGender(db: Database, personId: string, gender: 'f' | 'm' | '
   };
 }
 export function setGender(personId: string, gender: 'f' | 'm' | 'x' | undefined) {
-  update((db) => withGender(db, personId, gender));
+  update((db) => { const d = withGender(db, personId, gender); return { ...d, people: d.people.map((p) => (p.id === personId ? { ...p, genderSetByHand: true } : p)) }; });
 }
 
 /** Add inferred family links (both directions), and any new relationship words, as one undo step. */
@@ -579,11 +590,17 @@ export function deletePlace(id: string) {
   });
 }
 
-/** A location in someone's tag list (undated until dates are typed; dated ones are on the Location lane). */
-export function addPersonPlace(personId: string, name: string): string {
+/**
+ * A circle in someone's list (undated until dates are typed). A new one gets a type that fits the
+ * lane it was added under: its name's guess if that's the same lane, else the lane's own type.
+ */
+export function addPersonPlace(personId: string, name: string, lane?: CircleLane): string {
   const n = name.trim();
   if (!n) return '';
-  const place = addPlace(n);
+  const guess = guessPlaceType(n, getDB().placeTypes || []);
+  const want = CIRCLE_LANES.find((l) => l.id === lane);
+  const place = getDB().places.find((p) => p.name.toLowerCase() === n.toLowerCase())
+    || addPlaceOfType(n, want && (!guess || laneOfKind(placeKind(guess)) !== want.id) ? want.type : guess || undefined);
   update((db) => {
     if (db.timeline.some((t) => t.personId === personId && t.placeId === place.id)) return db;
     return {
@@ -617,8 +634,15 @@ export function tagPeople(personIds: string[], tagId: string) {
 }
 
 /** A new tag category (Employment, Schools…): its tags get their own lane on the timeline. */
-export function addTagCategory(name: string): Lane {
+export function addTagCategory(name: string): Lane | null {
   const n = name.trim();
+  // "Employment", "Schools", "Locations"…: those are lanes of circles already, not tag categories.
+  const builtIn = getDB().lanes.find((l) => l.builtIn && l.kind !== 'tags' && l.name.trim().toLowerCase() === n.toLowerCase())
+    || (/^(schools?|jobs?|work(places?)?|employers?|churches|clubs|teams|homes?|cities|places)$/i.test(n) ? { name: n } : undefined);
+  if (builtIn) {
+    alert(`“${n}” has its own lane already (Locations, Education, Employment or Groups). Add schools, workplaces, groups and homes with “+ Add to timeline”, or on Circles.`);
+    return null;
+  }
   const existing = getDB().lanes.find((l) => l.kind === 'tags' && l.name.trim().toLowerCase() === n.toLowerCase());
   if (existing) return existing;
   const lane: Lane = { id: uid(), name: n, kind: 'tags', builtIn: false };
@@ -986,7 +1010,11 @@ export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates
     if (!result.changed && !newPeople.length) return db;
     const deleted = { ...db.deleted };
     dropItems.forEach((id) => { deleted[id] = nowStamp(); });
+    // A tag taken off its last person leaves the tag list too (circles can sit empty).
+    const was = new Set(timeline.filter((t) => dropItems.has(t.id) && t.tagId).map((t) => t.tagId!));
     timeline = timeline.filter((t) => !dropItems.has(t.id));
+    const orphan = new Set([...was].filter((id) => !timeline.some((t) => t.tagId === id) && !newItems.some((t) => t.tagId === id)));
+    if (orphan.size) { tags = tags.filter((t) => !orphan.has(t.id)); orphan.forEach((id) => { deleted[id] = nowStamp(); }); }
     if (linkTo && newPeople.length) people = people.map((x) => (x.id === linkTo.personId ? { ...x, updatedAt: nowStamp() } : x));
     return withBatch(withLinkedPets({
       ...db, tags, places, deleted,
@@ -1024,6 +1052,18 @@ export function addPlaceOfType(name: string, type?: string): Place {
 export function setPlaceTypes(types: string[]) {
   update((db) => ({ ...db, placeTypes: [...new Set(types.map((t) => t.trim()).filter(Boolean))] }));
 }
+/** Which lane a circle type is drawn in (Education, Employment, Groups or Locations); a built-in type's own lane clears it. */
+export function setPlaceTypeLane(type: string, lane: CircleLane) {
+  update((db) => {
+    const key = type.trim().toLowerCase();
+    const m = { ...(db.placeTypeKinds || {}) };
+    delete m[key];
+    setPlaceTypeKinds(m);
+    if (laneOfKind(placeKind(type)) !== lane) m[key] = KIND_OF_LANE[lane];
+    setPlaceTypeKinds(db.placeTypeKinds);
+    return { ...db, placeTypeKinds: m };
+  });
+}
 /** Rename a kind of place everywhere it's used. */
 export function renamePlaceType(oldName: string, newName: string) {
   const n = newName.trim();
@@ -1031,6 +1071,8 @@ export function renamePlaceType(oldName: string, newName: string) {
   update((db) => ({
     ...db,
     placeTypes: (db.placeTypes || []).map((t) => (t === oldName ? n : t)),
+    placeTypeKinds: db.placeTypeKinds?.[oldName.toLowerCase()]
+      ? Object.fromEntries(Object.entries(db.placeTypeKinds).map(([k, v]) => [k === oldName.toLowerCase() ? n.toLowerCase() : k, v])) : db.placeTypeKinds,
     places: db.places.map((p) => (p.type === oldName ? { ...p, type: n, updatedAt: nowStamp() } : p)),
   }));
 }
@@ -1131,7 +1173,11 @@ export function convertLinksToPlace(relIds: string[], placeId: string, role: str
 
 /** Tidy: a tag that is really a place (a school, an employer) becomes one, keeping every period. */
 export function convertTagToPlace(tagId: string, type: string, role: string) {
-  update((db) => {
+  update((db) => tagToPlaceIn(db, tagId, type, role));
+}
+
+function tagToPlaceIn(db: Database, tagId: string, type: string, role: string): Database {
+  {
     const tag = db.tags.find((t) => t.id === tagId);
     if (!tag) return db;
     let places = db.places;
@@ -1149,11 +1195,33 @@ export function convertTagToPlace(tagId: string, type: string, role: string) {
       people: touch(db, ...new Set(moved.map((t) => t.personId))),
       deleted: markDeleted(db, [tagId]),
     };
-  });
+  }
 }
 
 export function dismissTidy(key: string) {
   update((db) => ({ ...db, dismissedTidy: [...new Set([...(db.dismissedTidy || []), key])] }));
+}
+
+/** Tidy → Dismissed → "Ask again": forget a No / Skip / Fine as is / Don't know answer. */
+export function askAgain(key: string) {
+  update((db) => ({
+    ...db,
+    dismissedTidy: (db.dismissedTidy || []).filter((k) => k !== key),
+    dismissedSuggestions: (db.dismissedSuggestions || []).filter((k) => k !== key),
+    unsureSuggestions: (db.unsureSuggestions || []).filter((k) => k !== key),
+  }));
+}
+
+/**
+ * An old tag category that's really a circle lane ("Employment", "Schools", "Churches"): each of its
+ * tags becomes a circle of that kind (dates kept), then the empty category goes.
+ */
+export function convertCategoryToCircles(catId: string, type: string, role: string) {
+  update((db) => {
+    let out = db;
+    for (const t of db.tags.filter((x) => x.categoryId === catId)) out = tagToPlaceIn(out, t.id, type, role);
+    return { ...out, lanes: out.lanes.filter((l) => l.id !== catId), deleted: markDeleted(out, [catId]) };
+  });
 }
 
 /** Several "don't ask again" answers at once (one undo step). */
@@ -1194,4 +1262,70 @@ export function setPlaceWhere(placeId: string, city: string, region = '', countr
   const parent = found || addPlaceOfType(name, 'City');
   if (!found && country.trim()) setPlaceInfo(parent.id, { country: country.trim() });
   setPlaceInfo(placeId, { parentId: parent.id });
+}
+
+// ---- life events that start or end time in a circle (v3.15) -------------
+
+export interface LifeEventDay { personId: string; start: string; startPrecision?: TimelineItem['startPrecision']; approx?: boolean }
+
+/** Find a circle by name, or make one of this type, inside an update. */
+function circleIn(db: Database, name: string, type: string): { db: Database; id: string } {
+  const n = name.trim();
+  const found = db.places.find((p) => p.name.trim().toLowerCase() === n.toLowerCase());
+  if (found) return { db, id: found.id };
+  const guess = guessPlaceType(n, db.placeTypes || []);
+  const want = CIRCLE_LANES.find((l) => l.type === type);
+  const t = want && guess && laneOfKind(placeKind(guess)) === want.id ? guess : type;
+  const p: Place = { id: uid(), name: n, ...(t ? { type: t } : {}), updatedAt: nowStamp() };
+  return { db: { ...db, places: [...db.places, p] }, id: p.id };
+}
+
+/**
+ * New job / Started school: an entry in Employment / Education from that day (still going). An
+ * existing life event (`eventId`) becomes that entry, so nothing is left behind in Life events.
+ */
+export function startCircleFromEvent(day: LifeEventDay, name: string, lane: CircleLane, role: string, eventId?: string) {
+  update((db0) => {
+    const { db, id } = circleIn(db0, name, CIRCLE_LANES.find((l) => l.id === lane)!.type);
+    const stint: TimelineItem = {
+      id: eventId || uid(), personId: day.personId, laneId: 'lane-locations', placeId: id, start: day.start, end: 'present',
+      startPrecision: day.startPrecision, approx: day.approx || undefined, role: role.trim() || undefined, note: '',
+    };
+    const old = eventId ? db.timeline.find((t) => t.id === eventId) : undefined;
+    if (old?.note) stint.note = old.note;
+    return fillK12Cohorts({ ...db, timeline: [...db.timeline.filter((t) => t.id !== stint.id), stint], people: touch(db, day.personId) });
+  });
+}
+
+/** Retirement / Left job / Graduation: that day ends one of their entries, marked with a word. */
+export function endCircleFromEvent(day: LifeEventDay, stintId: string, label: string, cohort?: string, eventId?: string) {
+  update((db) => ({
+    ...db,
+    timeline: db.timeline.filter((t) => t.id !== eventId).map((t) => (t.id === stintId
+      ? { ...t, end: day.start, endPrecision: day.startPrecision, endLabel: label, ...(cohort ? { cohort } : {}) } : t)),
+    people: touch(db, day.personId),
+    deleted: eventId ? markDeleted(db, [eventId]) : db.deleted,
+  }));
+}
+
+/** Moved: the locations ticked end that day, and the new one starts. */
+export function moveFromEvent(day: LifeEventDay, toName: string, endIds: string[], eventId?: string) {
+  update((db0) => {
+    let db = db0;
+    let added: TimelineItem[] = [];
+    if (toName.trim()) {
+      const c = circleIn(db, toName, 'City');
+      db = c.db;
+      added = [{ id: eventId || uid(), personId: day.personId, laneId: 'lane-locations', placeId: c.id, start: day.start, end: 'present',
+        startPrecision: day.startPrecision, approx: day.approx || undefined, note: '' }];
+    }
+    const keep = new Set(added.map((t) => t.id));
+    return {
+      ...db,
+      timeline: [...db.timeline.filter((t) => t.id !== eventId)
+        .map((t) => (endIds.includes(t.id) ? { ...t, end: day.start, endPrecision: day.startPrecision } : t)), ...added],
+      people: touch(db, day.personId),
+      deleted: eventId && !keep.has(eventId) ? markDeleted(db, [eventId]) : db.deleted,
+    };
+  });
 }

@@ -1,3 +1,4 @@
+import { resetQuery, setQuery } from '../peopleQuery';
 import { useId, useMemo, useState } from 'react';
 import { addPeopleAtPlace, addToHome, dismissTidy, dismissTidyAll, setPlaceWhere } from '../actions';
 import { areaPlaces, householdHints, unlinkedPeople, whereHints, type HomeHint, type WhereHint } from '../placeHints';
@@ -117,8 +118,8 @@ export function UnlinkedCard() {
     <section className="card tidy-card">
       <h3>Not connected yet ({people.length})</h3>
       <p className="muted small">
-        Contacts with no link to anyone and no place, group or tag. Connecting them puts them in families, places and searches
-        (“Sarah’s coworkers”). Open one to link them, or put them at a place here.
+        Contacts with no link to anyone and no circle or tag. Connecting them puts them in families, circles and searches
+        (“Sarah’s coworkers”). Open one to link them, or put them in a circle here.
       </p>
       <ul className="unlinked-list">
         {shown.map((p) => (
@@ -131,7 +132,7 @@ export function UnlinkedCard() {
               addPeopleAtPlace(pl.id, [{ personId: p.id, start: '', end: '', role: defaultRole(pl.type) }]);
               showToast({ text: `${displayName(p)} added at ${pl.name}.`, ms: 4000 });
             }}>
-              <option value="">At a place…</option>
+              <option value="">In a circle…</option>
               {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
             </select>
             <a className="button small" href={`#/person/${p.id}`}>Link…</a>
@@ -141,6 +142,8 @@ export function UnlinkedCard() {
       </ul>
       <div className="row">
         {people.length > 12 && <button className="link small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${people.length}`}</button>}
+        <a className="small" href="#/people" onClick={() => { resetQuery(); setQuery({ unconnected: true }); }}
+          title="Everyone not connected, including the ones you said were fine as is">See them in People →</a>
         <span className="spacer" />
         <button className="small" onClick={() => { if (confirm(`Leave all ${people.length} as plain contacts? They won’t be listed here again.`)) dismissTidyAll(people.map((p) => `float:${p.id}`)); }}>All fine as they are</button>
       </div>

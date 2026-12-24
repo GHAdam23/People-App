@@ -1,3 +1,4 @@
+import { metAtName } from '../places';
 import { byTyped } from '../util';
 import { useId, useMemo, useState } from 'react';
 import { acceptSuggestions, setGender, setLinkWords, unsureSuggestion, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
@@ -95,7 +96,7 @@ export function PersonPicker(props: {
   };
   const family = useMemo(() => new Set(db.relationships.filter((r) => r.fromId === db.selfId || r.toId === db.selfId).map((r) => (r.fromId === db.selfId ? r.toId : r.fromId))), [db]);
   const sub = (p: Person) => p.kind === 'pet' ? `🐾 ${p.species || 'pet'}`
-    : p.id === db.selfId ? 'you' : p.placeMet || (family.has(p.id) ? 'linked to you' : '') || (p.met ? '' : 'not met yet');
+    : p.id === db.selfId ? 'you' : metAtName(db, p.id) || (family.has(p.id) ? 'linked to you' : '') || (p.met ? '' : 'not met yet');
   return (
     <div className="person-picker">
       <input value={text} placeholder={props.placeholder || 'Type a name…'} autoFocus={props.autoFocus}
@@ -294,7 +295,7 @@ function LinkDialogBody({ person, link, rel, onClose, onOpen }: { person: Person
               <span>{otherName === 'You' ? 'You are' : `${otherName} is`} {person.id === db.selfId ? 'your' : `${displayName(person)}’s`}…</span>
               <input value={otherIs} list={`${wordList}-a`} placeholder="e.g. Great-granddaughter" onChange={(e) => {
                 setOtherIs(e.target.value);
-                if (!personTouched) setPersonIs(inverseOf(db, e.target.value) || guessType(e.target.value).inverse || personIs);
+                if (!personTouched) setPersonIs(genderedWord(inverseOf(db, e.target.value) || guessType(e.target.value).inverse || personIs, genderOf(db, person.id)));
               }} />
             </label>
             <label className="field">
@@ -356,7 +357,8 @@ export function LinkForm({ person, onDone, initialStart }: {
   const chooseType = (t: string) => {
     setType(t);
     setFamily(null);
-    if (!inverseTouched) setInverse(inverseOf(db, t) || guessType(t).inverse);
+    // The other way round, in this person's own word: Jake is "Son", not "Child", once he's known to be a he.
+    if (!inverseTouched) setInverse(genderedWord(inverseOf(db, t) || guessType(t).inverse, genderOf(db, person.id)));
   };
 
   // Family you're born into (sibling, parent, aunt, cousin…): "since" fills in with the younger

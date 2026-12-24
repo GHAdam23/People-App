@@ -1,6 +1,6 @@
 import type { DatePrecision, ISODate, Lane, Person, Place, PreviousName, PreviousNameKind, Tag, TimelineItem } from './types';
 import { parseKin } from './kinship';
-import { placeKind } from './places';
+import { laneOfPlace } from './places';
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -541,14 +541,16 @@ export function dueText(dueIn: number): string {
   return d < 14 ? `${d} day${d === 1 ? '' : 's'} overdue` : d < 60 ? `${Math.round(d / 7)} weeks overdue` : `${Math.round(d / 30)} months overdue`;
 }
 /**
- * The lane a timeline entry is drawn in: a tag goes to its category's lane (or the general Tags lane).
- * A group rather than a place (a club, church group, book club… anything whose type isn't a school,
- * workplace, team or area) is drawn with the other tags.
+ * The lane a timeline entry is drawn in: a tag goes to its category's lane (or the general Tags lane);
+ * time at a circle goes to Locations, Education, Employment or Groups by the circle's type (it's
+ * stored on the Locations lane whatever its kind, so a change of type moves it).
  */
 export function laneOfItem(db: { lanes: Lane[]; tags: Tag[]; places?: Place[] }, it: TimelineItem): string {
   if (it.placeId) {
     const place = db.places?.find((p) => p.id === it.placeId);
-    return place?.type && placeKind(place.type) === 'group' ? 'lane-tags' : it.laneId;
+    const lane = place ? laneOfPlace(place) : it.laneId;
+    // A lane removed for good (an old backup): the entry stays on Locations.
+    return db.lanes.some((l) => l.id === lane) ? lane : 'lane-locations';
   }
   if (!it.tagId) return it.laneId;
   const cat = db.tags.find((t) => t.id === it.tagId)?.categoryId;
@@ -556,13 +558,18 @@ export function laneOfItem(db: { lanes: Lane[]; tags: Tag[]; places?: Place[] },
 }
 
 /**
- * Lanes drawn on one contact's timeline: Life events, Location and Relationships, then each
- * tag category they have a tag in, then "Tags" (when they have tags with no category, or no tags yet).
+ * Lanes drawn on one contact's timeline: Life events, Locations and Relationships always; Education,
+ * Employment and Groups once they have something there; then each tag category they have a dated tag
+ * in, then "Tags" (when they have tags with no category, or no tags yet). "+ Add to timeline"
+ * offers every lane, shown or not.
  */
 export function timelineLanes(db: { lanes: Lane[]; tags: Tag[]; places?: Place[]; timeline: TimelineItem[] }, personId: string): Lane[] {
   // A category gets a lane only once one of its tags has a date (undated tags live in the Tags list only).
   const used = new Set(db.timeline.filter((t) => t.personId === personId && t.start && (t.tagId || laneOfItem(db, t) === 'lane-tags')).map((t) => laneOfItem(db, t)));
-  return lanesFor(db, personId).filter((l) => l.kind !== 'tags' || used.has(l.id) || (l.id === 'lane-tags' && used.size === 0));
+  const circles = new Set(db.timeline.filter((t) => t.personId === personId && t.start && t.placeId).map((t) => laneOfItem(db, t)));
+  const optional = ['lane-education', 'lane-employment', 'lane-groups'];
+  return lanesFor(db, personId).filter((l) => (optional.includes(l.id) ? circles.has(l.id)
+    : l.kind !== 'tags' || used.has(l.id) || (l.id === 'lane-tags' && used.size === 0)));
 }
 
 /** Tag categories in their lane order. */

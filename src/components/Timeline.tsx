@@ -45,10 +45,13 @@ export function itemLabel(db: Database, it: TimelineItem): string {
   return it.text || '(untitled)';
 }
 
+/** Locations green, Education amber, Employment teal, Groups purple. */
+export const CIRCLE_COLORS: Record<string, string> = { 'lane-locations': '#3a9d5d', 'lane-education': '#c9821b', 'lane-employment': '#2b84a6', 'lane-groups': '#8a5cc2' };
+
 export function itemColor(db: Database, it: TimelineItem, lane?: Lane): string {
   if (it.tagId) return db.tags.find((t) => t.id === it.tagId)?.color || '#888';
-  if (lane?.kind === 'locations') return '#3a9d5d';
-  if (it.placeId) return '#8a5cc2'; // a group, drawn with the other tags
+  // Time at a circle: a colour per lane.
+  if (it.placeId) return CIRCLE_COLORS[laneOfItem(db, it)] || CIRCLE_COLORS['lane-locations'];
   if (lane?.kind === 'events') return '#3b74b8'; // neutral blue (red read as alarming next to “Passed away”)
   return '#6b7a8f';
 }
@@ -58,7 +61,7 @@ export function fmtRange(it: TimelineItem): string {
   const a = fmtFuzzy(it.start, it.startPrecision, it.approx);
   if (!it.end) return a;
   const b = it.end === 'present' ? 'present' : fmtFuzzy(it.end, it.endPrecision, it.approx); // every estimated date gets its “~”
-  return `${a} – ${b}`;
+  return `${a} – ${b}${it.endLabel && it.end !== 'present' ? ` (${it.endLabel.toLowerCase()})` : ''}`;
 }
 
 /** Compact range for bars: years only when zoomed far out. */
@@ -78,10 +81,11 @@ function tagBarLabel(tagName: string, it: TimelineItem, ppd: number): string {
 /** Is the item drawn on the timeline? (Tags can be on a person without dates.) */
 export const onTimeline = (it: TimelineItem) => !!it.start;
 
-const CATEGORY_IDEAS = ['Employment', 'Schools', 'Homes', 'Churches', 'Teams', 'Clubs', 'Health', 'Travel', 'Hobbies', 'Vehicles', 'Volunteering'];
+// Schools, workplaces, homes and groups have their own lanes (circles), so they aren't offered here.
+const CATEGORY_IDEAS = ['Hobbies', 'Health', 'Travel', 'Vehicles', 'Volunteering', 'Pets', 'Sports', 'Music'];
 
 /**
- * Add a tag category (Employment, Schools…) or edit a lane. A category's tags are drawn in
+ * Add a tag category (Hobbies, Health…) or edit a lane. A category's tags are drawn in
  * its own lane on every contact who has one. Core lanes (Places, Relationships) can be
  * removed from one contact's timeline and brought back.
  */
@@ -120,14 +124,14 @@ function LaneDialog({ lane, person, onClose }: { lane?: Lane; person: Person; on
     }>
       <div className="form-grid" onKeyDown={(e) => e.key === 'Enter' && save()}>
         <label className="field full"><span>{lane?.builtIn ? 'Lane name' : 'Category name'}</span>
-          <input autoFocus value={name} list="category-ideas" placeholder="e.g. Employment" onChange={(e) => setName(e.target.value)} />
+          <input autoFocus value={name} list="category-ideas" placeholder="e.g. Hobbies" onChange={(e) => setName(e.target.value)} />
           <datalist id="category-ideas">{CATEGORY_IDEAS.filter((x) => !db.lanes.some((l) => l.name === x)).map((x) => <option key={x} value={x} />)}</datalist>
         </label>
       </div>
       {!builtIn && (
         <p className="muted small">
-          A tag category groups tags such as <b>Teacher at Hermantown MS</b> or <b>Nurse at St. Luke’s</b> under <b>Employment</b>.
-          Give one of those tags dates and it’s drawn in the category’s own lane, below Life events, Places and Relationships.
+          A tag category groups tags such as <b>Marathons</b> or <b>Guitar</b> under <b>Hobbies</b>. Give one of those tags dates and
+          it’s drawn in the category’s own lane. (Schools, workplaces and groups have lanes already: add them with + Add to timeline.)
           {lane && ` ${tagCount} tag${tagCount === 1 ? '' : 's'} in this category. Choose a tag’s category under Tags on a contact or in Tags & types.`}
         </p>
       )}
@@ -558,7 +562,7 @@ export function Timeline({ person }: { person: Person }) {
           </>
         )}
         <span className="spacer" />
-        <button onClick={() => setLaneDialog({})} title="Add a tag category (e.g. Employment): its tags get their own lane">+ Tag category</button>
+        <button onClick={() => setLaneDialog({})} title="Add a tag category (e.g. Hobbies): its tags get their own lane">+ Tag category</button>
         <button className="primary" onClick={() => setEditing(newItem(myLanes.find((l) => l.kind !== 'people')!, today))}>+ Add to timeline</button>
       </div>
 
@@ -706,6 +710,9 @@ export function Timeline({ person }: { person: Person }) {
                       >
                         {point ? <span className="tl-dot" /> : <span className="tl-bar" />}
                         <span className="tl-text">{label}</span>
+                        {!point && item.endLabel && item.end !== 'present' && (
+                          <span className="tl-endmark" aria-label={`${item.endLabel} ${fmtFuzzy(item.end, item.endPrecision)}`}>{item.endLabel}</span>
+                        )}
                       </button>
                     );
                   })}

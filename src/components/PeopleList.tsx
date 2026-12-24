@@ -1,3 +1,4 @@
+import { metAtName } from '../places';
 import { openCompareTimelines } from './CompareTimelines';
 import { understoodAs } from '../search';
 import { TrashDialog, trashToast } from './Trash';
@@ -156,7 +157,7 @@ export function PeopleList({ selectedId, onSelect, onEdit, multi, setMulti }: {
           {p.id === db.selfId ? <span>{displayName(p)} <span className="badge you">You</span></span> : listName(p, sort)}
           {p.kind === 'pet' ? <span className="muted small"><PawIcon size={12} /> {[p.breed, p.species || (p.breed ? '' : 'Pet')].filter(Boolean).join(' ')}</span>
             : family.has(p.id) ? <span className="muted small pl-family">Family{family.get(p.id) ? ` · your ${family.get(p.id)}` : ''}</span>
-            : p.placeMet && <span className="muted small">{p.placeMet}</span>}
+            : ((m) => m && <span className="muted small">{m}</span>)(metAtName(db, p.id))}
         </span>
         {(sort === 'added' || sort === 'edited') && p.id !== db.selfId && (
           <span className="pl-date muted small" title={sort === 'added' ? 'Date added' : 'Last edited'}>

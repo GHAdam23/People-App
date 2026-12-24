@@ -4,6 +4,7 @@ import { mergeDatabases } from './merge';
 import { idbDel, idbGet, idbSet } from './storage';
 import type { Database } from './types';
 import { nowStamp } from './util';
+import { setPlaceTypeKinds } from './places';
 
 // ---------------------------------------------------------------------------
 // In-memory state with immutable updates, undo, and two persistence targets:
@@ -16,7 +17,7 @@ import { nowStamp } from './util';
 let state: Database = emptyDatabase();
 let loaded = false;
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+const emit = () => { setPlaceTypeKinds(state.placeTypeKinds); listeners.forEach((l) => l()); };
 
 const undoStack: Database[] = [];
 const redoStack: Database[] = [];

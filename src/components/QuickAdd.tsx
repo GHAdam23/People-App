@@ -1,3 +1,4 @@
+import { metAtName } from '../places';
 import { useState } from 'react';
 import { addPerson } from '../actions';
 import { useDB } from '../store';
@@ -59,7 +60,7 @@ export function QuickAdd({ onClose, onCreated, onBulk }: { onClose: () => void; 
             {dupes.map((d) => (
               <a key={d.person.id} href={`#/person/${d.person.id}`} onClick={onClose} className={d.strong ? 'strong' : ''}>
                 <Avatar person={d.person} size={22} /> {displayName(d.person)}
-                <span className="muted small">{d.reason}{d.person.placeMet ? ` · met: ${d.person.placeMet}` : ''}</span>
+                <span className="muted small">{d.reason}{((m) => (m ? ` · met: ${m}` : ''))(metAtName(db, d.person.id))}</span>
               </a>
             ))}
           </div>

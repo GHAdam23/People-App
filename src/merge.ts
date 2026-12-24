@@ -46,6 +46,7 @@ export function mergeDatabases(local: Database, remote: Database): Database {
     favoriteTypes: newer.favoriteTypes,
     relationshipTypes: newer.relationshipTypes,
     placeTypes: newer.placeTypes || local.placeTypes || remote.placeTypes,
+    placeTypeKinds: newer.placeTypeKinds || local.placeTypeKinds || remote.placeTypeKinds,
     dismissedTidy: [...new Set([...(local.dismissedTidy || []), ...(remote.dismissedTidy || [])])],
     dismissedSuggestions: [...new Set([...(local.dismissedSuggestions || []), ...(remote.dismissedSuggestions || [])])],
     unsureSuggestions: (newer.unsureSuggestions || local.unsureSuggestions || remote.unsureSuggestions),

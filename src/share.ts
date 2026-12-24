@@ -17,7 +17,6 @@ export const SHARE_FIELDS: { key: ShareField; label: string; hint?: string; on: 
   { key: 'links', label: 'Social & web links', on: true },
   { key: 'favorites', label: 'Favorites', on: false },
   { key: 'details', label: 'More details', on: false },
-  { key: 'placeMet', label: 'Where you met them', hint: 'your own context', on: false },
   { key: 'notes', label: 'Notes', hint: 'often private', on: false },
   { key: 'files', label: 'Files', hint: 'can be large', on: false },
 ];

@@ -1,7 +1,7 @@
-import type { Database, Lane, Person, RelationshipType } from './types';
+import type { Database, Lane, Person, RelationshipType, TimelineItem } from './types';
 import { kinGeneration, kinInverse, kinWord, parseKin, withLinkedPets } from './kinship';
 import { nowStamp, tidyDetails, uid } from './util';
-import { fillK12Cohorts, placeKind, splitCity } from './places';
+import { fillK12Cohorts, guessPlaceType, placeKind, setPlaceTypeKinds, splitCity } from './places';
 
 export const DEFAULT_EVENT_TYPES = [
   'First met',
@@ -96,7 +96,11 @@ export const DEFAULT_FAVORITE_TYPES = [
 /** Built-in lanes; tag categories go between Relationships and the general Tags lane. */
 export const DEFAULT_LANES: Lane[] = [
   { id: 'lane-events', name: 'Life events', kind: 'events', builtIn: true },
-  { id: 'lane-locations', name: 'Places', kind: 'locations', builtIn: true },
+  { id: 'lane-locations', name: 'Locations', kind: 'locations', builtIn: true },
+  // v3.15: time at a school, workplace or group gets its own lane (shown once someone has one)
+  { id: 'lane-education', name: 'Education', kind: 'locations', builtIn: true },
+  { id: 'lane-employment', name: 'Employment', kind: 'locations', builtIn: true },
+  { id: 'lane-groups', name: 'Groups', kind: 'locations', builtIn: true },
   { id: 'lane-people', name: 'Relationships', kind: 'people', builtIn: true },
   { id: 'lane-tags', name: 'Tags', kind: 'tags', builtIn: true },
 ];
@@ -166,6 +170,7 @@ export function newPerson(patch: Partial<Person> = {}): Person {
 
 /** Fill in anything an older or hand-edited file is missing. */
 export function normalize(db: Partial<Database>): Database {
+  setPlaceTypeKinds(db.placeTypeKinds);
   const base = emptyDatabase();
   const out: Database = { ...base, ...db } as Database;
   out.people = (db.people || []).map((p) => newPerson({ ...p }));
@@ -187,7 +192,12 @@ export function normalize(db: Partial<Database>): Database {
     if (out.lanes.some((x) => x.id === l.id)) continue;
     // New built-in lanes go after the other built-ins, older ones at the top.
     if (l.id === 'lane-people') out.lanes.splice(out.lanes.filter((x) => x.builtIn).length, 0, { ...l });
-    else out.lanes.unshift({ ...l });
+    else if (['lane-education', 'lane-employment', 'lane-groups'].includes(l.id)) {
+      // after Locations (and each other), in this order
+      const prev = DEFAULT_LANES[DEFAULT_LANES.findIndex((d) => d.id === l.id) - 1].id;
+      const at = out.lanes.findIndex((x) => x.id === prev);
+      out.lanes.splice(at < 0 ? out.lanes.filter((x) => x.builtIn).length : at + 1, 0, { ...l });
+    } else out.lanes.unshift({ ...l });
   }
   // Lists were folded into tags (round 4): only the built-in "Flagged" list remains.
   const extraLists = out.lists.filter((l) => l.id !== FLAGGED_LIST_ID);
@@ -232,8 +242,8 @@ export function normalize(db: Partial<Database>): Database {
   out.tags = out.tags.map((t) => (t.categoryId && !out.lanes.some((l) => l.id === t.categoryId) ? (({ categoryId: _c, ...rest }) => rest)(t) : t));
   // A lane can't be removed from one contact if it's one of the core lanes.
   out.lanes = out.lanes.map((l) => (l.hiddenFor && (l.kind === 'events' || l.kind === 'tags') ? { ...l, hiddenFor: undefined } : l));
-  // v3.11: "places" everywhere (the lane used to be called Location)
-  out.lanes = out.lanes.map((l) => (l.id === 'lane-locations' && /^locations?$/i.test(l.name) ? { ...l, name: 'Places' } : l));
+  // v3.15: the lane is geography only again — "Locations" (it was "Places" from v3.11)
+  out.lanes = out.lanes.map((l) => (l.id === 'lane-locations' && /^(places?|locations?)$/i.test(l.name) ? { ...l, name: 'Locations' } : l));
   if ((db.version || 1) < 2) {
     // v2: new default relationship types; known family words become family links.
     const names = new Set(out.relationshipTypes.map((t) => t.name.toLowerCase()));
@@ -266,13 +276,28 @@ export function normalize(db: Partial<Database>): Database {
     }
   }
   {
-    // Places where people were met always join the list of locations — checked on every load,
-    // so records from before this rule (or synced in from another device) are picked up too.
-    const have = new Set(out.places.map((p) => p.name.trim().toLowerCase()));
-    for (const p of out.people) {
-      const n = p.placeMet.trim();
-      if (n && !have.has(n.toLowerCase())) { have.add(n.toLowerCase()); out.places = [...out.places, { id: uid(), name: n }]; }
-    }
+    // v3.15: "Place met" is gone. Where someone was met becomes a circle they're in (undated, noted
+    // "Where you met"), and the old field is cleared — on every load, so a record synced in from an
+    // older device is moved over too.
+    const byName = new Map(out.places.map((p) => [p.name.trim().toLowerCase(), p]));
+    const added: TimelineItem[] = [];
+    out.people = out.people.map((p) => {
+      const n = (p.placeMet || '').trim();
+      if (!n) return p.placeMet === '' ? p : { ...p, placeMet: '' };
+      let place = byName.get(n.toLowerCase());
+      if (!place) {
+        const type = guessPlaceType(n, out.placeTypes || []);
+        place = { id: uid(), name: n, ...(type ? { type } : {}) };
+        byName.set(n.toLowerCase(), place);
+        out.places = [...out.places, place];
+      }
+      const pid = place.id;
+      if (!out.timeline.some((t) => t.personId === p.id && t.placeId === pid) && !added.some((t) => t.personId === p.id && t.placeId === pid)) {
+        added.push({ id: uid(), personId: p.id, laneId: 'lane-locations', placeId: pid, start: '', end: '', note: 'Where you met' });
+      }
+      return { ...p, placeMet: '' };
+    });
+    if (added.length) out.timeline = [...out.timeline, ...added];
   }
   // v5: the single "maiden / former name" becomes the first previous name.
   out.people = out.people.map((p) => {
@@ -301,7 +326,7 @@ export function normalize(db: Partial<Database>): Database {
     out.timeline = timeline;
     const cats = out.lanes.filter((x) => !x.builtIn).map((x): Lane => ({ id: x.id, name: x.name, kind: 'tags', builtIn: false }));
     const core = (id: string) => out.lanes.find((x) => x.id === id) || DEFAULT_LANES.find((x) => x.id === id)!;
-    out.lanes = [core('lane-events'), core('lane-locations'), core('lane-people'), ...cats, core('lane-tags')];
+    out.lanes = [core('lane-events'), core('lane-locations'), core('lane-education'), core('lane-employment'), core('lane-groups'), core('lane-people'), ...cats, core('lane-tags')];
   }
   if ((db.version || 1) < 6) {
     // v6: godparents, mentors and "chosen family" join the family view without a line.

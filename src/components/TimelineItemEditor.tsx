@@ -1,8 +1,9 @@
 import { sortedNames } from '../util';
 import { useId, useState } from 'react';
-import { addPlaceOfType, addTag, applyEventPartner, deleteTimelineItem, eventPartner, saveTimelineItem, setEventTypes } from '../actions';
+import { addPlaceOfType, addTag, applyEventPartner, deleteTimelineItem, endCircleFromEvent, eventPartner, moveFromEvent, saveTimelineItem, setEventTypes, startCircleFromEvent } from '../actions';
+import { graduationCohort, likelyStint, locationNames, shortcutOf, stintsIn } from '../lifeEvents';
 import { kinLinks } from '../kinship';
-import { guessPlaceType, isStudent, placeKind, rolesFor } from '../places';
+import { CIRCLE_ICON, CIRCLE_LANES, guessPlaceType, isStudent, laneOfKind, laneOfPlace, placeKind, rolesFor } from '../places';
 import { displayName } from '../util';
 import { PersonPicker } from './Relationships';
 import { Avatar } from './ui';
@@ -20,7 +21,8 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
   const db = useDB();
   const listId = useId();
   // A tag entry is edited under its category's lane (stored on the general Tags lane).
-  const [laneId, setLaneId] = useState(item.tagId ? laneOfItem(db, item) : item.laneId);
+  // Time at a circle is edited under its lane (Locations, Education, Employment or Groups).
+  const [laneId, setLaneId] = useState(item.tagId || item.placeId ? laneOfItem(db, item) : item.laneId);
   const lanes = lanesFor(db, item.personId).filter((l) => l.kind !== 'people' && l.kind !== 'custom');
   const lane = lanes.find((l) => l.id === laneId) || lanes[0];
   const isEvent = lane.kind === 'events';
@@ -52,14 +54,19 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
 
   const suggestions = sortedNames(
     lane.kind === 'tags' ? db.tags.filter((t) => (lane.builtIn ? !t.categoryId : t.categoryId === lane.id)).map((t) => t.name)
-    : lane.kind === 'locations' ? db.places.map((p) => p.name)
+    : lane.kind === 'locations' ? db.places.filter((p) => laneOfPlace(p) === lane.id).map((p) => p.name)
     : isEvent ? db.eventTypes
     : []);
 
   const placeNow = lane.kind === 'locations' ? db.places.find((p) => p.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
-  const placeKindNow = placeKind(placeNow?.type || guessPlaceType(name, db.placeTypes || []));
+  // A new circle's type: the guess from its name if that fits this lane ("Hermantown High" → School), else the lane's own.
+  const circleLane = CIRCLE_LANES.find((l) => l.id === lane.id);
+  const guessed = guessPlaceType(name, db.placeTypes || []);
+  const newType = circleLane && (!guessed || laneOfKind(placeKind(guessed)) !== circleLane.id) ? circleLane.type : guessed;
+  const placeKindNow = placeKind(placeNow?.type || newType);
+  const elsewhere = placeNow && circleLane && laneOfPlace(placeNow) !== circleLane.id ? CIRCLE_LANES.find((l) => l.id === laneOfPlace(placeNow)) : undefined;
   const roleOptions = lane.kind === 'locations' ? rolesFor(db, placeNow?.id, placeKindNow) : [];
-  const nameLabel = lane.kind === 'tags' ? (lane.builtIn ? 'Tag' : lane.name) : lane.kind === 'locations' ? 'Place' : isEvent ? 'Event' : '';
+  const nameLabel = lane.kind === 'tags' ? (lane.builtIn ? 'Tag' : lane.name) : lane.kind === 'locations' ? circleLane?.one || 'Location' : isEvent ? 'Event' : '';
   const existingTag = lane.kind === 'tags' ? db.tags.find((t) => t.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
   const otherCat = existingTag && (existingTag.categoryId || 'lane-tags') !== lane.id ? db.lanes.find((l) => l.id === (existingTag.categoryId || 'lane-tags')) : undefined;
   const endOf = (w: LooseRange): LooseRange['end'] => (w.end ? w.end : !isEvent && ongoing ? 'present' : null);
@@ -73,6 +80,19 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
       if (e === 'present') return `${when.end ? 'Range' : kind}: ${a} → present`;
       return `${kind}: ${a} → ${fmtFuzzy(e.date, e.precision, e.approx)}`;
     })();
+
+  // New job / Graduation / Moved…: the day starts or ends time in a circle (see lifeEvents.ts).
+  const sc = isEvent ? shortcutOf(name) : null;
+  const [scName, setScName] = useState('');
+  const [scRole, setScRole] = useState('');
+  const [scStint, setScStint] = useState<string | null>(null);
+  const [scEnds, setScEnds] = useState<Set<string> | null>(null);
+  const scLane = sc && sc.kind !== 'move' ? CIRCLE_LANES.find((l) => l.id === sc.lane)! : undefined;
+  const scStints = sc && sc.kind === 'end' ? stintsIn(db, item.personId, sc.lane) : [];
+  const stintChoice = scStint ?? (likelyStint(scStints, when?.start.date || '9999')?.id || '');
+  const openHomes = sc?.kind === 'move' ? stintsIn(db, item.personId, 'lane-locations').filter((t) => !t.end || t.end === 'present') : [];
+  const ends = scEnds ?? new Set(openHomes.map((t) => t.id));
+  const placeName = (t: TimelineItem) => db.places.find((p) => p.id === t.placeId)?.name || '?';
 
   // "Passed away" can be saved with no date: they're remembered, just not when.
   const undatedPassing = isEvent && /^passed away$/i.test(name.trim()) && !whenText.trim();
@@ -90,6 +110,17 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
     const approx = when.start.approx || (!!e && e !== 'present' && e.approx);
     const n = name.trim();
     if (!n) return setError(`Choose or type a ${lane.kind === 'tags' ? 'tag' : nameLabel.toLowerCase()}.`);
+    if (sc) {
+      const day = { personId: item.personId, start, startPrecision: startPrecision === 'day' ? undefined : startPrecision, approx: when.start.approx || undefined };
+      const eventId = item.id && item.laneId === 'lane-events' ? item.id : undefined;
+      if (sc.kind === 'start' && scName.trim()) { startCircleFromEvent(day, scName, sc.lane, scRole || sc.role, eventId); return onClose(); }
+      const stint = scStints.find((t) => t.id === stintChoice);
+      if (sc.kind === 'end' && stint) {
+        endCircleFromEvent(day, stint.id, sc.label, sc.label === 'Graduated' ? graduationCohort(stint, start) : undefined, eventId);
+        return onClose();
+      }
+      if (sc.kind === 'move' && (scName.trim() || ends.size)) { moveFromEvent(day, scName, [...ends], eventId); return onClose(); }
+    }
     if (isEvent && /^passed away$/i.test(n)) {
       // Not before they were born.
       const who = getDB().people.find((p) => p.id === item.personId);
@@ -100,7 +131,8 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
     const out: TimelineItem = {
       id: item.id || uid(),
       personId: item.personId,
-      laneId: lane.kind === 'tags' ? 'lane-tags' : lane.id,
+      // circles are stored on the Locations lane; the circle's type picks the lane it's drawn in
+      laneId: lane.kind === 'tags' ? 'lane-tags' : lane.kind === 'locations' ? 'lane-locations' : lane.id,
       start,
       end: !e ? '' : e === 'present' ? 'present' : e.date,
       note: note.trim(),
@@ -110,12 +142,14 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
       approx: approx || undefined,
       withId: partner && withId ? withId : undefined,
       ...(lane.kind === 'locations' ? { role: role.trim() || undefined, cohort: placeKindNow === 'school' && /^\d{4}$/.test(cohort.trim()) ? cohort.trim() : undefined } : {}),
+      // "Graduated" / "Retired" stays with the end, unless it's now still going
+      ...(lane.kind === 'locations' && item.endLabel && e && e !== 'present' ? { endLabel: item.endLabel } : {}),
     };
     const current = getDB();
     if (lane.kind === 'tags') {
       out.tagId = (current.tags.find((t) => t.name.toLowerCase() === n.toLowerCase()) || addTag(n, lane.builtIn ? undefined : lane.id)).id;
     } else if (lane.kind === 'locations') {
-      out.placeId = (current.places.find((p) => p.name.toLowerCase() === n.toLowerCase()) || addPlaceOfType(n, guessPlaceType(n, current.placeTypes || []) || undefined)).id;
+      out.placeId = (current.places.find((p) => p.name.toLowerCase() === n.toLowerCase()) || addPlaceOfType(n, newType || undefined)).id;
     } else if (isEvent) {
       const existing = current.eventTypes.find((t) => t.toLowerCase() === n.toLowerCase());
       if (!existing) setEventTypes([...current.eventTypes, n]);
@@ -162,6 +196,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
               onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
             <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
             {otherCat && <span className="muted small">“{existingTag!.name}” is in {tagsLaneName(db, otherCat)}, so it’s drawn there.</span>}
+            {elsewhere && <span className="muted small">{placeNow!.name} is {placeNow!.type ? `a ${placeNow!.type.toLowerCase()}` : 'in another lane'}, so it’s drawn under {elsewhere.name}.</span>}
           </label>
         )}
         {lane.kind === 'locations' && (
@@ -176,6 +211,40 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
                   onChange={(e) => setCohort(e.target.value.replace(/[^\d]/g, '').slice(0, 4))} onKeyDown={(e) => e.key === 'Enter' && save()} />
               )}
             </div>
+          </div>
+        )}
+        {sc && (
+          <div className="field full life-shortcut">
+            {sc.kind === 'start' && <>
+              <span>{CIRCLE_ICON[sc.lane]} Drawn as a bar in <b>{scLane!.name}</b> from this day. Which {sc.what}?</span>
+              <div className="row wrap">
+                <input value={scName} list={`${listId}-sc`} placeholder={`Name of the ${sc.what} (blank: keep it a moment only)`} onChange={(e) => setScName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+                <datalist id={`${listId}-sc`}>{sortedNames(db.places.filter((p) => laneOfPlace(p) === sc.lane).map((p) => p.name)).map((s) => <option key={s} value={s} />)}</datalist>
+                <input className="role-input" value={scRole} placeholder={sc.role} aria-label="Role" onChange={(e) => setScRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+              </div>
+            </>}
+            {sc.kind === 'end' && <>
+              <span>{CIRCLE_ICON[sc.lane]} This day ends a {sc.what}{sc.label === 'Graduated' ? ' (and sets Class of)' : ''}:</span>
+              <select value={stintChoice} onChange={(e) => setScStint(e.target.value)}>
+                <option value="">— none: keep it a moment only</option>
+                {scStints.map((t) => <option key={t.id} value={t.id}>{placeName(t)}{t.role ? ` · ${t.role}` : ''} ({fmtFuzzy(t.start, t.startPrecision, t.approx) || '?'} – {t.end === 'present' || !t.end ? 'now' : fmtFuzzy(t.end, t.endPrecision)})</option>)}
+              </select>
+              {!scStints.length && <span className="muted small">No {sc.what} on {person?.firstName || 'their'}’s timeline yet — add one in {scLane!.name}.</span>}
+            </>}
+            {sc.kind === 'move' && <>
+              <span>{CIRCLE_ICON['lane-locations']} Moved to:</span>
+              <input value={scName} list={`${listId}-sc`} placeholder="e.g. Duluth, MN (blank: keep it a moment only)" onChange={(e) => setScName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+              <datalist id={`${listId}-sc`}>{sortedNames(locationNames(db)).map((s) => <option key={s} value={s} />)}</datalist>
+              {openHomes.length > 0 && (
+                <div className="row wrap small">
+                  <span className="muted">Ends:</span>
+                  {openHomes.map((t) => (
+                    <label key={t.id} className="check"><input type="checkbox" checked={ends.has(t.id)}
+                      onChange={(e) => { const n = new Set(ends); if (e.target.checked) n.add(t.id); else n.delete(t.id); setScEnds(n); }} /> {placeName(t)}</label>
+                  ))}
+                </div>
+              )}
+            </>}
           </div>
         )}
         {/* No prompt for details on a passing; a description can still be kept if one was written. */}
@@ -206,14 +275,17 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
         <div className="field full">
           <span>When</span>
           <input className="when-input" value={whenText} autoFocus={!item.start && !!initialName}
-            placeholder={aroundYear ? `e.g. ${aroundYear}, ~${aroundYear}, or ${aroundYear} – ${Number(aroundYear) + 3}` : 'e.g. 6/15/2007, ~2004, or May 2021 – 9/1/2025'}
+            placeholder={isEvent ? `One day: ${aroundYear ? `6/15/${aroundYear}` : '6/15/2007'} — or ${aroundYear ? `May ${aroundYear} / ~${aroundYear}` : 'May 2021 / ~2004'} if unsure`
+              : aroundYear ? `e.g. ${aroundYear}, ~${aroundYear}, or ${aroundYear} – ${Number(aroundYear) + 3}` : 'e.g. 6/15/2007, ~2004, or May 2021 – 9/1/2025'}
             aria-invalid={!!whenText.trim() && !when}
             onChange={(e) => { setWhenText(e.target.value); setError(''); }} onKeyDown={(e) => e.key === 'Enter' && save()} />
           <span className={`when-preview small ${whenText.trim() && !when ? 'bad' : ''}`}>{undatedPassing ? 'No date — saved as “passed away, date unknown”' : whenPreview}</span>
           {when && !when.end && !isEvent && (
             <label className="check small"><input type="checkbox" checked={ongoing} onChange={(e) => setOngoing(e.target.checked)} /> …and still true today</label>
           )}
-          <span className="muted small">One date (<b>1/1/2002</b>), an estimate (<b>~5/2004</b>, <b>~1996</b>) or a range (<b>~1996 – May 2007</b>, <b>2019 – now</b>).</span>
+          {isEvent
+            ? <span className="muted small">A life event is one day (<b>6/15/2007</b>). Not sure of the day? A month (<b>May 2021</b>) or an estimate (<b>~2004</b>) is fine.</span>
+            : <span className="muted small">One date (<b>1/1/2002</b>), an estimate (<b>~5/2004</b>, <b>~1996</b>) or a range (<b>~1996 – May 2007</b>, <b>2019 – now</b>).</span>}
         </div>
         <label className="field full">
           <span>Note</span>
