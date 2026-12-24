@@ -1,6 +1,6 @@
 import { byTyped } from '../util';
 import { useId, useMemo, useState } from 'react';
-import { acceptSuggestions, setGender, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
+import { acceptSuggestions, setGender, setLinkWords, unsureSuggestion, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
 import { birthStart, genderedWord, genderOf, guessType, kinGendered, kinLinks, kinOf, type Kin, kinWord, suggestLinks, type SuggestedLink } from '../kinship';
@@ -8,6 +8,7 @@ import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type L
 import { BirthOrderDialog } from './BirthOrder';
 import { confetti } from '../confetti';
 import { Avatar, LooseDateInput, Modal, showToast } from './ui';
+import { HouseholdHints } from './PlaceHints';
 
 export interface LinkView {
   rel: Relationship;
@@ -250,12 +251,26 @@ export function relColor(db: Database, link: LinkView): string {
 }
 
 /** Change the dates of a link, open the other person, or remove the link. */
-export function LinkDialog({ person, link, onClose, onOpen }: { person: Person; link: LinkView; onClose: () => void; onOpen: (id: string) => void }) {
+export function LinkDialog(props: { person: Person; link: LinkView; onClose: () => void; onOpen: (id: string) => void }) {
   const db = useDB();
-  const rel = db.relationships.find((r) => r.id === link.rel.id);
-  if (!rel) return null;
+  const rel = db.relationships.find((r) => r.id === props.link.rel.id);
+  return rel ? <LinkDialogBody {...props} rel={rel} /> : null;
+}
+function LinkDialogBody({ person, link, rel, onClose, onOpen }: { person: Person; link: LinkView; rel: Relationship; onClose: () => void; onOpen: (id: string) => void }) {
+  const db = useDB();
   const otherName = link.other.id === db.selfId ? 'You' : displayName(link.other);
   const bar = relationshipBars(db, person).find((b) => b.link.rel.id === rel.id);
+  // The two words of the link, editable (picked Granddaughter instead of Great-granddaughter?).
+  const pair = rel.pairId || rel.id;
+  const fwd = db.relationships.find((r) => (r.pairId || r.id) === pair && r.fromId === person.id && r.toId === link.other.id);
+  const back = db.relationships.find((r) => (r.pairId || r.id) === pair && r.fromId === link.other.id && r.toId === person.id);
+  const [otherIs, setOtherIs] = useState(fwd?.type ?? (back ? inverseOf(db, back.type) || '' : ''));
+  const [personIs, setPersonIs] = useState(back?.type ?? (fwd ? inverseOf(db, fwd.type) || '' : ''));
+  const [personTouched, setPersonTouched] = useState(false);
+  const wordsChanged = otherIs.trim() !== (fwd?.type ?? '') || personIs.trim() !== (back?.type ?? '');
+  const wordList = useId();
+  const saveWords = () => { if (wordsChanged && (otherIs.trim() || personIs.trim())) setLinkWords(person.id, link.other.id, pair, otherIs, personIs); };
+  const close = () => { saveWords(); onClose(); };
   const save = (s: LooseDate | null | 'keep', e: LooseDate | null | 'keep') => {
     const cur: RelDates = rel;
     const sd = s === 'keep' ? (cur.start ? { date: cur.start, precision: cur.startPrecision || 'day', approx: !!cur.approx } : null) : s;
@@ -263,17 +278,32 @@ export function LinkDialog({ person, link, onClose, onOpen }: { person: Person; 
     setRelationshipDates(rel.id, toDates(sd, ed));
   };
   return (
-    <Modal title={`${otherName} · ${link.label}`} onClose={onClose} footer={
+    <Modal title={`${otherName} · ${link.label}`} onClose={close} footer={
       <>
         <button className="danger" onClick={() => { if (confirm(`Remove the link between ${displayName(person)} and ${otherName}?`)) { deleteRelationship(rel.id); onClose(); } }}>Remove link</button>
         <span className="spacer" />
-        <button onClick={() => { onClose(); onOpen(link.other.id); }}>Open {link.other.id === db.selfId ? 'your page' : link.other.firstName || otherName}</button>
-        <button className="primary" onClick={onClose}>Done</button>
+        <button onClick={() => { close(); onOpen(link.other.id); }}>Open {link.other.id === db.selfId ? 'your page' : link.other.firstName || otherName}</button>
+        <button className="primary" onClick={close}>{wordsChanged ? 'Save' : 'Done'}</button>
       </>
     }>
       <div className="link-dialog">
         <Avatar person={link.other} size={44} />
         <div>
+          <div className="link-words">
+            <label className="field">
+              <span>{otherName === 'You' ? 'You are' : `${otherName} is`} {person.id === db.selfId ? 'your' : `${displayName(person)}’s`}…</span>
+              <input value={otherIs} list={`${wordList}-a`} placeholder="e.g. Great-granddaughter" onChange={(e) => {
+                setOtherIs(e.target.value);
+                if (!personTouched) setPersonIs(inverseOf(db, e.target.value) || guessType(e.target.value).inverse || personIs);
+              }} />
+            </label>
+            <label className="field">
+              <span>…and {person.id === db.selfId ? 'you are' : `${displayName(person)} is`} {link.other.id === db.selfId ? 'your' : `${otherName}’s`}</span>
+              <input value={personIs} list={`${wordList}-b`} placeholder="blank for one-way" onChange={(e) => { setPersonIs(e.target.value); setPersonTouched(true); }} />
+            </label>
+            <datalist id={`${wordList}-a`}>{byTyped(db.relationshipTypes.map((r) => r.name), otherIs).map((n) => <option key={n} value={n} />)}</datalist>
+            <datalist id={`${wordList}-b`}>{byTyped(db.relationshipTypes.map((r) => r.name), personIs).map((n) => <option key={n} value={n} />)}</datalist>
+          </div>
           <p>When did this start? Dates put the link on {person.id === db.selfId ? 'your' : `${person.firstName || 'this'}’s`} timeline, in the Relationships lane.</p>
           <div className="tag-period-row">
             <span className="muted small">Since</span>
@@ -434,10 +464,11 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
                 <span>{other.id === db.selfId ? 'You' : displayName(other)}</span>
                 {!other.met && <span className="badge muted">not met</span>}
               </button>
-              <button className="rel-label" onClick={() => setOpen(l)} title="Dates / remove">
+              <button className="rel-label" onClick={() => setOpen(l)} title="Edit the words or dates">
                 <span>{label}{older !== null && <span className="rel-age"> · {older ? 'older' : 'younger'}</span>}</span>
                 {when && <span className="rel-when">{when}</span>}
               </button>
+              <button className="icon" title="Edit this link: the words, dates" aria-label={`Edit link with ${displayName(other)}`} onClick={() => setOpen(l)}>✎</button>
               <button className="icon" title="Remove link (both directions)" onClick={() => deleteRelationship(rel.id)}>×</button>
               {(() => {
                 // A neutral word because we don't know if they're a she or a he: one tap picks the
@@ -469,6 +500,7 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
       )}
       {ordering && <BirthOrderDialog personId={person.id} onClose={() => setOrdering(false)} />}
       <SuggestedLinks personIds={[person.id]} />
+      <HouseholdHints ids={[person.id]} title="Who else lives there?" />
       {open && <LinkDialog person={person} link={open} onClose={() => setOpen(null)} onOpen={onOpen} />}
     </div>
   );
@@ -478,7 +510,9 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
 export function SuggestedLinks({ personIds, title = 'Suggested family links' }: { personIds: string[]; title?: string }) {
   const db = useDB();
   const list = useMemo(() => suggestLinks(db, personIds), [db, personIds.join(',')]);
-  if (!list.length) return null;
+  const unsureList = useMemo(() => suggestLinks(db, personIds, true), [db, personIds.join(',')]);
+  const [showUnsure, setShowUnsure] = useState(false);
+  if (!list.length && !unsureList.length) return null;
   const name = (id: string) => (id === db.selfId ? 'You' : displayName(db.people.find((p) => p.id === id)!));
   const accept = (xs: SuggestedLink[]) => acceptSuggestions(xs);
   const isAre = (id: string) => (id === db.selfId ? 'are' : 'is');
@@ -498,7 +532,7 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
         {sure.length > 1 && <button className="small" onClick={() => accept(sure)}>Add all {sure.length}</button>}
       </div>
       <ul>
-        {asks.map((s) => (
+        {[...asks, ...(showUnsure ? unsureList : [])].map((s) => (
           <li key={s.key} className="suggest-ask">
             <span className="suggest-text">{s.bId === db.selfId ? 'Are you' : `Is ${name(s.bId)}`} {s.aId === db.selfId ? 'your' : `${name(s.aId)}’s`} <strong>{pickGender(s) ? `${kinWord(s.kin!, 'f')} or ${kinWord(s.kin!, 'm')}` : s.aToB}</strong>?
               <span className="muted small"> ({askWhy(db, s, name, whose)})</span></span>
@@ -510,7 +544,9 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
               {s.alts?.map((a) => (
                 <button key={a.label} className="small" onClick={() => accept([{ ...s, aToB: genderedWord(a.aToB, genderOf(db, s.bId)), bToA: genderedWord(a.bToA, genderOf(db, s.aId)) }])}>{genderedWord(a.label, genderOf(db, s.bId))}</button>
               ))}
-              <button className="small" title="They aren’t related that way — don’t ask again" onClick={() => dismissSuggestion(s.key)}>No</button>
+              <button className="small" title="They aren’t related that way — don’t ask again" onClick={() => { unsureSuggestion(s.key, false); dismissSuggestion(s.key); }}>No</button>
+              {unsureList.includes(s) ? <span className="muted small">not sure yet</span>
+                : <button className="small" title="You don’t know (yet): stop asking. It waits under “Not sure” to answer later." onClick={() => unsureSuggestion(s.key)}>Don’t know</button>}
             </span>
           </li>
         ))}
@@ -523,11 +559,18 @@ export function SuggestedLinks({ personIds, title = 'Suggested family links' }: 
                 <button key={g} className="small primary" title={`Add — and remember ${name(s.bId)} is ${g === 'f' ? 'a woman' : 'a man'}`}
                   onClick={() => acceptSuggestions([{ ...s, aToB: kinWord(s.kin!, g) }], { [s.bId]: g })}>{kinWord(s.kin!, g)}</button>
               )) : <button className="small primary" onClick={() => accept([s])}>Add</button>}
-              <button className="small" title="Don’t suggest this again" onClick={() => dismissSuggestion(s.key)}>Not right</button>
+              <button className="small" title="Don’t suggest this again" onClick={() => { unsureSuggestion(s.key, false); dismissSuggestion(s.key); }}>Not right</button>
+              {unsureList.includes(s) ? <span className="muted small">not sure yet</span>
+                : <button className="small" title="You don’t know (yet): stop asking. It waits under “Not sure” to answer later." onClick={() => unsureSuggestion(s.key)}>Don’t know</button>}
             </span>
           </li>
         ))}
       </ul>
+      {unsureList.length > 0 && (
+        <button className="link small" onClick={() => setShowUnsure(!showUnsure)}>
+          {showUnsure ? 'Hide' : 'Show'} {unsureList.length} you weren’t sure about
+        </button>
+      )}
     </div>
   );
 }

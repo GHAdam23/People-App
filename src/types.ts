@@ -225,6 +225,8 @@ export interface Database {
   timeline: TimelineItem[];
   /** suggested family links the user said no to ("idA|idB", sorted) */
   dismissedSuggestions?: string[];
+  /** suggested family links answered "don't know": not asked again, listed to answer later */
+  unsureSuggestions?: string[];
   /** id → deletion time; lets two devices merge without bringing deleted records back */
   deleted: Record<string, string>;
   /** deleted people, kept `trashDays` days (default 30) */

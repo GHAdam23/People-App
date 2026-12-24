@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useDB } from '../store';
 import type { Database, Person } from '../types';
-import { genderOf, inferKinWord, kinLinks, kinOf, type Kin } from '../kinship';
+import { divorcedPair, genderOf, inferKinWord, kinLinks, kinOf, type Kin } from '../kinship';
 import { ageText, birthPosition, birthSurname, displayName, fullNameIn, shortNameIn, isOlder, lifeYears, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
 import { linksFor, SuggestedLinks } from './Relationships';
@@ -116,6 +116,8 @@ export function familyGroups(db: Database): FamilyGroup[] {
     if (edges.every((e) => kinOf(db, e.label) === 'exspouse')) continue;
     const people = [...members.keys()].map((id) => db.people.find((x) => x.id === id)!).filter(Boolean);
     const humans = people.filter((x) => x.kind !== 'pet');
+    // Just the two of them, and they're divorced (a Divorce event, or a marriage that ended): not a family either.
+    if (humans.length === 2 && divorcedPair(db, humans[0].id, humans[1].id)) continue;
     // Oldest generation first, so a tree opened from here reads top-down.
     const oldest = (xs: Person[]) => {
       const hs = xs.filter((x) => x.kind !== 'pet');
@@ -178,7 +180,9 @@ export function familyGroups(db: Database): FamilyGroup[] {
     const name = hn.length ? hn.slice(0, 3).join(' · ') + (hn.length > 3 ? ` + ${hn.length - 3}` : '') : title;
     out.push({ focus: oldest(people), size: humans.length, pets: people.length - humans.length, name, people, branches, map });
   }
-  return out.sort((a, b) => b.size - a.size);
+  // Your family first, then A–Z by name.
+  const yours = (g: FamilyGroup) => Number(!!db.selfId && g.people.some((x) => x.id === db.selfId));
+  return out.sort((a, b) => yours(b) - yours(a) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
 const PETS_ROW = 99;
@@ -816,6 +820,12 @@ export function FamilyView({ focusId }: { focusId?: string }) {
   const groups = useMemo(() => familyGroups(db), [db]);
   const focus = focusId ? db.people.find((p) => p.id === focusId) : undefined;
   const [ordering, setOrdering] = useState(false);
+  const [find, setFind] = useState('');
+  // Find a family by its name or by anyone in it (previous names count: a maiden name finds her family).
+  const q = find.trim().toLowerCase();
+  const shown = groups.map((g, gi) => ({ g, gi, who: q && !g.name.toLowerCase().includes(q)
+    ? g.people.filter((x) => `${displayName(x)} ${x.nickname || ''} ${(x.previousNames || []).map((n) => n.lastName).join(' ')}`.toLowerCase().includes(q)) : [] }))
+    .filter(({ g, who }) => !q || g.name.toLowerCase().includes(q) || who.length);
   // One family at a time opens from its bubble into its households; remembered for this tab,
   // so coming back from a tree finds it still open.
   const [openGroup, setOpenGroup] = useState<string | null>(() => sessionStorage.getItem('people.familyOpen'));
@@ -832,10 +842,18 @@ export function FamilyView({ focusId }: { focusId?: string }) {
           <h1 className="page-title">Families</h1>
           <p className="muted small">Tap a family to open it into its households — each couple (or single parent) with their children, named by both partners’ family names, with lines to where each partner grew up. Tap a household to open its tree. Edit relationship words in <a href="#/lists">Tags &amp; types</a>.</p>
           {groups.length === 0 && <p className="muted">No families yet — link family members on a person’s page.</p>}
+          {groups.length > 3 && (
+            <div className="family-find">
+              <input type="search" value={find} placeholder={`Search ${groups.length} families — a family name or anyone in it`} aria-label="Search families"
+                onChange={(e) => setFind(e.target.value)} />
+              {q && <span className="muted small">{shown.length} of {groups.length}</span>}
+            </div>
+          )}
+          {q && !shown.length && <p className="muted">No family with “{find.trim()}”.</p>}
         </div>
       )}
       {!focus && <div className="family-bubbles">
-        {groups.map((g, gi) => {
+        {shown.map(({ g, gi, who }) => {
           const count = <>{g.size} {g.size === 1 ? 'person' : 'people'}{g.pets ? <> · {g.pets} <PawIcon size={13} /></> : ''}</>;
           const hh = g.map.households.length;
           if (hh && openGroup === g.focus.id) return (
@@ -855,6 +873,7 @@ export function FamilyView({ focusId }: { focusId?: string }) {
           const inner = <>
             <span className="fb-faces">{faces.map((x) => <Avatar key={x.id} person={x} size={30} />)}</span>
             <BubbleName name={g.name} />
+            {who.length > 0 && <span className="fb-who">{who.slice(0, 2).map((x) => displayName(x)).join(', ')}{who.length > 2 ? ` +${who.length - 2}` : ''}</span>}
             <span className="fb-count">{count}</span>
             {hh > 1 && <span className="fb-count">{hh} households</span>}
           </>;

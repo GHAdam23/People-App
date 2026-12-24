@@ -1701,3 +1701,47 @@ button.family-bubble { font: inherit; cursor: pointer; }
 .add-here .table-scroll { max-height: min(62vh, 640px); overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
 .add-here .add-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--panel); box-shadow: 0 1px 0 var(--border); }
 .kind-switch { gap: 8px; align-items: center; margin-bottom: 8px; }
+/* v3.14: place questions, link words, unlinked contacts */
+.place-hints { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.place-hints ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.hint-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 8px; border-radius: 10px; background: var(--panel-2); }
+.hint-text { flex: 1 1 260px; }
+.hint-people { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.hint-people .check { display: inline-flex; align-items: center; gap: 4px; }
+.where-inputs { display: flex; flex-wrap: wrap; gap: 6px; }
+.where-inputs input { width: 170px; }
+.where-inputs input.short { width: 130px; }
+.unlinked-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.unlinked-list .link-person { display: inline-flex; align-items: center; gap: 6px; }
+.link-words { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+@media (max-width: 760px) { .link-words { grid-template-columns: 1fr; } }
+.family-find { display: flex; align-items: center; gap: 10px; justify-content: center; margin: 10px auto 0; max-width: 520px; }
+.family-find input { flex: 1; }
+.fb-who { font-size: 0.72rem; font-weight: 700; color: var(--accent); max-width: 90%; text-align: center; }
+/* Timelines together */
+.modal.compare-modal { width: min(1400px, 96vw); max-width: 96vw; }
+.cmp-all { display: inline-flex; gap: 10px; }
+.cmp-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 8px; }
+.cmp-person { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; border-radius: 999px; border: 2px solid var(--c); cursor: pointer; font-size: 0.88rem; font-weight: 600; }
+.cmp-person.off { opacity: 0.45; border-style: dashed; }
+.cmp-person input { margin: 0; accent-color: var(--c); }
+.cmp-swatch { width: 12px; height: 12px; border-radius: 3px; background: var(--c); }
+.cmp-tools { gap: 6px 12px; margin-bottom: 8px; }
+.cmp-wrap { overflow: auto; max-height: 64vh; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.cmp-grid { display: grid; position: relative; }
+.cmp-corner, .cmp-lane-name { position: sticky; left: 0; z-index: 3; background: var(--panel); border-right: 1px solid var(--border); }
+.cmp-corner { top: 0; z-index: 4; height: 26px; border-bottom: 1px solid var(--border); }
+.cmp-scale { position: sticky; top: 0; z-index: 2; height: 26px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.cmp-scale span { position: absolute; top: 5px; font-size: 0.72rem; font-weight: 700; color: var(--muted); transform: translateX(3px); }
+.cmp-lane-name { font-size: 0.78rem; font-weight: 700; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.cmp-lane { position: relative; border-bottom: 1px solid var(--border); }
+.cmp-tick { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--border) 70%, transparent); }
+.cmp-today { position: absolute; top: 0; bottom: 0; width: 2px; background: #f07a3a; opacity: 0.8; }
+.cmp-bar { position: absolute; height: 19px; border-radius: 6px; background: color-mix(in srgb, var(--c) 22%, var(--panel)); border-left: 4px solid var(--c);
+  color: var(--text); text-decoration: none; font-size: 0.74rem; line-height: 19px; white-space: nowrap; overflow: visible; }
+.cmp-bar span { padding: 0 6px; position: relative; }
+.cmp-bar:hover { background: color-mix(in srgb, var(--c) 38%, var(--panel)); z-index: 1; }
+.cmp-bar.point { background: none; border-left: none; padding-left: 12px; }
+.cmp-bar.point::before { content: ''; position: absolute; left: -5px; top: 4px; width: 11px; height: 11px; border-radius: 50%; background: var(--c); }
+.cmp-empty { position: absolute; left: 10px; top: 8px; }
+@media (max-width: 760px) { .cmp-lane-name { font-size: 0.7rem; padding: 6px; } }

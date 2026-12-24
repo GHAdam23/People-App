@@ -508,6 +508,18 @@ Miscellaneous
 - [x] **Pets from links**: someone on the pet side of a Pet / Owner link who was added as a person is marked as a pet when the link is made ("Rex is now marked as a pet" note), and on load for links already there. You never are
 - [x] **Person / Pet switch** when editing someone (not you). A choice made here is kept (`kindSetByHand`), so a Pet link won't change it back
 
+### Version 3.14 — done (Dec 2026)
+- [x] Family link questions get **Don’t know**: not asked again, but kept under “Show N you weren’t sure about” to answer later (`unsureSuggestions`). Yes / step-word / No as before
+- [x] **Edit a link’s words** after it's made: ✎ next to each linked person (or tap its label) opens the link with both words editable ("Ann is Eli’s… Grandmother / …and Eli is Ann’s Grandson"); the other word follows the one you change, as when linking. Dates and Remove link are in the same window
+- [x] **Divorced couples, existing data too**: a couple counts as divorced when linked as exes, *or* married with a Divorce / Separation event between them, *or* the marriage link has an end date while both are alive. Two divorced people alone aren't a family; inside a bigger family a divorced couple with no children together gets no household, and someone tied in only by such a divorce isn't listed
+- [x] **Where else they live**: someone at a neighborhood whose partner or children (living at home then: born by the time they left, under 25 when they came) aren't listed there → “Do Ann’s family live there too?” with a tick per person; Yes adds them with the same dates as Resident. Asked on their page, on the neighborhood's page and in Tidy
+- [x] **Where places are**: a neighborhood, school, workplace, team or church with people but no city (itself or a place it's part of; an address also counts) → “Which city or town is it in?”: pick an existing city (matched however it was written — "Duluth MN", "Duluth, Minnesota") or type a new one with its state. A city with no state or country is asked for one. On the place page and in Tidy; Skip stops asking
+- [x] **Not connected yet** (Tidy, and counted once in the dashboard's tidy note): people with no link, place, group or tag — open them, put them at a place from a list, or “Fine as is” (one or all)
+- [x] Families page: your family first, then A–Z; **Search families** by family name or anyone in it (previous names too) — a matching person is shown on the bubble
+- [x] **Photo from a link**: “🔗 Photo from a link…” when editing, “From a link…” in the photo viewer, or paste a link anywhere on the page. The picture is copied into the app (works offline, survives the site); sites that block copying get a note to right-click → Copy image and paste instead
+- [x] **Class of** only for student roles: another role at a school (Student worker, Coach) doesn't ask for one, and a copied role drops it. **K–12 keeps one class year**: setting Class of at an elementary, middle or high school fills it in at their other K–12 schools (blank, or the same old year); new K–12 entries pick it up; on load too. College, grad school… keep their own
+- [x] **Timelines together**: with several people picked (list or search: up to 12 results), “☰ Timelines together” overlays their timelines in one large window — a colour per person, each ticked on/off; lanes Lifetimes (birth to passing or today), Life events, Places, Relationships (links with their own dates or a wedding; family from birth left out), Tags & groups, each ticked on/off; zoom with + / − / Fit or Ctrl + scroll; tap a bar to open that person
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Database, Person } from '../types';
-import { kinLinks } from '../kinship';
+import { divorcedPair, kinLinks } from '../kinship';
 import { birthSurname, displayName } from '../util';
 import { Avatar } from './ui';
 import { PawIcon, RingIcon } from './icons';
@@ -57,7 +57,7 @@ export function familyHouseholds(db: Database, people: Person[], gens: Map<strin
     for (const l of links.get(p.id)!) {
       if (!ids.has(l.otherId) || !['spouse', 'partner', 'exspouse'].includes(l.kin)) continue;
       const k = coupleKey(p.id, l.otherId);
-      if (!households.has(k)) make([p.id, l.otherId].sort((a, b) => (gens.get(a) ?? 0) - (gens.get(b) ?? 0) || (a < b ? -1 : 1)), l.kin === 'exspouse');
+      if (!households.has(k)) make([p.id, l.otherId].sort((a, b) => (gens.get(a) ?? 0) - (gens.get(b) ?? 0) || (a < b ? -1 : 1)), l.kin === 'exspouse' || divorcedPair(db, p.id, l.otherId));
       couplesOf.set(p.id, [...new Set([...(couplesOf.get(p.id) || []), k])]);
     }
   }
@@ -77,6 +77,13 @@ export function familyHouseholds(db: Database, people: Person[], gens: Map<strin
     h.children.push(c);
     grewUpIn.set(c.id, h.key);
   }
+  // A divorced couple with no children together isn't a household of the family: each of them
+  // still shows where they grew up (or with a later partner), just not as a couple.
+  for (const [k, h] of [...households]) {
+    if (!h.ex || h.children.length) continue;
+    households.delete(k);
+    for (const p of h.partners) couplesOf.set(p.id, (couplesOf.get(p.id) || []).filter((x) => x !== k));
+  }
   for (const h of households.values()) {
     // Whoever grew up in this family first (Phil before Nanning).
     h.partners.sort((a, b) => Number(grewUpIn.has(b.id)) - Number(grewUpIn.has(a.id)));
@@ -92,7 +99,9 @@ export function familyHouseholds(db: Database, people: Person[], gens: Map<strin
   }
   const placed = new Set<string>();
   for (const h of households.values()) { h.partners.forEach((p) => placed.add(p.id)); h.children.forEach((p) => placed.add(p.id)); }
-  const others = humans.filter((p) => !placed.has(p.id));
+  // Someone whose only tie to this family is a divorce with no children (an uncle's ex) isn't shown.
+  const onlyAnEx = (p: Person) => links.get(p.id)!.filter((l) => ids.has(l.otherId)).every((l) => l.kin === 'exspouse' || divorcedPair(db, p.id, l.otherId));
+  const others = humans.filter((p) => !placed.has(p.id) && !onlyAnEx(p));
   return { households: [...households.values()], lines, others };
 }
 

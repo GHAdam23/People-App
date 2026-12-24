@@ -1,3 +1,4 @@
+import { openCompareTimelines } from './CompareTimelines';
 import { understoodAs } from '../search';
 import { TrashDialog, trashToast } from './Trash';
 import { useEffect, useMemo, useState } from 'react';
@@ -211,6 +212,7 @@ export function PeopleList({ selectedId, onSelect, onEdit, multi, setMulti }: {
           <>
             <b title={`${multi.size} selected`}>{multi.size} picked</b>
             <button className="primary small" onClick={() => openPeopleGrid([...multi])} title="Edit them side by side">Edit in grid</button>
+            <button className="small" onClick={() => openCompareTimelines([...multi])} title="Their timelines overlaid in one window">Timelines</button>
             <ExportMenu people={[...multi].map((id) => db.people.find((p) => p.id === id)!).filter(Boolean)} />
             <button className="icon pl-multi-x" onClick={() => setMulti(new Set())} title="Clear the selection" aria-label="Clear the selection">×</button>
           </>

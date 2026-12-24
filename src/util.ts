@@ -750,3 +750,34 @@ export function byTyped(names: readonly string[], typed: string): string[] {
   };
   return [...names].sort((a, b) => rank(a) - rank(b) || alpha(a, b));
 }
+
+/**
+ * A picture from a web link, as a Blob to keep (so it still shows offline and if the page goes
+ * away). Many sites don't let other apps read their pictures; then this throws and the person is
+ * told to copy the image itself instead.
+ */
+export async function imageFromUrl(url: string): Promise<Blob> {
+  const u = url.trim();
+  if (!/^https?:\/\/\S+$/i.test(u) && !/^data:image\//i.test(u)) throw new Error('not a link');
+  try {
+    const r = await fetch(u, { mode: 'cors' });
+    const b = await r.blob();
+    if (r.ok && b.type.startsWith('image/')) return b;
+  } catch { /* try as an image below */ }
+  return await new Promise<Blob>((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        c.getContext('2d')!.drawImage(img, 0, 0);
+        c.toBlob((b) => (b ? resolve(b) : reject(new Error('blocked'))), 'image/jpeg', 0.92);
+      } catch { reject(new Error('blocked')); }
+    };
+    img.onerror = () => reject(new Error('blocked'));
+    img.src = u;
+  });
+}
+/** A pasted bit of text that's a link to a picture (or any link: it may serve one). */
+export const looksLikeImageLink = (s: string) => /^https?:\/\/\S+$/i.test(s.trim());

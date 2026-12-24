@@ -1,3 +1,4 @@
+import { openCompareTimelines } from './CompareTimelines';
 import { byName } from '../util';
 import { useMemo, useState } from 'react';
 import { addTag, tagPeople } from '../actions';
@@ -196,6 +197,8 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
           </div>
           <div className="row wrap">
             <button className="hide-narrow primary" disabled={!hits.length} onClick={() => openPeopleGrid(hits.map((h) => h.person.id))} title="Edit these people side by side">▦ Edit in grid</button>
+            <button disabled={hits.length < 2} onClick={() => openCompareTimelines(hits.slice(0, 12).map((h) => h.person.id))}
+              title={hits.length > 12 ? 'The first 12 results’ timelines overlaid in one window' : 'Their timelines overlaid in one window, a colour each'}>☰ Timelines together</button>
             <button disabled={!hits.length} onClick={() => download(`people-search-${fmtDate(new Date().toISOString().slice(0, 10)).replace(/[ ,]+/g, '-')}.csv`, peopleToCsv(db, hits.map((h) => h.person)), 'text/csv')}>
               Export CSV
             </button>
