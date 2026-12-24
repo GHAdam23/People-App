@@ -42,6 +42,8 @@ export interface Person {
   kind: PersonKind;
   /** person / pet was chosen by hand: a Pet link doesn't change it */
   kindSetByHand?: boolean;
+  /** she / he / other / not set picked on the profile: link words don't change it (v3.15) */
+  genderSetByHand?: boolean;
   species: string; // pets: Dog, Cat…
   /** pets: Yorkshire terrier, Maine coon… */
   breed?: string;
@@ -189,6 +191,8 @@ export interface TimelineItem {
   role?: string;
   /** locations (schools): the class they belonged to, as a year ("2013" = Class of 2013) */
   cohort?: string;
+  /** a word marking how time in a circle ended ("Graduated", "Retired", "Left"), drawn at the bar's end (v3.15) */
+  endLabel?: string;
 }
 
 /** People added in one go: "12 from contacts.vcf", "5 in the grid". */
@@ -225,6 +229,8 @@ export interface Database {
   timeline: TimelineItem[];
   /** suggested family links the user said no to ("idA|idB", sorted) */
   dismissedSuggestions?: string[];
+  /** custom circle types put in a lane by hand in Tags & types ("hospital" → work), by lower-case type name */
+  placeTypeKinds?: Record<string, 'school' | 'work' | 'team' | 'neighborhood' | 'area' | 'group'>;
   /** suggested family links answered "don't know": not asked again, listed to answer later */
   unsureSuggestions?: string[];
   /** id → deletion time; lets two devices merge without bringing deleted records back */

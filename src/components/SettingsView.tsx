@@ -1,6 +1,6 @@
 import { alpha } from '../util';
-import { renamePlaceType, setPlaceInfo, setPlaceTypes } from '../actions';
-import { placeTypesOf } from '../places';
+import { renamePlaceType, setPlaceInfo, setPlaceTypeLane, setPlaceTypes } from '../actions';
+import { CIRCLE_ICON, CIRCLE_LANES, type CircleLane, laneOfKind, laneOfPlace, placeKind, placeTypesOf } from '../places';
 import { PlaceTypeSelect } from './PlaceView';
 import { guessType } from '../kinship';
 import { useEffect, useRef, useState } from 'react';
@@ -422,12 +422,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
   const db = useDB();
   const usage = (pred: (t: (typeof db.timeline)[number]) => boolean) =>
     new Set(db.timeline.filter(pred).map((t) => t.personId)).size;
-  // A location counts everyone who has it on their timeline or typed as their place met.
-  const placeUsers = (name: string, id: string) => {
-    const n = name.trim().toLowerCase();
-    return new Set([...db.timeline.filter((t) => t.placeId === id).map((t) => t.personId),
-      ...db.people.filter((p) => p.placeMet?.trim().toLowerCase() === n).map((p) => p.id)]).size;
-  };
+  const placeUsers = (id: string) => new Set(db.timeline.filter((t) => t.placeId === id).map((t) => t.personId)).size;
   const count = (n: number) => (n ? `${n} ${n === 1 ? 'person' : 'people'}` : 'not used');
 
   return (
@@ -449,7 +444,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
               <li><kbd>Ctrl</kbd> + scroll on a timeline or family tree to zoom</li>
             </ul>
           </Section>
-          <p className="muted small">Tags, places, life events, favorites and relationship words are under <a href="#/lists">Tags & types</a>. <a href="./privacy.html">Privacy policy</a></p>
+          <p className="muted small">Tags, circles, life events, favorites and relationship words are under <a href="#/lists">Tags & types</a>. <a href="./privacy.html">Privacy policy</a></p>
         </>
       ) : (
         <>
@@ -488,40 +483,62 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
           <AddRow placeholder="e.g. Pickleball Team" onAdd={(n) => addTag(n)} />
         </Section>
 
-        <Section title="Places & groups" actions={<a className="button small" href="#/tidy">🧹 Tidy up</a>}>
-          <p className="muted small">Cities, schools, workplaces, churches, clubs, teams… Open one to see everyone who was there. The type decides the roles offered and who counts as a classmate or coworker.</p>
-          <ul className="edit-list">
-            {[...db.places].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })).map((p) => (
-              <li key={p.id}>
-                <NamedItem value={p.name} what="place" onOpen={() => (location.hash = `#/place/${p.id}`)} onRename={(v) => (!db.places.some((x) => x.id !== p.id && x.name.toLowerCase() === v.toLowerCase())
-                  || confirm(`There's already a place called “${v}”. Combine “${p.name}” into it on every contact?`)) && renameNamed('place', p.id, v)} />
-                <PlaceTypeSelect className="cat-select" value={p.type || ''} onChange={(t) => setPlaceInfo(p.id, { type: t || undefined })} />
-                <span className="muted small use-count" title="People with it on their timeline or as their place met">{count(placeUsers(p.name, p.id))}</span>
-                <button className="icon" title="Delete place" onClick={() => confirm(`Delete “${p.name}”? It comes off every timeline, and out of “Place met” wherever it was typed.`) && deletePlace(p.id)}>×</button>
-              </li>
-            ))}
-          </ul>
-          <AddRow placeholder="e.g. Duluth, MN or Hermantown High School" onAdd={addPlace} />
+        <Section title="Circles" actions={<a className="button small" href="#/tidy">🧹 Tidy up</a>}>
+          <p className="muted small">Schools, workplaces, groups and locations. Open one to see everyone who was there. Its type decides its lane, the roles offered and who counts as a classmate or coworker.</p>
+          {CIRCLE_LANES.map((l) => {
+            const of = db.places.filter((p) => laneOfPlace(p) === l.id).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+            return of.length ? (
+              <div key={l.id} className="tag-group">
+                <h4>{CIRCLE_ICON[l.id]} {l.name}</h4>
+                <ul className="edit-list">
+                  {of.map((p) => (
+                    <li key={p.id}>
+                      <NamedItem value={p.name} what={l.one.toLowerCase()} onOpen={() => (location.hash = `#/place/${p.id}`)} onRename={(v) => (!db.places.some((x) => x.id !== p.id && x.name.toLowerCase() === v.toLowerCase())
+                        || confirm(`There's already a circle called “${v}”. Combine “${p.name}” into it on every contact?`)) && renameNamed('place', p.id, v)} />
+                      <PlaceTypeSelect className="cat-select" value={p.type || ''} onChange={(t) => setPlaceInfo(p.id, { type: t || undefined })} />
+                      <span className="muted small use-count" title="People with it on their timeline">{count(placeUsers(p.id))}</span>
+                      <button className="icon" title={`Delete ${l.one.toLowerCase()}`} onClick={() => confirm(`Delete “${p.name}”? It comes off every timeline.`) && deletePlace(p.id)}>×</button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null;
+          })}
+          <AddRow placeholder="e.g. Hermantown High School or Duluth, MN" onAdd={addPlace} />
         </Section>
 
-        <Section title="Kinds of places & groups">
-          <p className="muted small">Add your own (Scout troop, Book club, Camp…). Renaming one changes it on every place.</p>
-          <ul className="edit-list">
-            {placeTypesOf(db).map((t, i) => (
-              <li key={t}>
-                <NamedItem value={t} what="kind of place" onOpen={() => (location.hash = '#/places')} onRename={(v) => renamePlaceType(t, v)} />
-                <span className="muted small use-count">{((n) => (n ? `${n} ${n === 1 ? 'place' : 'places'}` : 'not used'))(db.places.filter((p) => p.type === t).length)}</span>
-                <button className="icon" title="Remove from the list (places keep it)" onClick={() => setPlaceTypes(placeTypesOf(db).filter((_, j) => j !== i))}>×</button>
-              </li>
-            ))}
-          </ul>
+        <Section title="Circle types">
+          <p className="muted small">Each type belongs to a lane. Add your own (Scout troop, Book club, Hospital…) and choose its lane. Renaming one changes it on every circle.</p>
+          {CIRCLE_LANES.map((l) => {
+            const of = placeTypesOf(db).filter((t) => laneOfKind(placeKind(t)) === l.id);
+            return (
+              <div key={l.id} className="tag-group">
+                <h4>{CIRCLE_ICON[l.id]} {l.name}</h4>
+                {!of.length && <p className="muted small">No types in this lane.</p>}
+                <ul className="edit-list">
+                  {of.map((t) => (
+                    <li key={t}>
+                      <NamedItem value={t} what="type" onOpen={() => (location.hash = '#/circles')} onRename={(v) => renamePlaceType(t, v)} />
+                      <select className="cat-select" value={l.id} aria-label="Lane" title="The lane this type is drawn in"
+                        onChange={(e) => setPlaceTypeLane(t, e.target.value as CircleLane)}>
+                        {CIRCLE_LANES.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                      </select>
+                      <span className="muted small use-count">{((n) => (n ? `${n} ${n === 1 ? 'circle' : 'circles'}` : 'not used'))(db.places.filter((p) => p.type === t).length)}</span>
+                      <button className="icon" title="Remove from the list (circles keep it)" onClick={() => setPlaceTypes(placeTypesOf(db).filter((x) => x !== t))}>×</button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
           <AddRow placeholder="e.g. Scout troop" onAdd={(v) => !placeTypesOf(db).some((x) => x.toLowerCase() === v.toLowerCase()) && setPlaceTypes([...placeTypesOf(db), v])} />
         </Section>
 
         <Section title="Timeline lanes & tag categories">
           <p className="muted small">
-            Life events, Places and Relationships are on every timeline. Each <b>tag category</b> (Employment, Schools…) gets its own lane
-            under them on contacts who have one of its tags; tags with no category go in the last lane. Deleting a category keeps its tags.
+            Life events, Locations and Relationships are on every timeline; Education, Employment and Groups appear once someone has a
+            school, workplace or group with a date. Each <b>tag category</b> you add (Hobbies, Health, Travel…) gets its own lane on contacts
+            who have one of its dated tags; tags with no category go in the last lane. Deleting a category keeps its tags.
           </p>
           <ul className="edit-list">
             {db.lanes.map((l, i) => (
@@ -537,7 +554,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
               </li>
             ))}
           </ul>
-          <AddRow placeholder="New tag category, e.g. Employment" onAdd={addTagCategory} />
+          <AddRow placeholder="New tag category, e.g. Hobbies" onAdd={addTagCategory} />
         </Section>
 
         <Section title="Life event types">

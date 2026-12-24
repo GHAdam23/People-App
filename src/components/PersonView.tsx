@@ -1,9 +1,9 @@
 import { birthOrderProblem, byName, fmtBirthday, formatPhone, yearlyBirthday } from '../util';
-import { connectionsText, isStudent, placeKind, yourConnections } from '../places';
+import { CIRCLE_ICON, CIRCLE_LANES, connectionsText, isStudent, laneOfPlace, placeKind, yourConnections } from '../places';
 import { CohortInput, RoleInput } from './PlaceView';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  addPersonPlace, addPersonTag, patchStint, addPlace, addTagCategory, deletePerson, removePersonPlace, setLaneHidden, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
+  addPersonPlace, addPersonTag, patchStint, addPlaceOfType, addTagCategory, deletePerson, removePersonPlace, setLaneHidden, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
   setGender,
 } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
@@ -22,7 +22,7 @@ import { MergeDialog } from './MergeDialog';
 import { AddressInput } from './AddressInput';
 import { TimelineItemEditor } from './TimelineItemEditor';
 import { linksFor, Relationships } from './Relationships';
-import { CakeIcon, Timeline } from './Timeline';
+import { CakeIcon, CIRCLE_COLORS, Timeline } from './Timeline';
 import { BellIcon, FamilyIcon, RingIcon, MailIcon, MeetIcon, PhoneIcon, PinIcon } from './icons';
 import { Avatar, LabeledList, LooseDateInput, Modal, Section, showToast, TextField } from './ui';
 
@@ -68,23 +68,6 @@ function BirthdayField({ person, onChange, ageLabel, error }: { person: Person; 
   );
 }
 
-/** Place met: picks from (and adds to) the app's list of locations. */
-function PlaceMetField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const db = useDB();
-  const listId = useId();
-  const remember = () => {
-    const v = value.trim();
-    if (v && !getDB().places.some((p) => p.name.toLowerCase() === v.toLowerCase())) addPlace(v);
-  };
-  return (
-    <label className="field">
-      <span>Place met</span>
-      <input value={value} list={listId} placeholder="e.g. Hermantown pickleball courts" onChange={(e) => onChange(e.target.value)} onBlur={remember} />
-      <datalist id={listId}>{byName(db.places).map((p) => <option key={p.id} value={p.name} />)}</datalist>
-    </label>
-  );
-}
-
 /** Met / Not met yet as two clear options, so it's obvious it can be changed and what it means. */
 function MetToggle({ met, onChange }: { met: boolean; onChange: (met: boolean) => void }) {
   return (
@@ -97,7 +80,6 @@ function MetToggle({ met, onChange }: { met: boolean; onChange: (met: boolean) =
 
 const LOC = '__location';
 const NEW_CAT = '__new';
-const LOCATION_COLOR = '#3a9d5d';
 
 const filled = (xs: LabeledValue[]) => xs.filter((x) => x.value.trim());
 
@@ -125,7 +107,8 @@ function TagPeriodRow({ personId, tagRef, item, onDone, autoFocus }: {
       : e ? { end: e.date, endPrecision: e.precision === 'day' ? undefined : e.precision } : { end: 'present' as const, endPrecision: undefined };
     const target = tagRef.kind === 'place' ? { laneId: 'lane-locations', placeId: tagRef.id } : { laneId: 'lane-tags', tagId: tagRef.id };
     // A dated location goes on the Location lane, so bring the lane back if it was removed from this contact.
-    if (tagRef.kind === 'place' && getDB().lanes.find((l) => l.id === 'lane-locations')?.hiddenFor?.includes(personId)) setLaneHidden('lane-locations', personId, false);
+    const shownIn = tagRef.kind === 'place' ? laneOfPlace(getDB().places.find((p) => p.id === tagRef.id)) : '';
+    if (shownIn && getDB().lanes.find((l) => l.id === shownIn)?.hiddenFor?.includes(personId)) setLaneHidden(shownIn, personId, false);
     saveTimelineItem({
       id: item?.id || uid(), personId, ...target, note: item?.note || '', text: item?.text, role: item?.role, cohort: item?.cohort,
       start: startD.date, startPrecision: startD.precision === 'day' ? undefined : startD.precision,
@@ -238,13 +221,13 @@ function TagsSection({ person }: { person: Person }) {
     rows.push({ ref: { kind: 'tag', id }, name: tag.name, color: tag.color, group: cats.find((c) => c.id === tag.categoryId)?.name || 'Other tags',
       order: catIndex(tag.categoryId), periods: items.filter((t) => t.tagId === id && t.start) });
   }
+  // Circles first, under their lane (Locations, Education, Employment, Groups), as on the timeline.
   for (const id of new Set(items.filter((t) => t.placeId).map((t) => t.placeId!))) {
     const place = db.places.find((p) => p.id === id);
     if (!place) continue;
-    // A group (club, church group…) is listed with the other tags, as on the timeline.
-    const isGroup = !!place.type && placeKind(place.type) === 'group';
-    rows.push({ ref: { kind: 'place', id }, name: place.name, color: isGroup ? '#8a5cc2' : LOCATION_COLOR,
-      group: isGroup ? (cats.length ? 'Other tags' : 'Tags') : 'Places', order: isGroup ? cats.length : cats.length + 1,
+    const li = CIRCLE_LANES.findIndex((l) => l.id === laneOfPlace(place));
+    rows.push({ ref: { kind: 'place', id }, name: place.name, color: CIRCLE_COLORS[CIRCLE_LANES[li].id],
+      group: CIRCLE_LANES[li].name, order: li - CIRCLE_LANES.length,
       periods: items.filter((t) => t.placeId === id && t.start) });
   }
   // Within each category: the most recent on top, the earliest at the bottom, undated last (A–Z).
@@ -256,7 +239,8 @@ function TagsSection({ person }: { person: Person }) {
   const rowKey = (r: TagRef) => `${r.kind}:${r.id}`;
 
   const typed = text.trim();
-  const asPlace = newCat === LOC;
+  const asPlace = newCat.startsWith(LOC);
+  const circleLane = asPlace ? CIRCLE_LANES.find((l) => `${LOC}:${l.id}` === newCat) : undefined;
   const existing = typed ? rows.find((r) => r.name.toLowerCase() === typed.toLowerCase() && (r.ref.kind === 'place') === asPlace) : undefined;
   const known = typed && !asPlace ? db.tags.find((t) => t.name.toLowerCase() === typed.toLowerCase()) : undefined;
   const looksLikeDate = !!typed && !existing && isDateText(typed);
@@ -273,14 +257,15 @@ function TagsSection({ person }: { person: Person }) {
   const add = () => {
     if (!typed || looksLikeDate) return;
     if (existing) { setFresh({ id: rowKey(existing.ref), dup: true }); setText(''); return; }
-    const id = asPlace ? addPersonPlace(person.id, typed) : addPersonTag(person.id, typed, newCat || undefined);
+    const id = asPlace ? addPersonPlace(person.id, typed, circleLane?.id) : addPersonTag(person.id, typed, newCat || undefined);
     setText('');
     if (id) setFresh({ id: rowKey({ kind: asPlace ? 'place' : 'tag', id }), dup: false });
   };
   const chooseCat = (v: string) => {
     if (v !== NEW_CAT) return setNewCat(v);
-    const name = prompt('Name of the new tag category (e.g. Employment, Schools, Churches).\nTags in it get their own timeline lane once they have a date.');
-    if (name?.trim()) setNewCat(addTagCategory(name).id);
+    const name = prompt('Name of the new tag category (e.g. Hobbies, Health, Travel).\nTags in it get their own timeline lane once they have a date.\n(Schools, workplaces and groups have their own lanes already: pick them in this list.)');
+    const cat = name?.trim() ? addTagCategory(name) : null;
+    if (cat) setNewCat(cat.id);
   };
 
   return (
@@ -292,8 +277,9 @@ function TagsSection({ person }: { person: Person }) {
           const remove = () => {
             // Remove straight away; a toast offers Undo for a few seconds.
             const removed = r.ref.kind === 'place' ? removePersonPlace(person.id, r.ref.id) : removePersonTag(person.id, r.ref.id);
+            const dropped = 'tag' in removed && removed.tag;
             showToast({
-              text: `Deleted the “${r.name}” ${r.ref.kind === 'place' ? 'place' : 'tag'} from ${person.firstName || displayName(person)}.`,
+              text: `Deleted “${r.name}” from ${person.firstName || displayName(person)}.${dropped ? ` Also removed “${r.name}” from your tags (nobody else had it).` : ''}`,
               action: { label: `Undo delete ${r.name}`, run: () => restoreTimelineItems(removed) },
               ms: 8000,
             });
@@ -303,7 +289,7 @@ function TagsSection({ person }: { person: Person }) {
               {showGroups && (ti === 0 || rows[ti - 1].group !== r.group) && <div className="tag-cat-head">{r.group}</div>}
               <div className="row">
                 {r.ref.kind === 'place'
-                  ? <a className="chip place-chip" style={{ background: r.color }} href={`#/place/${r.ref.id}`} title="Open this place: everyone who was there">📍 {r.name}</a>
+                  ? <a className="chip place-chip" style={{ background: r.color }} href={`#/place/${r.ref.id}`} title="Open this circle: everyone who was there">{CIRCLE_ICON[laneOfPlace(db.places.find((p) => p.id === r.ref.id))]} {r.name}</a>
                   : <span className="chip" style={{ background: r.color }}>{r.name}</span>}
                 {fresh?.id === key && <span className="muted small fresh-note">{fresh.dup ? 'already on this contact' : 'added'}</span>}
                 <span className="spacer" />
@@ -324,17 +310,21 @@ function TagsSection({ person }: { person: Person }) {
         })}
       </ul>
       <div className="row">
-        <input ref={addRef} value={text} list={listId} placeholder={asPlace ? 'Add a place…' : 'Add a tag…'} aria-invalid={!!existing || looksLikeDate}
+        <input ref={addRef} value={text} list={listId} placeholder={circleLane ? `Add a ${circleLane.one.toLowerCase()}…` : 'Add a tag…'} aria-invalid={!!existing || looksLikeDate}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-        <datalist id={listId}>{(asPlace ? byName(db.places).map((p) => p.name) : byName(db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id))).map((t) => t.name))
+        <datalist id={listId}>{(asPlace ? byName(db.places.filter((p) => laneOfPlace(p) === circleLane?.id)).map((p) => p.name) : byName(db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id))).map((t) => t.name))
           .map((n) => <option key={n} value={n} />)}</datalist>
         {known && !existing
           ? <span className="muted small nowrap">{cats.find((c) => c.id === known.categoryId)?.name || 'no category'}</span>
-          : <select className="cat-select" value={newCat} onChange={(e) => chooseCat(e.target.value)} aria-label="Category" title="What kind of tag: a category, or a place (where they lived, worked, went to school…)">
-              <option value="">{cats.length ? 'No category' : 'Tag'}</option>
-              {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              <option value={LOC}>📍 Place</option>
-              <option value={NEW_CAT}>+ New category…</option>
+          : <select className="cat-select" value={newCat} onChange={(e) => chooseCat(e.target.value)} aria-label="What it is" title="A tag (in a category, or none), or a circle: where they lived, went to school, worked, or a group they belonged to">
+              <optgroup label="Circles">
+                {CIRCLE_LANES.map((l) => <option key={l.id} value={`${LOC}:${l.id}`}>{CIRCLE_ICON[l.id]} {l.one}</option>)}
+              </optgroup>
+              <optgroup label="Tags">
+                <option value="">{cats.length ? 'Tag (no category)' : 'Tag'}</option>
+                {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <option value={NEW_CAT}>+ New tag category…</option>
+              </optgroup>
             </select>}
         <button onClick={add} disabled={!typed || looksLikeDate}>{existing ? 'Show' : 'Add'}</button>
       </div>
@@ -364,7 +354,7 @@ function AddressPlacePrompt({ person }: { person: Person }) {
   const done = () => updatePerson(person.id, { askedPlaces: [...(person.askedPlaces || []), city] });
   const add = () => {
     if (when.trim() && !range) return;
-    const placeId = addPlace(city).id;
+    const placeId = addPlaceOfType(city, 'City').id;
     saveTimelineItem({
       id: uid(), personId: person.id, laneId: 'lane-locations', placeId, note: '',
       start: range?.start.date || '', startPrecision: range && range.start.precision !== 'day' ? range.start.precision : undefined,
@@ -373,11 +363,11 @@ function AddressPlacePrompt({ person }: { person: Person }) {
       approx: range?.start.approx || undefined,
     });
     done();
-    showToast({ text: `Added ${city} to their places — change its dates under Tags.`, ms: 6000 });
+    showToast({ text: `Added ${city} to their locations — change its dates under Circles & tags.`, ms: 6000 });
   };
   return (
     <div className="address-prompt">
-      <span><PinIcon size={16} /> Add <b>{city}</b> to {person.id === db.selfId ? 'your' : `${person.firstName || 'their'}’s`} places on the timeline?</span>
+      <span><PinIcon size={16} /> Add <b>{city}</b> to {person.id === db.selfId ? 'your' : `${person.firstName || 'their'}’s`} locations on the timeline?</span>
       <input value={when} onChange={(e) => setWhen(e.target.value)} placeholder="since when? e.g. 2019 – now (optional)" aria-invalid={!!when.trim() && !range}
         onKeyDown={(e) => e.key === 'Enter' && add()} />
       <button className="primary small" onClick={add}>Add</button>
@@ -406,6 +396,8 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
   const [renaming, setRenaming] = useState(false);
   const [firstMetDraft, setFirstMetDraft] = useState<TimelineItem | null>(null);
   const firstMet = db.timeline.some((t) => t.personId === person.id && t.eventType === 'First met');
+  // Where you met them: the circle that "Place met" became (v3.15), noted "Where you met".
+  const metAt = ((it) => it && db.places.find((p) => p.id === it.placeId))(db.timeline.find((t) => t.personId === person.id && t.placeId && t.note === 'Where you met'));
   const set = (patch: Partial<Person>, key = Object.keys(patch).join(',')) => updatePerson(person.id, patch, key);
   const [dragOver, setDragOver] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null); // the photo shown large
@@ -660,7 +652,6 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
               )}
               <div className="form-grid details">
                 <BirthdayField person={person} onChange={(patch) => setBirthday(patch)} ageLabel={ageLabel} error={bdayError} />
-                {!isSelf && <PlaceMetField value={person.placeMet} onChange={(v) => set({ placeMet: v })} />}
                 {!isSelf && <div className="field"><span>Met in person?</span><MetToggle met={person.met} onChange={(met) => set({ met }, '')} /></div>}
               </div>
               {!isPet && (
@@ -716,12 +707,12 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   {person.birthday ? <>{fmtBirthday(person)}{!died && ageLabel && <span className="age-chip">{ageLabel}</span>}</> : <span className="muted">Birthday unknown</span>}
                 </InfoItem>
                 {died && ageLabel && <span className="info-item passed">{ageLabel.charAt(0).toUpperCase() + ageLabel.slice(1)}</span>}
-                {!isSelf && inYourFamily && !person.placeMet && <InfoItem icon={<FamilyIcon size={18} />} title="Family" className="family-glow"><span className="glow-word">Family</span></InfoItem>}
-                {!isSelf && person.placeMet && (
-                  <InfoItem icon={<MeetIcon size={17} />} title="Place met">Met at {((pl) => pl ? <a href={`#/place/${pl.id}`} title="Open this place">{person.placeMet}</a> : person.placeMet)(db.places.find((x) => x.name.trim().toLowerCase() === person.placeMet.trim().toLowerCase()))}
+                {!isSelf && inYourFamily && <InfoItem icon={<FamilyIcon size={18} />} title="Family" className="family-glow"><span className="glow-word">Family</span></InfoItem>}
+                {!isSelf && metAt && (
+                  <InfoItem icon={<MeetIcon size={17} />} title="Where you met (one of their circles)">Met at <a href={`#/place/${metAt.id}`} title="Open this circle">{metAt.name}</a>
                     {!firstMet && (
-                      <button className="link small add-first-met" title="Add a “First met” life event at this place to the timeline"
-                        onClick={() => setFirstMetDraft({ id: '', personId: person.id, laneId: 'lane-events', start: '', end: '', eventType: 'First met', text: person.placeMet, note: '' })}>
+                      <button className="link small add-first-met" title="Add a “First met” life event here to the timeline"
+                        onClick={() => setFirstMetDraft({ id: '', personId: person.id, laneId: 'lane-events', start: '', end: '', eventType: 'First met', text: metAt.name, note: '' })}>
                         + put on timeline
                       </button>
                     )}
@@ -781,7 +772,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
       </Section>
 
       <div className="person-grid">
-        <Section title="Tags">
+        <Section title="Circles & tags">
           <TagsSection person={person} />
         </Section>
 

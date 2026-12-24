@@ -53,7 +53,7 @@ function parseHash(): Route {
   if (a === 'settings') return { view: 'settings' };
   if (a === 'lists') return { view: 'lists' };
   if (a === 'calendar') return { view: 'calendar' };
-  if (a === 'places') return { view: 'places' };
+  if (a === 'places' || a === 'circles') return { view: 'places' };
   if (a === 'place') return { view: 'places', id: b };
   if (a === 'tidy') return { view: 'tidy' };
   return { view: 'dashboard' };
@@ -282,7 +282,7 @@ export function App() {
           <a className={route.view === 'people' ? 'on' : ''} href="#/people" title="Everyone — clears any search or filters"
             onClick={() => { resetQuery(); setMulti(new Set()); }}>People</a>
           <a className={route.view === 'families' ? 'on' : ''} href="#/families">Families</a>
-          <a className={route.view === 'places' ? 'on' : ''} href="#/places" title="Schools, workplaces, churches, clubs, teams, cities">Places</a>
+          <a className={route.view === 'places' ? 'on' : ''} href="#/circles" title="Schools, workplaces, groups and locations: who shared them">Circles</a>
           <a className={route.view === 'calendar' ? 'on' : ''} href="#/calendar">Calendar</a>
           <a className={route.view === 'lists' ? 'on' : ''} href="#/lists" title="Tags, place types, timeline lanes, life events, favorites and relationship words">Tags & types</a>
         </nav>

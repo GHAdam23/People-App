@@ -4,13 +4,13 @@ import { useDB } from '../store';
 import type { Database, Person, TimelineItem } from '../types';
 import { ageText, dayNum, displayName, fmtDate, fromDayNum, passedAway, todayISO } from '../util';
 import { describe, occasions, occursIn } from './CalendarView';
-import { familyGroups, yourFamily } from './FamilyView';
+import { familyGroups } from './FamilyView';
 import { CakeIcon, itemLabel } from './Timeline';
 import { RingIcon } from './icons';
 import { Avatar } from './ui';
 import { ReachOut } from './Reminders';
 import { genderedWord, genderOf } from '../kinship';
-import { placeKind } from '../places';
+import { placeKind , metAtName } from '../places';
 import { setQuery, resetQuery } from '../peopleQuery';
 import { openContactsImport } from './ContactsImport';
 import { openPeopleGrid } from './PeopleGrid';
@@ -108,7 +108,6 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
   const [search, setSearch] = useState('');
   const self = db.people.find((p) => p.id === db.selfId);
   const others = useMemo(() => db.people.filter((p) => p.id !== db.selfId), [db]);
-  const family = yourFamily(db);
   const today = todayISO();
   const t = dayNum(today);
   const thisYear = Number(today.slice(0, 4));
@@ -155,12 +154,11 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
   const recentAdded = [...others].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10);
   const recentEdited = [...others].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).filter((p) => !recentAdded.slice(0, 2).includes(p) || p.updatedAt !== p.createdAt).slice(0, 10);
 
-  // ---- finish these entries (people only; family doesn't need a place met)
+  // ---- finish these entries
   const alive = humans.filter((p) => !passedAway(db, p.id));
   const missing = [
     { key: 'birthday', label: 'No birthday', people: humans.filter((p) => !p.birthday) },
     { key: 'photo', label: 'No photo', people: others.filter((p) => !p.photo) },
-    { key: 'placeMet', label: 'No place met', people: alive.filter((p) => !p.placeMet && !family.has(p.id) && p.met) },
     { key: 'contact', label: 'No phone or email', people: alive.filter((p) => !p.phones.some((x) => x.value) && !p.emails.some((x) => x.value)) },
   ].filter((m) => m.people.length);
   const [missingKey, setMissingKey] = useState('');
@@ -273,7 +271,7 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
         <section className="card dash-card">
           <h3>Finish these entries</h3>
           <div className="dash-scroll">
-          {missing.length === 0 ? <p className="muted">Everyone has a birthday, photo, place met and a way to reach them. Nice.</p> : (
+          {missing.length === 0 ? <p className="muted">Everyone has a birthday, photo and a way to reach them. Nice.</p> : (
             <>
               <div className="dash-pills">
                 {missing.map((m) => (
@@ -283,7 +281,7 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
                 ))}
               </div>
               <ul className="mini-list dash-list">
-                {shownMissing!.people.slice(0, 40).map((p) => <PersonLink key={p.id} p={p}>{ageText(db, p) || (p.placeMet ? `met: ${p.placeMet}` : '')}</PersonLink>)}
+                {shownMissing!.people.slice(0, 40).map((p) => <PersonLink key={p.id} p={p}>{ageText(db, p) || ((m) => (m ? `met: ${m}` : ''))(metAtName(db, p.id))}</PersonLink>)}
               </ul>
               {shownMissing!.people.length > 40 && <p className="muted small">and {plural(shownMissing!.people.length - 40, 'more')}</p>}
             </>

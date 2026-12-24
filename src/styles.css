@@ -1745,3 +1745,27 @@ button.family-bubble { font: inherit; cursor: pointer; }
 .cmp-bar.point::before { content: ''; position: absolute; left: -5px; top: 4px; width: 11px; height: 11px; border-radius: 50%; background: var(--c); }
 .cmp-empty { position: absolute; left: 10px; top: 8px; }
 @media (max-width: 760px) { .cmp-lane-name { font-size: 0.7rem; padding: 6px; } }
+
+/* v3.15: Tags & types — keep names readable next to the type / lane / category pickers */
+.edit-list li .cat-select { flex: 0 1 auto; max-width: 112px; min-width: 0; font-size: 0.85rem; padding-left: 6px; padding-right: 4px; }
+.edit-list li .use-count { white-space: nowrap; }
+.edit-list li > :first-child, .edit-list li > input[type='color'] + * { min-width: 6em; }
+
+/* v3.15: Circles page chips */
+.circle-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 10px 0 6px; }
+.chip-btn { border-radius: 999px; padding: 5px 12px; background: var(--panel); }
+.chip-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip-btn.on .muted { color: rgba(255, 255, 255, 0.85); }
+.place-card { border-left: 4px solid var(--lane, transparent); }
+.primary-select { font-weight: 600; }
+
+/* v3.15: how time in a circle ended ("Graduated", "Retired"), at the bar's end */
+.tl-item.bar .tl-endmark { position: absolute; left: var(--w); top: 3px; height: 16px; transform: translateX(-100%); padding: 0 3px 0 0;
+  border-right: 2px solid var(--c); font-size: 9.5px; font-weight: 600; line-height: 16px; color: color-mix(in srgb, var(--c) 70%, var(--text));
+  white-space: nowrap; pointer-events: none; z-index: 1; padding-left: 4px; border-radius: 4px 0 0 4px;
+  background: color-mix(in srgb, var(--c) 22%, var(--panel)); }
+.life-shortcut { background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 10px; padding: 8px 10px; }
+.life-shortcut .row { gap: 6px; }
+.life-shortcut .role-input { max-width: 11em; }
+.tidy-dismissed { text-align: center; margin: 14px 0; }
+.tidy-dismissed .card { text-align: left; margin-top: 8px; }

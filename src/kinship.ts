@@ -368,11 +368,26 @@ export function petsByLinks(db: Database): Set<string> {
 }
 
 /** Mark them as pets (names and everything else kept). Same database back if none. */
-export function withLinkedPets(db: Database): Database {
+/**
+ * What link words say about people, saved on them (run after every link change and on load):
+ * someone called Dog / Cat… is a pet; someone called Mother / Wife / Aunt is 'f' and Son / Husband /
+ * Uncle 'm' — only when their gender isn't set yet (a choice on the profile wins) and the words
+ * agree (mixed words set nothing).
+ */
+export function withLinkFacts(db: Database): Database {
   const ids = petsByLinks(db);
-  if (!ids.size) return db;
-  return { ...db, people: db.people.map((p) => (ids.has(p.id) ? { ...p, kind: 'pet' as const } : p)) };
+  const gendered = new Map<string, 'f' | 'm'>();
+  for (const p of db.people) {
+    if (p.gender || p.genderSetByHand) continue;
+    const g = genderOf(db, p.id);
+    if (g === 'f' || g === 'm') gendered.set(p.id, g);
+  }
+  if (!ids.size && !gendered.size) return db;
+  return { ...db, people: db.people.map((p) => (ids.has(p.id) || gendered.has(p.id)
+    ? { ...p, ...(ids.has(p.id) ? { kind: 'pet' as const } : {}), ...(gendered.has(p.id) ? { gender: gendered.get(p.id) } : {}) } : p)) };
 }
+/** @deprecated name kept for callers: see withLinkFacts. */
+export const withLinkedPets = withLinkFacts;
 
 /**
  * Two people who were a couple and aren't now: linked as exes, or married with a Divorce /
