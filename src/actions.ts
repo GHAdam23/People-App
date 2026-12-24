@@ -1,7 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { birthStart, withLinkedPets, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
-import { guessPlaceType, placeKind, splitCity } from './places';
+import { fillK12Cohorts, guessPlaceType, isAreaPlace, isK12, isStudent, placeKind, splitCity } from './places';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { dedupeDetails, nowStamp, uid } from './util';
 
@@ -376,6 +376,35 @@ export function applyEventPartner(item: TimelineItem) {
 }
 
 /** Don't suggest this inferred family link again. */
+/**
+ * Change the words of a link between two people: what `otherId` is to `personId`, and back.
+ * Both directions of the pair follow; a blank word drops that direction (a one-way link).
+ */
+export function setLinkWords(personId: string, otherId: string, pairId: string, otherIs: string, personIs: string) {
+  update((db) => {
+    const inPair = (r: Relationship) => (r.pairId || r.id) === pairId;
+    const fwd = db.relationships.find((r) => inPair(r) && r.fromId === personId && r.toId === otherId);
+    const back = db.relationships.find((r) => inPair(r) && r.fromId === otherId && r.toId === personId);
+    const base = fwd || back;
+    if (!base) return db;
+    const dates = { start: base.start, end: base.end, startPrecision: base.startPrecision, endPrecision: base.endPrecision, approx: base.approx };
+    let rels = db.relationships.filter((r) => r !== fwd && r !== back);
+    const make = (from: string, to: string, type: string, old?: Relationship): Relationship =>
+      ({ ...(old || { id: uid(), createdAt: nowStamp(), ...dates }), fromId: from, toId: to, type, pairId });
+    if (otherIs.trim()) rels = [...rels, make(personId, otherId, otherIs.trim(), fwd)];
+    if (personIs.trim()) rels = [...rels, make(otherId, personId, personIs.trim(), back)];
+    if (!otherIs.trim() && !personIs.trim()) return db;
+    // A word typed in that isn't one of yours yet is added, as when linking.
+    const words = [otherIs, personIs].map((w) => w.trim()).filter(Boolean);
+    return withLinkedPets({ ...db, relationships: rels, relationshipTypes: [...db.relationshipTypes, ...typesFor(db, words)], people: touch(db, personId, otherId) });
+  }, 'link-words');
+}
+
+/** "Don't know": stop asking, but keep it in a "not sure" list to answer later. */
+export function unsureSuggestion(key: string, unsure = true) {
+  update((db) => ({ ...db, unsureSuggestions: unsure ? [...new Set([...(db.unsureSuggestions || []), key])] : (db.unsureSuggestions || []).filter((k) => k !== key) }));
+}
+
 export function dismissSuggestion(key: string) {
   update((db) => ({ ...db, dismissedSuggestions: [...(db.dismissedSuggestions || []), key] }));
 }
@@ -455,7 +484,8 @@ export function saveTimelineItem(item: TimelineItem) {
         return !placeholder;
       });
     }
-    return { ...db, timeline, people: touch(db, item.personId), deleted: removed.length ? markDeleted(db, removed) : db.deleted };
+    // A new school before high school picks up their class year from the others.
+    return fillK12Cohorts({ ...db, timeline, people: touch(db, item.personId), deleted: removed.length ? markDeleted(db, removed) : db.deleted }, [item.personId]);
   });
 }
 
@@ -1010,7 +1040,12 @@ export function patchStint(id: string, patch: Partial<TimelineItem>) {
   update((db) => {
     const it = db.timeline.find((t) => t.id === id);
     if (!it) return db;
-    return { ...db, timeline: db.timeline.map((t) => (t.id === id ? { ...t, ...patch } : t)), people: touch(db, it.personId) };
+    // Class year at a K–12 school: the same at their other K–12 schools (where blank or the same as before).
+    const k12 = new Set(db.places.filter((p) => isK12(p)).map((p) => p.id));
+    const carry = 'cohort' in patch && it.placeId && k12.has(it.placeId) && isStudent(patch.role ?? it.role);
+    const timeline = db.timeline.map((t) => (t.id === id ? { ...t, ...patch }
+      : carry && t.personId === it.personId && t.placeId && k12.has(t.placeId) && isStudent(t.role) && (!t.cohort || t.cohort === it.cohort) ? { ...t, cohort: patch.cohort } : t));
+    return fillK12Cohorts({ ...db, timeline, people: touch(db, it.personId) }, [it.personId]);
   }, `stint:${id}:${Object.keys(patch).join(',')}`);
 }
 
@@ -1054,7 +1089,7 @@ export function addPeopleAtPlace(placeId: string, rows: StintRow[]): string[] {
       timeline: [...db.timeline.filter((t) => !dropped.includes(t.id)), ...timeline],
       deleted: dropped.length ? markDeleted(db, dropped) : db.deleted,
     };
-    return withBatch(next, 'grid', `${created.length} added at ${place.name}`, created.length > 1 ? created : []);
+    return withBatch(fillK12Cohorts(next, ids), 'grid', `${created.length} added at ${place.name}`, created.length > 1 ? created : []);
   });
   return ids;
 }
@@ -1119,4 +1154,44 @@ export function convertTagToPlace(tagId: string, type: string, role: string) {
 
 export function dismissTidy(key: string) {
   update((db) => ({ ...db, dismissedTidy: [...new Set([...(db.dismissedTidy || []), key])] }));
+}
+
+/** Several "don't ask again" answers at once (one undo step). */
+export function dismissTidyAll(keys: string[]) {
+  update((db) => ({ ...db, dismissedTidy: [...new Set([...(db.dismissedTidy || []), ...keys])] }));
+}
+
+/** "They live there too": the same dates as the person who's listed, as residents. */
+export function addToHome(item: TimelineItem, personIds: string[]) {
+  addPeopleAtPlace(item.placeId!, personIds.map((personId) => ({
+    personId, start: item.start, end: item.end, startPrecision: item.startPrecision, endPrecision: item.endPrecision, approx: item.approx, role: 'Resident',
+  })));
+}
+
+/**
+ * Where a place is: in a city/town already there (picked by name), or a new one ("Duluth, MN"
+ * → City, state MN). For a city itself, its state / province and country.
+ */
+export function setPlaceWhere(placeId: string, city: string, region = '', country = '') {
+  const db = getDB();
+  const place = db.places.find((p) => p.id === placeId);
+  if (!place) return;
+  if (placeKind(place.type) === 'area') {
+    setPlaceInfo(placeId, { region: region.trim() || undefined, country: country.trim() || undefined });
+    return;
+  }
+  const c = city.trim();
+  if (!c) return;
+  const name = region.trim() && !c.includes(',') ? `${c}, ${region.trim()}` : c;
+  // An existing city matches however it was written: "Duluth MN", "Duluth, Minnesota", or plain "Duluth".
+  const lo = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const areas = db.places.filter(isAreaPlace);
+  const want = splitCity(name);
+  const cityOf = (p: Place) => splitCity(p.name).city || p.name.split(',')[0];
+  const regionOf = (p: Place) => (p.region || splitCity(p.name).region).toLowerCase();
+  const found = areas.find((p) => lo(p.name) === lo(name))
+    || areas.find((p) => lo(cityOf(p)) === lo(want.city || c) && (!want.region || !regionOf(p) || regionOf(p) === want.region.toLowerCase()));
+  const parent = found || addPlaceOfType(name, 'City');
+  if (!found && country.trim()) setPlaceInfo(parent.id, { country: country.trim() });
+  setPlaceInfo(placeId, { parentId: parent.id });
 }

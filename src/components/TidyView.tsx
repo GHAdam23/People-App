@@ -3,6 +3,8 @@ import { suggestLinks } from '../kinship';
 import { sharedDetail } from '../contactsImport';
 import { detailKey, norm } from '../util';
 import { MergeDialog } from './MergeDialog';
+import { HouseholdHints, UnlinkedCard, WhereHints } from './PlaceHints';
+import { householdHints, unlinkedPeople, whereHints } from '../placeHints';
 import { SuggestedLinks } from './Relationships';
 import { addPlaceOfType, convertLinksToPlace, convertTagToPlace, dismissTidy, renameNamed, setPlaceInfo } from '../actions';
 import { useDB } from '../store';
@@ -93,8 +95,12 @@ export function tidySuggestions(db: Database) {
   }
   const family = suggestLinks(db).length;
   const people = possibleDuplicatePeople(db);
-  return { links: [...linkGroups.values()], tags, untyped, dups, family, people,
-    count: linkGroups.size + tags.length + untyped.length + dups.length + family + people.length };
+  const homes = householdHints(db).length;
+  const where = whereHints(db).length;
+  // Bare contacts count once, however many: a 500-contact import isn't 500 chores.
+  const unlinked = unlinkedPeople(db).length;
+  return { links: [...linkGroups.values()], tags, untyped, dups, family, people, homes, where, unlinked,
+    count: linkGroups.size + tags.length + untyped.length + dups.length + family + people.length + homes + where + (unlinked ? 1 : 0) };
 }
 
 function typeFromCategory(cat: string, types: string[]): string {
@@ -124,6 +130,18 @@ export function TidyView() {
           <SuggestedLinks personIds={db.people.map((p) => p.id)} title={`Family links to review (${s.family})`} />
         </section>
       )}
+      {s.homes > 0 && (
+        <section className="card tidy-card">
+          <HouseholdHints title={`Who else lives there? (${s.homes})`} />
+        </section>
+      )}
+      {s.where > 0 && (
+        <section className="card tidy-card">
+          <WhereHints title={`Where are these places? (${s.where})`} />
+          <p className="muted small">With a city, a place shows under it on Places, and searches like “people in Duluth” find everyone there.</p>
+        </section>
+      )}
+      {s.unlinked > 0 && <UnlinkedCard />}
       {s.links.map((g) => <LinkGroupCard key={g.key} g={g} />)}
       {s.tags.length > 0 && (
         <section className="card tidy-card">
@@ -277,7 +295,10 @@ export function TidyNudge() {
   if (!s.count) return null;
   const what = [s.people.length && `${s.people.length} possible duplicate${s.people.length === 1 ? '' : 's'}`,
     s.family && `${s.family} family link${s.family === 1 ? '' : 's'} to review`,
-    s.count - s.people.length - s.family && 'places, classmates and coworkers'].filter(Boolean).join(' · ');
+    s.homes && `who else lives where`,
+    s.where && `${s.where} place${s.where === 1 ? '' : 's'} without a city`,
+    s.unlinked && `${s.unlinked} not connected yet`,
+    s.count - s.people.length - s.family - s.homes - s.where - (s.unlinked ? 1 : 0) && 'places, classmates and coworkers'].filter(Boolean).join(' · ');
   return (
     <a className="tidy-nudge" href="#/tidy">🧹 {s.count} {s.count === 1 ? 'thing' : 'things'} to tidy — {what} <span aria-hidden>→</span></a>
   );

@@ -356,3 +356,39 @@ export function membersOf(db: Database, placeId: string): { person: Person; stin
   return [...by.entries()].map(([id, stints]) => ({ person: db.people.find((p) => p.id === id)!, stints })).filter((m) => m.person)
     .sort((a, b) => displayName(a.person).localeCompare(displayName(b.person)));
 }
+
+/**
+ * Kindergarten through high school: one class year all the way ("Class of 2014" at the
+ * elementary, middle and high school alike). College, grad school… each have their own.
+ */
+export function isK12(place?: { name: string; type?: string }): boolean {
+  if (!place || placeKind(place.type) !== 'school') return false;
+  return !/college|universit|seminary|graduate|grad school|law school|medical school|polytechnic|institute of tech|conservatory|vocational|trade school|community college|cc\b/i.test(`${place.type || ''} ${place.name}`);
+}
+
+/**
+ * Give someone's K–12 student entries the class year they already have at another K–12
+ * school, when theirs is blank (only if they have just one such year). Same database if none.
+ */
+export function fillK12Cohorts(db: Database, personIds?: string[]): Database {
+  const k12 = new Set(db.places.filter((p) => isK12(p)).map((p) => p.id));
+  if (!k12.size) return db;
+  const years = new Map<string, Set<string>>();
+  for (const t of db.timeline) {
+    if (!t.placeId || !k12.has(t.placeId) || !t.cohort || !isStudent(t.role)) continue;
+    if (personIds && !personIds.includes(t.personId)) continue;
+    const s = years.get(t.personId) || new Set(); s.add(t.cohort); years.set(t.personId, s);
+  }
+  let changed = false;
+  const timeline = db.timeline.map((t) => {
+    const ys = years.get(t.personId);
+    if (!ys || ys.size !== 1 || t.cohort || !t.placeId || !k12.has(t.placeId) || !isStudent(t.role)) return t;
+    changed = true;
+    return { ...t, cohort: [...ys][0] };
+  });
+  return changed ? { ...db, timeline } : db;
+}
+
+/** A city, town, state… — typed so, or untyped with a name that reads like one ("Duluth MN"). */
+export const isAreaPlace = (p: { name: string; type?: string }) =>
+  placeKind(p.type) === 'area' || (!p.type && (!!splitCity(p.name).region || !!splitCity(p.name).country));

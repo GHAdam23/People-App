@@ -10,6 +10,7 @@ import type { Person } from './types';
 import { PersonView } from './components/PersonView';
 import { QuickAdd } from './components/QuickAdd';
 import { openPeopleGrid, PeopleGrid } from './components/PeopleGrid';
+import { CompareTimelines, openCompareTimelines } from './components/CompareTimelines';
 import { ContactsImportHost } from './components/ContactsImport';
 import { PeopleFilters } from './components/SearchView';
 import { Dashboard } from './components/Dashboard';
@@ -200,6 +201,12 @@ export function App() {
     window.addEventListener('people-grid', open);
     return () => window.removeEventListener('people-grid', open);
   }, []);
+  const [compare, setCompare] = useState<string[] | null>(null);
+  useEffect(() => {
+    const open = (e: Event) => setCompare((e as CustomEvent<string[]>).detail || []);
+    window.addEventListener('people-compare', open);
+    return () => window.removeEventListener('people-compare', open);
+  }, []);
   const [, force] = useState(0);
 
   useEffect(() => {
@@ -327,6 +334,7 @@ export function App() {
       <ContactsImportHost />
       {quickAdd && !needsSelf && <QuickAdd onClose={() => setQuickAdd(false)} onCreated={(id) => go(`#/person/${id}?edit`)} onBulk={() => openPeopleGrid()} />}
       {grid && !needsSelf && <PeopleGrid ids={grid} onClose={() => setGrid(null)} />}
+      {compare && !needsSelf && <CompareTimelines ids={compare} onClose={() => setCompare(null)} />}
     </div>
   );
 }
@@ -341,6 +349,7 @@ function MultiSelected({ ids, setMulti, onOpen }: { ids: string[]; setMulti: (s:
       <p className="muted">Ctrl+click or Shift+click in the list to add or remove people. Click a name here to open just that person.</p>
       <div className="multi-actions">
         <button className="primary" onClick={() => openPeopleGrid(ids)}>▦ Edit them in a grid</button>
+        <button onClick={() => openCompareTimelines(ids)} title="Their timelines overlaid in one window, a colour each">☰ Timelines together</button>
         <ExportMenu people={people} />
         <button onClick={() => setMulti(new Set())}>Clear selection</button>
       </div>

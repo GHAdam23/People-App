@@ -8,6 +8,7 @@ import {
 } from '../places';
 import { dayNum, displayName, findDuplicates, parseLooseDate, uid, type LooseDate } from '../util';
 import { TidyNudge } from './TidyView';
+import { HouseholdHints, WhereHints } from './PlaceHints';
 import { Avatar, LooseDateInput, Modal, showToast } from './ui';
 import { AddressInput } from './AddressInput';
 
@@ -232,6 +233,7 @@ export function PlacePage({ id }: { id: string }) {
           <span className="muted small">{peopleCount} {peopleCount === 1 ? 'person' : 'people'}{metOnly.length ? ` · ${metOnly.length} met here` : ''}</span>
         </div>
         <PlaceWhere place={place} />
+        {kind !== 'area' && <WhereHints placeId={id} />}
         <textarea className="place-note" rows={1} placeholder="Notes (mascot, what it was like…)" defaultValue={place.note || ''}
           onBlur={(e) => e.target.value !== (place.note || '') && setPlaceInfo(id, { note: e.target.value })} />
         {children.length > 0 && <p className="small">Inside: {children.map((c, i) => <span key={c.id}>{i > 0 && ', '}<a href={`#/place/${c.id}`}>{c.name}</a></span>)}</p>}
@@ -239,6 +241,7 @@ export function PlacePage({ id }: { id: string }) {
       </header>
 
       <AddHere place={place} mine={myStints[0]} />
+      {kind === 'neighborhood' && <HouseholdHints ids={[id]} />}
 
       {metOnly.length > 0 && (
         <section className="card met-here">
@@ -350,7 +353,7 @@ function YourTimeHere({ place, stints }: { place: Place; stints: TimelineItem[] 
   return (
     <div className="place-you-line small">
       <strong>You:</strong>
-      {stints.map((s) => <StintEditor key={s.id} stint={s} kind={placeKind(place.type)} />)}
+      {stints.map((s, i) => <StintEditor key={s.id} stint={s} kind={placeKind(place.type)} first={i === 0} />)}
       <button className="link small" title="Another role here, with its own dates" onClick={() => addRoleLike(stints[stints.length - 1])}>+ another role</button>
     </div>
   );
@@ -366,12 +369,13 @@ function addRoleLike(stint: TimelineItem) {
   const place = db.places.find((p) => p.id === stint.placeId)?.name || 'this place';
   const role = prompt(`Another role at ${place} (${who} other role, e.g. Student worker):`)?.trim();
   if (!role) return;
-  saveTimelineItem({ ...stint, id: uid(), role });
+  // A class year belongs with a student role only: "Student worker" doesn't get one.
+  saveTimelineItem({ ...stint, id: uid(), role, cohort: isStudent(role) ? stint.cohort : undefined });
   showToast({ text: `Added “${role}” with the same dates — change them in its row if they differ.`, ms: 6000 });
 }
 
 /** Role / class / dates for one entry, edited in place. */
-function StintEditor({ stint, kind }: { stint: TimelineItem; kind: ReturnType<typeof placeKind> }) {
+function StintEditor({ stint, kind, first = true }: { stint: TimelineItem; kind: ReturnType<typeof placeKind>; first?: boolean }) {
   const setDate = (edge: 'start' | 'end', v: LooseDate | null) => {
     if (edge === 'start') {
       if (!v) return patchStint(stint.id, { start: '', end: '', startPrecision: undefined, endPrecision: undefined, approx: undefined });
@@ -383,7 +387,9 @@ function StintEditor({ stint, kind }: { stint: TimelineItem; kind: ReturnType<ty
   return (
     <span className="stint-edit">
       <RoleInput value={stint.role || ''} kind={kind} placeId={stint.placeId} onCommit={(role) => patchStint(stint.id, { role: role || undefined })} />
-      {kind === 'school' && <CohortInput value={stint.cohort || ''} onCommit={(cohort) => patchStint(stint.id, { cohort: cohort || undefined })} />}
+      {/* Class of: student roles only (a blank role counts as a student only in the first row). */}
+      {kind === 'school' && (stint.cohort || (isStudent(stint.role) && (first || !!stint.role?.trim())))
+        && <CohortInput value={stint.cohort || ''} onCommit={(cohort) => patchStint(stint.id, { cohort: cohort || undefined })} />}
       <LooseDateInput value={stint.start} precision={stint.startPrecision} approx={stint.approx} edge="start" placeholder="from" ariaLabel="From" onCommit={(v) => setDate('start', v)} />
       <span className="muted">–</span>
       <LooseDateInput value={stint.end && stint.end !== 'present' ? stint.end : ''} precision={stint.endPrecision} edge="end" placeholder={stint.start ? 'now' : 'through'} presentWords ariaLabel="Through" onCommit={(v) => setDate('end', v)} />
@@ -447,7 +453,7 @@ function MemberRow({ person, stint, kind, conns, db }: { person: Person; stint: 
       <td><a className="member-name" href={`#/person/${person.id}`}><Avatar person={person} size={26} /> {displayName(person)}</a></td>
       <td className="muted small">{conns.map((c) => connectionText(db, c, true)).join(' & ')}</td>
       <td><RoleInput value={stint.role || ''} kind={kind} placeId={stint.placeId} onCommit={(role) => patchStint(stint.id, { role: role || undefined })} /></td>
-      {kind === 'school' && <td><CohortInput value={stint.cohort || ''} onCommit={(cohort) => patchStint(stint.id, { cohort: cohort || undefined })} /></td>}
+      {kind === 'school' && <td>{(isStudent(stint.role) || stint.cohort) && <CohortInput value={stint.cohort || ''} onCommit={(cohort) => patchStint(stint.id, { cohort: cohort || undefined })} />}</td>}
       <td><LooseDateInput value={stint.start} precision={stint.startPrecision} approx={stint.approx} edge="start" placeholder="from" ariaLabel="From" onCommit={(v) => setDate('start', v)} /></td>
       <td><LooseDateInput value={stint.end && stint.end !== 'present' ? stint.end : ''} precision={stint.endPrecision} edge="end" placeholder={stint.start ? 'now' : '—'} presentWords ariaLabel="Through" onCommit={(v) => setDate('end', v)} /></td>
       <td className="nowrap">

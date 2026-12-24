@@ -2,7 +2,7 @@ import { sortedNames } from '../util';
 import { useId, useState } from 'react';
 import { addPlaceOfType, addTag, applyEventPartner, deleteTimelineItem, eventPartner, saveTimelineItem, setEventTypes } from '../actions';
 import { kinLinks } from '../kinship';
-import { guessPlaceType, placeKind, rolesFor } from '../places';
+import { guessPlaceType, isStudent, placeKind, rolesFor } from '../places';
 import { displayName } from '../util';
 import { PersonPicker } from './Relationships';
 import { Avatar } from './ui';
@@ -170,7 +170,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
             <div className="row wrap">
               <input value={role} list={`${listId}-roles`} placeholder={`e.g. ${roleOptions.slice(0, 2).join(', ')}`} onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
               <datalist id={`${listId}-roles`}>{roleOptions.map((r) => <option key={r} value={r} />)}</datalist>
-              {placeKindNow === 'school' && (
+              {placeKindNow === 'school' && (isStudent(role) || cohort) && (
                 <input className="cohort-input" value={cohort} placeholder="Class of" inputMode="numeric" aria-label="Class of"
                   title="The class they belonged to (graduating year): classmates share it, even if one left early"
                   onChange={(e) => setCohort(e.target.value.replace(/[^\d]/g, '').slice(0, 4))} onKeyDown={(e) => e.key === 'Enter' && save()} />

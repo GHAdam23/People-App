@@ -1,5 +1,5 @@
 import { birthOrderProblem, byName, fmtBirthday, formatPhone, yearlyBirthday } from '../util';
-import { connectionsText, placeKind, yourConnections } from '../places';
+import { connectionsText, isStudent, placeKind, yourConnections } from '../places';
 import { CohortInput, RoleInput } from './PlaceView';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -12,7 +12,7 @@ import type { Attachment, LabeledValue, Person, TimelineItem } from '../types';
 import {
   ageText, daysUntilAnniversary, passedAway, lifeAge, lifeDates, previousNamesLine, displayName, fileToDataUrl, findDuplicates, fmtBytes, fmtDate, fmtStamp, fullName,
   dayNum, fromDayNum, birthPosition, dueText, dueToReachOut, KEEP_IN_TOUCH, siblingGroup,
-  imageToThumb, nowStamp, tagCategories, parseLooseDate, cityStateOf, parseLooseRange, todayISO, uid, type LooseDate,
+  imageToThumb, imageFromUrl, looksLikeImageLink, nowStamp, tagCategories, parseLooseDate, cityStateOf, parseLooseRange, todayISO, uid, type LooseDate,
 } from '../util';
 import { yourFamily } from './FamilyView';
 import { WebLinks } from './WebLinks';
@@ -189,7 +189,7 @@ function PlaceRoleFields({ item }: { item: TimelineItem }) {
   return (
     <span className="place-role-fields">
       <RoleInput value={item.role || ''} kind={kind} placeId={item.placeId} onCommit={(role) => patchStint(item.id, { role: role || undefined })} />
-      {kind === 'school' && <CohortInput value={item.cohort || ''} onCommit={(cohort) => patchStint(item.id, { cohort: cohort || undefined })} />}
+      {kind === 'school' && (isStudent(item.role) || item.cohort) && <CohortInput value={item.cohort || ''} onCommit={(cohort) => patchStint(item.id, { cohort: cohort || undefined })} />}
     </span>
   );
 }
@@ -416,11 +416,33 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
     set({ photo: await imageToThumb(blob) }, '');
     showToast({ text: `Photo ${had ? 'replaced' : 'added'} for ${person.firstName || displayName(person)}.`, action: { label: 'Undo', run: () => undo() }, ms: 6000 });
   };
-  // Paste a copied picture anywhere on the page (Ctrl+V) to make it the photo.
+  // A photo from a web link: kept in the app (not linked), so it shows offline too.
+  const photoFromLink = async (url?: string | null, mode: 'replace' | 'add' = 'replace') => {
+    const u = (url ?? prompt('Paste a link to a photo (https://…):') ?? '').trim();
+    if (!u) return;
+    try {
+      const blob = await imageFromUrl(u);
+      if (mode === 'add' && person.photo) {
+        const pic = await imageToThumb(blob);
+        set({ photos: [...(person.photos || []), pic] }, '');
+        setViewing((v) => (v ? pic : v));
+        showToast({ text: 'Photo added.', action: { label: 'Undo', run: () => undo() }, ms: 6000 });
+      } else await setPhoto(blob);
+    } catch {
+      showToast({ text: 'That site doesn’t let other apps copy its pictures. Open the picture, right-click it → Copy image, then press Ctrl+V here.', ms: 10000 });
+    }
+  };
+  // Paste a copied picture anywhere on the page (Ctrl+V) to make it the photo — or a link to one.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
-      if (!f) return;
+      if (!f) {
+        // A pasted link, when not typing in a box: try it as a photo.
+        const t = e.clipboardData?.getData('text') || '';
+        const el = e.target as HTMLElement | null;
+        if (looksLikeImageLink(t) && !el?.closest?.('input, textarea, [contenteditable]')) { e.preventDefault(); void photoFromLink(t); }
+        return;
+      }
       e.preventDefault();
       void setPhoto(f);
     };
@@ -547,6 +569,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                   showToast({ text: 'Photo removed.', action: { label: 'Undo', run: () => undo() }, ms: 6000 });
                 }}>Remove</button>
                 <span className="spacer" />
+                <button onClick={() => void photoFromLink(null, 'add')} title="Add a photo from a web link">From a link…</button>
                 <button onClick={() => pick('add')}>Add photo</button>
                 <button className="primary" onClick={() => pick('replace')}>Change{isMain ? '' : ' this one'}</button>
               </>}>
@@ -577,6 +600,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
                 ) : (
                   <button className="link danger-text small" onClick={() => setConfirmDelete(true)}>🗑 Delete this {isPet ? 'pet' : 'contact'}…</button>
                 )}
+                <button className="link small" onClick={() => void photoFromLink(null, person.photo ? 'add' : 'replace')} title="Paste a link to a picture on the web (you can also paste the link anywhere on this page)">🔗 Photo from a link…</button>
                 <button className="link small" onClick={() => setMerging('')} title="Two entries for the same person (e.g. under a maiden and a married name)? Combine them.">
                   Merge with another entry…
                 </button>

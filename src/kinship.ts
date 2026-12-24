@@ -270,10 +270,12 @@ export const suggestionKey = (aId: string, bId: string) => [aId, bId].sort().joi
  * Family links that follow from the ones already there: "the child of my aunt is my cousin".
  * Only between people with no link yet, and not ones the user dismissed.
  */
-export function suggestLinks(db: Database, personIds?: string[]): SuggestedLink[] {
+export function suggestLinks(db: Database, personIds?: string[], unsure = false): SuggestedLink[] {
   const pets = new Set(db.people.filter((p) => p.kind === 'pet').map((p) => p.id));
   const linked = new Set(db.relationships.map((r) => suggestionKey(r.fromId, r.toId)));
-  const dismissed = new Set(db.dismissedSuggestions || []);
+  // Answered "don't know": left out, or (unsure = true) the only ones returned, to answer later.
+  const unsureKeys = new Set(db.unsureSuggestions || []);
+  const dismissed = new Set([...(db.dismissedSuggestions || []), ...(unsure ? [] : unsureKeys)]);
   const cache = new Map<string, { otherId: string; kin: Kin }[]>();
   const links = (id: string) => { let l = cache.get(id); if (!l) { l = kinLinks(db, id); cache.set(id, l); } return l; };
   const out = new Map<string, SuggestedLink>();
@@ -314,7 +316,7 @@ export function suggestLinks(db: Database, personIds?: string[]): SuggestedLink[
       }
     }
   }
-  return [...out.values()];
+  return [...out.values()].filter((x) => !unsure || unsureKeys.has(x.key));
 }
 
 /** Relationship words to add to Settings for a suggestion that uses new ones. */
@@ -370,4 +372,18 @@ export function withLinkedPets(db: Database): Database {
   const ids = petsByLinks(db);
   if (!ids.size) return db;
   return { ...db, people: db.people.map((p) => (ids.has(p.id) ? { ...p, kind: 'pet' as const } : p)) };
+}
+
+/**
+ * Two people who were a couple and aren't now: linked as exes, or married with a Divorce /
+ * Separation on the timeline, or a marriage link that ended while both were still alive.
+ */
+export function divorcedPair(db: Database, a: string, b: string): boolean {
+  const between = db.relationships.filter((r) => (r.fromId === a && r.toId === b) || (r.fromId === b && r.toId === a));
+  const kins = between.map((r) => kinOf(db, r.type));
+  if (kins.includes('exspouse')) return true;
+  if (!kins.some((k) => k === 'spouse' || k === 'partner')) return false;
+  if (db.timeline.some((t) => /divorc|separat/i.test(t.eventType || '') && ((t.personId === a && t.withId === b) || (t.personId === b && t.withId === a)))) return true;
+  const died = (id: string) => db.timeline.some((t) => t.personId === id && t.eventType === 'Passed away');
+  return between.some((r) => (kinOf(db, r.type) === 'spouse' || kinOf(db, r.type) === 'partner') && !!r.end && r.end !== 'present') && !died(a) && !died(b);
 }
