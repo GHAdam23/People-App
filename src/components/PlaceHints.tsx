@@ -1,11 +1,12 @@
 import { resetQuery, setQuery } from '../peopleQuery';
 import { useId, useMemo, useState } from 'react';
-import { addPeopleAtPlace, addToHome, dismissTidy, dismissTidyAll, setPlaceWhere } from '../actions';
+import { addPeopleAtPlace, addPlaceOfType, addToHome, dismissTidy, dismissTidyAll, setPlaceWhere } from '../actions';
 import { areaPlaces, householdHints, unlinkedPeople, whereHints, type HomeHint, type WhereHint } from '../placeHints';
-import { defaultRole, splitCity, stintDates } from '../places';
-import { useDB } from '../store';
+import { defaultRole, guessPlaceType, splitCity, stintDates } from '../places';
+import { getDB, useDB } from '../store';
 import { displayName } from '../util';
 import { Avatar, showToast } from './ui';
+import type { Person } from '../types';
 
 
 /** "Ann lives on Maple Street. Do Bob (husband) and Cal (son) live there too?" */
@@ -112,10 +113,12 @@ export function UnlinkedCard() {
   const people = useMemo(() => unlinkedPeople(db), [db]);
   const [all, setAll] = useState(false);
   const places = useMemo(() => [...db.places].sort((a, b) => a.name.localeCompare(b.name)), [db.places]);
+  const listId = useId();
   if (!people.length) return null;
   const shown = all ? people : people.slice(0, 12);
   return (
     <section className="card tidy-card">
+      <datalist id={listId}>{places.map((pl) => <option key={pl.id} value={pl.name} />)}</datalist>
       <h3>Not connected yet ({people.length})</h3>
       <p className="muted small">
         Contacts with no link to anyone and no circle or tag. Connecting them puts them in families, circles and searches
@@ -126,15 +129,7 @@ export function UnlinkedCard() {
           <li key={p.id} className="hint-row">
             <a className="link-person" href={`#/person/${p.id}`}><Avatar person={p} size={26} /> <span>{displayName(p)}</span></a>
             <span className="spacer" />
-            <select className="small" value="" aria-label={`Put ${displayName(p)} at a place`} onChange={(e) => {
-              const pl = places.find((x) => x.id === e.target.value);
-              if (!pl) return;
-              addPeopleAtPlace(pl.id, [{ personId: p.id, start: '', end: '', role: defaultRole(pl.type) }]);
-              showToast({ text: `${displayName(p)} added at ${pl.name}.`, ms: 4000 });
-            }}>
-              <option value="">In a circle…</option>
-              {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
-            </select>
+            <CircleInput person={p} list={listId} />
             <a className="button small" href={`#/person/${p.id}`}>Link…</a>
             <button className="small" title="Leave them as a plain contact: don’t list them here" onClick={() => dismissTidy(`float:${p.id}`)}>Fine as is</button>
           </li>
@@ -148,5 +143,27 @@ export function UnlinkedCard() {
         <button className="small" onClick={() => { if (confirm(`Leave all ${people.length} as plain contacts? They won’t be listed here again.`)) dismissTidyAll(people.map((p) => `float:${p.id}`)); }}>All fine as they are</button>
       </div>
     </section>
+  );
+}
+
+/** Type a circle's name: an existing one (any spelling of case), or a new one (its type guessed from the name). */
+function CircleInput({ person, list }: { person: Person; list: string }) {
+  const [name, setName] = useState('');
+  const go = () => {
+    const n = name.trim();
+    if (!n) return;
+    const db = getDB();
+    const pl = db.places.find((x) => x.name.trim().toLowerCase() === n.toLowerCase()) || addPlaceOfType(n, guessPlaceType(n, db.placeTypes || []) || undefined);
+    addPeopleAtPlace(pl.id, [{ personId: person.id, start: '', end: '', role: defaultRole(pl.type) }]);
+    showToast({ text: `${displayName(person)} added to ${pl.name}.`, ms: 4000 });
+    setName('');
+  };
+  const known = !!name.trim() && getDB().places.some((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
+  return (
+    <span className="row circle-input">
+      <input className="small" value={name} list={list} placeholder="Add to a circle…" aria-label={`Add ${displayName(person)} to a circle`}
+        onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} />
+      {name.trim() && <button className="small primary" onClick={go}>{known ? 'Add' : 'New circle'}</button>}
+    </span>
   );
 }

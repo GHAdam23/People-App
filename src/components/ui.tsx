@@ -118,17 +118,27 @@ export function LabeledList(props: {
   /** start a new row with the first suggestion as its label (phones: "Mobile"); off = an empty label to choose */
   prefillLabel?: boolean;
   labelPlaceholder?: string;
+  /** show the rows A–Z by label, then value (favorite foods together); rows hold still while you type */
+  sorted?: boolean;
 }) {
   const listId = useId();
   const [fresh, setFresh] = useState('');
+  const [frozen, setFrozen] = useState<string[] | null>(null);
+  const az = (a: LabeledValue, b: LabeledValue) =>
+    a.label.trim().localeCompare(b.label.trim(), undefined, { sensitivity: 'base' }) || a.value.trim().localeCompare(b.value.trim(), undefined, { sensitivity: 'base' });
+  const shown = !props.sorted ? props.items : frozen
+    ? [...props.items].sort((a, b) => ((frozen.indexOf(a.id) + 1) || 1e9) - ((frozen.indexOf(b.id) + 1) || 1e9))
+    : [...props.items].filter((x) => x.label.trim() || x.value.trim()).sort(az).concat(props.items.filter((x) => !x.label.trim() && !x.value.trim()));
   const set = (id: string, patch: Partial<LabeledValue>) =>
     props.onChange(props.items.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   return (
-    <div className="labeled-list">
+    <div className="labeled-list"
+      onFocus={() => props.sorted && !frozen && setFrozen(shown.map((x) => x.id))}
+      onBlur={(e) => props.sorted && !e.currentTarget.contains(e.relatedTarget as Node | null) && setFrozen(null)}>
       <datalist id={listId}>
         {props.labelSuggestions.map((s) => <option key={s} value={s} />)}
       </datalist>
-      {props.items.map((x) => (
+      {shown.map((x) => (
         <div className="lv-row" key={x.id}>
           <input className="lv-label" value={x.label} list={listId} placeholder={props.labelPlaceholder || 'Label'} autoFocus={x.id === fresh}
             onChange={(e) => set(x.id, { label: e.target.value })} />

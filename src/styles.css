@@ -5,6 +5,7 @@
   --text: #1d232b;
   --muted: #687482;
   --line: #dde1e6;
+  --border: var(--line);
   --accent: #2f5d8a;
   --accent-soft: #e5eef7;
   --danger: #b4323c;
@@ -1727,15 +1728,15 @@ button.family-bubble { font: inherit; cursor: pointer; }
 .cmp-person input { margin: 0; accent-color: var(--c); }
 .cmp-swatch { width: 12px; height: 12px; border-radius: 3px; background: var(--c); }
 .cmp-tools { gap: 6px 12px; margin-bottom: 8px; }
-.cmp-wrap { overflow: auto; max-height: 64vh; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.cmp-wrap { overflow: auto; max-height: 64vh; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .cmp-grid { display: grid; position: relative; }
-.cmp-corner, .cmp-lane-name { position: sticky; left: 0; z-index: 3; background: var(--panel); border-right: 1px solid var(--border); }
-.cmp-corner { top: 0; z-index: 4; height: 26px; border-bottom: 1px solid var(--border); }
-.cmp-scale { position: sticky; top: 0; z-index: 2; height: 26px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.cmp-corner, .cmp-lane-name { position: sticky; left: 0; z-index: 3; background: var(--panel); border-right: 1px solid var(--line); }
+.cmp-corner { top: 0; z-index: 4; height: 26px; border-bottom: 1px solid var(--line); }
+.cmp-scale { position: sticky; top: 0; z-index: 2; height: 26px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .cmp-scale span { position: absolute; top: 5px; font-size: 0.72rem; font-weight: 700; color: var(--muted); transform: translateX(3px); }
-.cmp-lane-name { font-size: 0.78rem; font-weight: 700; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-.cmp-lane { position: relative; border-bottom: 1px solid var(--border); }
-.cmp-tick { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--border) 70%, transparent); }
+.cmp-lane-name { font-size: 0.78rem; font-weight: 700; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.cmp-lane { position: relative; border-bottom: 1px solid var(--line); }
+.cmp-tick { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--line) 70%, transparent); }
 .cmp-today { position: absolute; top: 0; bottom: 0; width: 2px; background: #f07a3a; opacity: 0.8; }
 .cmp-bar { position: absolute; height: 19px; border-radius: 6px; background: color-mix(in srgb, var(--c) 22%, var(--panel)); border-left: 4px solid var(--c);
   color: var(--text); text-decoration: none; font-size: 0.74rem; line-height: 19px; white-space: nowrap; overflow: visible; }
@@ -1760,12 +1761,83 @@ button.family-bubble { font: inherit; cursor: pointer; }
 .primary-select { font-weight: 600; }
 
 /* v3.15: how time in a circle ended ("Graduated", "Retired"), at the bar's end */
-.tl-item.bar .tl-endmark { position: absolute; left: var(--w); top: 3px; height: 16px; transform: translateX(-100%); padding: 0 3px 0 0;
-  border-right: 2px solid var(--c); font-size: 9.5px; font-weight: 600; line-height: 16px; color: color-mix(in srgb, var(--c) 70%, var(--text));
-  white-space: nowrap; pointer-events: none; z-index: 1; padding-left: 4px; border-radius: 4px 0 0 4px;
-  background: color-mix(in srgb, var(--c) 22%, var(--panel)); }
+.tl-item.bar .tl-endmark { position: absolute; left: var(--w); top: 17px; transform: translateX(-100%); padding: 0 3px 0 0;
+  border-right: 2px solid var(--c); font-size: 9px; font-weight: 600; line-height: 9px; height: 9px; white-space: nowrap; pointer-events: none;
+  color: color-mix(in srgb, var(--c) 65%, var(--text)); }
 .life-shortcut { background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 10px; padding: 8px 10px; }
 .life-shortcut .row { gap: 6px; }
 .life-shortcut .role-input { max-width: 11em; }
 .tidy-dismissed { text-align: center; margin: 14px 0; }
 .tidy-dismissed .card { text-align: left; margin-top: 8px; }
+
+/* v3.16: every "add" control in the Quick add blue */
+select.add-select { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
+select.add-select option { background: var(--panel); color: var(--text); font-weight: 400; }
+
+/* v3.16: questions the app asks (which city, who else lives here, is Sam her daughter…) stand out
+   in the same yellow as a match when importing contacts. */
+.place-hints .hint-row, .suggested-links li.suggest-ask, .address-prompt {
+  background: #fff4b8; border: 1.5px solid #f2c200; color: #4a3500;
+  box-shadow: 0 2px 10px rgba(180, 140, 0, 0.18);
+}
+.place-hints .hint-row, .suggested-links li.suggest-ask { border-radius: 10px; }
+.place-hints .hint-row input, .place-hints .hint-row select, .address-prompt input { background: #fffbe0; border-color: #e0b400; }
+@media (prefers-color-scheme: dark) {
+  .place-hints .hint-row, .suggested-links li.suggest-ask, .address-prompt { background: #4a3d00; border-color: #c9a000; color: #fff3c4; }
+  .place-hints .hint-row input, .place-hints .hint-row select, .address-prompt input { background: #3a3000; color: #fff3c4; }
+}
+
+/* v3.16: a circle's title bar looks like a person's: gradient, read-only until ✎ Edit. */
+.place-head.gradient {
+  background: linear-gradient(115deg, var(--panel) 35%, color-mix(in srgb, var(--lane, var(--accent)) 18%, var(--panel)) 80%, color-mix(in srgb, var(--lane, var(--accent)) 28%, var(--panel)) 100%);
+  border: 1px solid var(--line); border-left: 5px solid var(--lane, var(--accent)); border-radius: 18px; padding: 18px 22px; box-shadow: var(--shadow);
+  position: relative; overflow: hidden; isolation: isolate;
+}
+.place-head.gradient::after { content: ''; position: absolute; right: -40px; bottom: -70px; width: 230px; height: 230px; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--lane, var(--accent)) 22%, transparent), transparent 65%); }
+.place-head.editing { border: 1px dashed var(--accent); }
+.place-head-main { display: flex; gap: 16px; align-items: flex-start; }
+.place-head-icon { font-size: 2.6rem; line-height: 1; width: 64px; height: 64px; display: grid; place-items: center; flex: none; border-radius: 16px;
+  background: var(--panel); box-shadow: 0 0 0 4px var(--panel), 0 6px 18px rgba(15, 27, 61, 0.18); }
+.place-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.place-head-text .place-name { margin: 0; }
+.place-head-facts { gap: 6px 14px; font-size: 0.9rem; color: var(--muted); }
+.place-kind-badge { font-weight: 700; color: color-mix(in srgb, var(--lane, var(--accent)) 70%, var(--text)); background: color-mix(in srgb, var(--lane, var(--accent)) 14%, var(--panel));
+  border-radius: 999px; padding: 1px 10px; }
+.place-head-note { margin: 0; white-space: pre-wrap; }
+.place-edit-btn { flex: none; }
+@media (max-width: 640px) {
+  .place-head-main { flex-wrap: wrap; }
+  .place-head-icon { width: 48px; height: 48px; font-size: 1.9rem; }
+  .place-edit-btn { position: absolute; top: 12px; right: 12px; padding: 4px 10px; }
+  .place-head-main { padding-top: 4px; }
+  .place-head-text { flex-basis: 100%; }
+}
+/* v3.16: timelines together — a clear line between lanes */
+.cmp-lane, .cmp-lane-name { border-bottom: 1.5px solid color-mix(in srgb, var(--text) 22%, var(--line)); }
+.cmp-lane:nth-of-type(even) { background: color-mix(in srgb, var(--accent) 3%, transparent); }
+.circle-hits { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; margin-bottom: 8px; }
+.circle-hit { padding: 2px 10px; border-radius: 999px; font-size: 0.86rem; font-weight: 600; text-decoration: none; color: var(--text);
+  background: color-mix(in srgb, var(--lane) 14%, var(--panel)); border: 1px solid color-mix(in srgb, var(--lane) 45%, transparent); }
+.circle-hit:hover { background: color-mix(in srgb, var(--lane) 26%, var(--panel)); }
+/* v3.16: four cards in the grid header (one family) */
+.grid-cards { grid-template-columns: minmax(200px, 0.85fr) minmax(190px, 0.8fr) minmax(260px, 1.3fr) minmax(190px, 0.8fr); }
+.gc-family { --gc: #f472b6; }
+@media (max-width: 1200px) { .grid-cards { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 900px) { .grid-cards { grid-template-columns: 1fr; } }
+
+/* v3.16: Add / edit a family */
+.family-editor .fe-add { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 12px; background: var(--accent-soft); }
+.family-editor .fe-add .row { gap: 8px; align-items: center; }
+.family-editor .fe-add input:not([type]) { max-width: 180px; }
+.fe-head { margin: 6px 0; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.fe-links { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; max-height: 52vh; overflow: auto; }
+.fe-pair { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px 14px; align-items: center; padding: 5px 8px; border-radius: 10px; background: var(--panel-2); }
+.fe-side { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.9rem; }
+.fe-side a { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--text); text-decoration: none; }
+.fe-side input { width: 165px; }
+@media (max-width: 700px) { .fe-pair { grid-template-columns: 1fr auto; } .fe-pair .fe-side:nth-child(2) { grid-row: 2; } }
+.place-meta .field.inline > span { white-space: nowrap; }
+/* On Tidy every row is a question: a lighter yellow so the page isn't a wall of it. */
+.tidy-page .suggested-links li.suggest-ask, .tidy-page .place-hints .hint-row { background: #fffbe8; border-width: 1px; border-color: #f3dc7a; box-shadow: none; }
+@media (prefers-color-scheme: dark) { .tidy-page .suggested-links li.suggest-ask, .tidy-page .place-hints .hint-row { background: #332b08; border-color: #806a10; } }

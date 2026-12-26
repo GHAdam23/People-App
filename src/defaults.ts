@@ -1,5 +1,5 @@
 import type { Database, Lane, Person, RelationshipType, TimelineItem } from './types';
-import { kinGeneration, kinInverse, kinWord, parseKin, withLinkedPets } from './kinship';
+import { kinGeneration, kinInverse, kinWord, neutralWord, parseKin, withLinkedPets } from './kinship';
 import { nowStamp, tidyDetails, uid } from './util';
 import { fillK12Cohorts, guessPlaceType, placeKind, setPlaceTypeKinds, splitCity } from './places';
 
@@ -52,6 +52,7 @@ export const DEFAULT_RELATIONSHIP_TYPES: RelationshipType[] = [
   { name: 'Nephew', inverse: 'Aunt/Uncle', family: true, generation: 1 },
   { name: 'Cousin', inverse: 'Cousin', family: true, generation: 0 },
   { name: 'In-law', inverse: 'In-law', family: true, generation: 0 },
+  { name: 'Relative', inverse: 'Relative', family: true, generation: 0 },
   { name: 'Parent-in-law', inverse: 'Child-in-law', family: true, generation: -1 },
   { name: 'Mother-in-law', inverse: 'Child-in-law', family: true, generation: -1 },
   { name: 'Father-in-law', inverse: 'Child-in-law', family: true, generation: -1 },
@@ -340,6 +341,9 @@ export function normalize(db: Partial<Database>): Database {
     const names = new Set(out.relationshipTypes.map((t) => t.name.toLowerCase()));
     for (const d of DEFAULT_RELATIONSHIP_TYPES) if (d.chosen && !names.has(d.name.toLowerCase())) out.relationshipTypes.push({ ...d });
   }
+  // v3.16: a type's other word has no gender ("Mom ↔ Son" was saved from the first link made).
+  out.relationshipTypes = out.relationshipTypes.map((t) => (t.inverse && neutralWord(t.inverse) !== t.inverse ? { ...t, inverse: neutralWord(t.inverse) } : t));
+  out.timeline = dedupeStints(out.timeline);
   out.dismissedSuggestions = db.dismissedSuggestions || [];
   out.unsureSuggestions = db.unsureSuggestions || [];
   out.version = 6;
@@ -396,4 +400,44 @@ function foldNamed(db: Database): Database {
     }),
     deleted,
   };
+}
+
+/**
+ * Someone listed at a circle twice for the same time (v3.16): an undated entry when they also have
+ * a dated one there (its role / note move over if the dated one has none), or two entries with the
+ * same dates and role. One is kept.
+ */
+export function dedupeStints(timeline: TimelineItem[]): TimelineItem[] {
+  const by = new Map<string, TimelineItem[]>();
+  for (const t of timeline) if (t.placeId) by.set(`${t.personId}|${t.placeId}`, [...(by.get(`${t.personId}|${t.placeId}`) || []), t]);
+  const drop = new Set<string>();
+  const patch = new Map<string, Partial<TimelineItem>>();
+  for (const list of by.values()) {
+    if (list.length < 2) continue;
+    const dated = list.filter((t) => t.start);
+    const undated = list.filter((t) => !t.start);
+    if (dated.length) {
+      for (const u of undated) {
+        drop.add(u.id);
+        const d = dated.find((x) => !x.role && u.role) || dated[0];
+        const p = { ...(patch.get(d.id) || {}) };
+        if (u.role && !d.role && !p.role) p.role = u.role;
+        if (u.note && !d.note && !p.note) p.note = u.note;
+        if (u.cohort && !d.cohort && !p.cohort) p.cohort = u.cohort;
+        patch.set(d.id, p);
+      }
+    } else undated.slice(1).forEach((u) => drop.add(u.id));
+    const seen = new Map<string, TimelineItem>();
+    for (const d of dated) {
+      const k = [d.start, d.end, (d.role || '').toLowerCase(), d.cohort || ''].join('|');
+      if (seen.has(k)) drop.add(d.id); else seen.set(k, d);
+    }
+    // The same dates, one with a role and one without: the one without was a leftover.
+    for (const d of dated) {
+      if (drop.has(d.id) || d.role) continue;
+      if (dated.some((x) => x !== d && !drop.has(x.id) && x.role && x.start === d.start && x.end === d.end)) drop.add(d.id);
+    }
+  }
+  if (!drop.size && !patch.size) return timeline;
+  return timeline.filter((t) => !drop.has(t.id)).map((t) => (patch.has(t.id) ? { ...t, ...patch.get(t.id) } : t));
 }

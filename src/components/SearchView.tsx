@@ -1,4 +1,4 @@
-import { metAtName } from '../places';
+import { circlesMatching, CIRCLE_ICON, laneOfPlace, metAtName } from '../places';
 import { openCompareTimelines } from './CompareTimelines';
 import { byName } from '../util';
 import { useMemo, useState } from 'react';
@@ -9,7 +9,7 @@ import { filterCount, resetQuery, setQuery, useQuery } from '../peopleQuery';
 import { yourFamily } from './FamilyView';
 import type { Database, Person } from '../types';
 import { displayName, download, fmtDate, passedAway, previousNamesText, sortKey } from '../util';
-import { fmtRange, itemColor, itemLabel } from './Timeline';
+import { CIRCLE_COLORS, fmtRange, itemColor, itemLabel } from './Timeline';
 import { Avatar, ChipPicker } from './ui';
 import { openPeopleGrid } from './PeopleGrid';
 import { openShareExport } from './ShareDialogs';
@@ -109,6 +109,8 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
   const roleOptions = useMemo(() => [...new Set(db.timeline.filter((t) => t.placeId && t.role?.trim()).map((t) => t.role!.trim()))]
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((r) => ({ id: r, name: r })), [db.timeline]);
   const understood = understoodAs(db, q.text);
+  // Circles whose name, notes or address match the words typed (v3.16), as links above the people.
+  const circleHits = useMemo(() => (q.text.trim().length >= 3 && !understood ? circlesMatching(db, q.text) : []), [db, q.text, understood]);
 
   return (
     <div className="search-view sv2">
@@ -179,6 +181,16 @@ export function PeopleFilters({ onOpen }: { onOpen: (id: string) => void }) {
       </section>
 
       <section className="search-results">
+        {circleHits.length > 0 && (
+          <div className="circle-hits card">
+            <span className="muted small">Circles:</span>
+            {circleHits.slice(0, 12).map((c) => (
+              <a key={c.id} className="circle-hit" href={`#/place/${c.id}`} style={{ ['--lane' as string]: CIRCLE_COLORS[laneOfPlace(c)] }}
+                title={[c.type, c.address, c.note].filter(Boolean).join(' · ')}>{CIRCLE_ICON[laneOfPlace(c)]} {c.name}</a>
+            ))}
+            {circleHits.length > 12 && <span className="muted small">+{circleHits.length - 12} more</span>}
+          </div>
+        )}
         <div className="results-head card">
           <div className="total">
             <strong>{hits.length}</strong> {active ? (hits.length === 1 ? 'person matches' : 'people match') : (hits.length === 1 ? 'person' : 'people')}

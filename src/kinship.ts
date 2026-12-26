@@ -100,6 +100,15 @@ export function kinWord(k: Kin, g: Gender): string {
 const FEMALE = /\b(mother|mom|mum|mama|mommy|daughter|sister|wife|grandmother|grandma|granny|nana|granddaughter|aunt|auntie|niece|girlfriend|fianc[eé]e|stepmother|stepdaughter|stepsister|godmother|goddaughter|ex-wife|mrs|ms|miss)\b/;
 const MALE = /\b(father|dad|daddy|papa|son|brother|husband|grandfather|grandpa|gramps|grandson|uncle|nephew|boyfriend|fianc[eé]|stepfather|stepson|stepbrother|godfather|godson|ex-husband|mr)\b/;
 
+/**
+ * A relationship type's other word without a gender ("Son" → "Child"): the list keeps "Mom ↔ Child",
+ * and the right word for each person (Son, Daughter) is picked when a link is made.
+ */
+export function neutralWord(word: string): string {
+  const k = parseKin(word);
+  return k?.gender && kinGendered(k.kin) ? kinWord(k.kin, undefined) : word;
+}
+
 /** Read a relationship word: "Grandson" → grandchild, male. Unknown words → null. */
 export function parseKin(name: string): { kin: Kin; gender: Gender } | null {
   const s = name.trim().toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ');

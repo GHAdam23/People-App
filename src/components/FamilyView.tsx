@@ -1,3 +1,4 @@
+import { FamilyEditor } from './FamilyEditor';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useDB } from '../store';
@@ -820,6 +821,7 @@ export function FamilyView({ focusId }: { focusId?: string }) {
   const groups = useMemo(() => familyGroups(db), [db]);
   const focus = focusId ? db.people.find((p) => p.id === focusId) : undefined;
   const [ordering, setOrdering] = useState(false);
+  const [editing, setEditing] = useState<{ name: string; ids: string[] } | null>(null);
   const [find, setFind] = useState('');
   // Find a family by its name or by anyone in it (previous names count: a maiden name finds her family).
   const q = find.trim().toLowerCase();
@@ -862,6 +864,7 @@ export function FamilyView({ focusId }: { focusId?: string }) {
                 <h2>{g.name}</h2>
                 <span className="muted small">{count} · {hh} {hh === 1 ? 'household' : 'households'} — tap a household to open its tree</span>
                 <span className="spacer" />
+                <button className="primary small" onClick={() => setEditing({ name: g.name, ids: g.people.map((x) => x.id) })} title="Add someone to this family, or change how they’re related">✎ Add / edit</button>
                 <button className="small" onClick={() => toggle(g.focus.id)} title="Shrink back to a bubble">Shrink ↙</button>
               </header>
               <FamilyMap data={g.map} colorBase={gi * 2} />
@@ -886,6 +889,7 @@ export function FamilyView({ focusId }: { focusId?: string }) {
           );
         })}
       </div>}
+      {editing && <FamilyEditor name={editing.name} ids={editing.ids} onClose={() => setEditing(null)} />}
       {focus && <div className="family-main card">
         {focus ? (
           <>
@@ -896,6 +900,8 @@ export function FamilyView({ focusId }: { focusId?: string }) {
                 <button className="small" onClick={() => switchTo(db.selfId!)} title="Show the family from your own point of view again">← Back to your view</button>
               )}
               <span className="spacer" />
+              <button className="primary" onClick={() => setEditing({ name: focus.id === db.selfId ? 'Your family' : `${displayName(focus)}’s family`, ids: [...buildFamily(db, focus.id).members.keys()] })}
+                title="Add someone to this family, or change how they’re related">✎ Add / edit</button>
               {siblingGroup(db, focus.id).length > 1 && <button onClick={() => setOrdering(true)}>Birth order…</button>}
               <a className="button" href={`#/person/${focus.id}`}>Open {focus.firstName || 'person'}</a>
             </div>

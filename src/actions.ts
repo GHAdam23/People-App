@@ -928,7 +928,7 @@ export function gridRowOf(db: Database, p: Person): GridRow {
  * added (with `dates`) or removed, and new rows created (optionally linked to someone).
  * Returns how many were changed and the ids of the new people.
  */
-export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates?: BulkCommon['dates'], linkTo?: BulkCommon['linkTo'], batchLabel = '') {
+export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates?: BulkCommon['dates'], linkTo?: BulkCommon['linkTo'], batchLabel = '', oneFamily = false) {
   const result = { changed: 0, added: [] as string[] };
   update((db) => {
     let tags = db.tags, places = db.places;
@@ -1007,7 +1007,20 @@ export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates
       }
       if (r.placeMet.trim()) placeId(r.placeMet);
     }
-    if (!result.changed && !newPeople.length) return db;
+    // "These are one family" (v3.16): everyone in the grid not already in a family with the first
+    // one becomes their Relative, so they share a family bubble; the exact words can be fixed there.
+    if (oneFamily) {
+      const ids = [...rows.filter((r) => r.personId).map((r) => r.personId!), ...newPeople.map((p) => p.id)];
+      const sameFamily = new Set(ids.length ? [...familyOf({ ...db, relationships: [...db.relationships, ...relationships] }, ids[0])] : []);
+      for (const id of ids.slice(1)) {
+        if (sameFamily.has(id)) continue;
+        const pairId = uid();
+        relationships.push({ id: uid(), fromId: ids[0], toId: id, type: 'Relative', pairId, createdAt: nowStamp() });
+        relationships.push({ id: uid(), fromId: id, toId: ids[0], type: 'Relative', pairId, createdAt: nowStamp() });
+        sameFamily.add(id);
+      }
+    }
+    if (!result.changed && !newPeople.length && !relationships.length) return db;
     const deleted = { ...db.deleted };
     dropItems.forEach((id) => { deleted[id] = nowStamp(); });
     // A tag taken off its last person leaves the tag list too (circles can sit empty).
@@ -1021,6 +1034,8 @@ export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates
       people: [...people, ...newPeople],
       timeline: [...timeline, ...newItems],
       relationships: [...db.relationships, ...relationships],
+      relationshipTypes: relationships.some((r) => r.type === 'Relative') && !db.relationshipTypes.some((t) => t.name === 'Relative')
+        ? [...db.relationshipTypes, { name: 'Relative', inverse: 'Relative', family: true, generation: 0 }] : db.relationshipTypes,
     }), 'grid', batchLabel || `${newPeople.length} added in the grid`, newPeople.length > 1 ? newPeople.map((p) => p.id) : []);
   });
   return result;
@@ -1328,4 +1343,21 @@ export function moveFromEvent(day: LifeEventDay, toName: string, endIds: string[
       deleted: eventId && !keep.has(eventId) ? markDeleted(db, [eventId]) : db.deleted,
     };
   });
+}
+
+/** Everyone connected to someone through family links (themselves included). */
+function familyOf(db: Database, id: string): Set<string> {
+  const fam = new Set(db.relationshipTypes.filter((t) => t.family && !t.chosen).map((t) => t.name.toLowerCase()));
+  fam.add('relative');
+  const out = new Set([id]);
+  const queue = [id];
+  while (queue.length) {
+    const x = queue.shift()!;
+    for (const r of db.relationships) {
+      if (!fam.has(r.type.toLowerCase())) continue;
+      const o = r.fromId === x ? r.toId : r.toId === x ? r.fromId : '';
+      if (o && !out.has(o)) { out.add(o); queue.push(o); }
+    }
+  }
+  return out;
 }
