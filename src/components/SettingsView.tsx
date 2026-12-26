@@ -483,7 +483,7 @@ export function SettingsView({ page }: { page: 'settings' | 'lists' }) {
           <AddRow placeholder="e.g. Pickleball Team" onAdd={(n) => addTag(n)} />
         </Section>
 
-        <Section title="Circles" actions={<a className="button small" href="#/tidy">🧹 Tidy up</a>}>
+        <Section title="Circles">
           <p className="muted small">Schools, workplaces, groups and locations. Open one to see everyone who was there. Its type decides its lane, the roles offered and who counts as a classmate or coworker.</p>
           {CIRCLE_LANES.map((l) => {
             const of = db.places.filter((p) => laneOfPlace(p) === l.id).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));

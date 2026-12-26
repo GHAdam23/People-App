@@ -168,6 +168,8 @@ function connect(place: Place, a: TimelineItem, b: TimelineItem): Omit<Connectio
     else if (!sa && sb) word = 'Student';
     else word = 'Coworker'; // staff with staff, a student worker with the people they work with
   } else if (kind === 'work') word = 'Coworker';
+  // A church, club or other group: people on staff together are coworkers (v3.16); members, fellow members.
+  else if (kind === 'group' && STAFF.test(a.role || '') && STAFF.test(b.role || '')) word = 'Coworker';
   else if (kind === 'team') word = /coach/i.test(b.role || '') && !/coach/i.test(a.role || '') ? 'Coach' : 'Teammate';
   else if (kind === 'neighborhood') {
     const la = /landlord|manager/i.test(a.role || ''), lb = /landlord|manager/i.test(b.role || '');
@@ -175,6 +177,9 @@ function connect(place: Place, a: TimelineItem, b: TimelineItem): Omit<Connectio
   }
   return { word, current, from, to, cohort: a.cohort && a.cohort === b.cohort ? a.cohort : undefined };
 }
+
+/** Roles that mean working somewhere rather than belonging to it. */
+const STAFF = /staff|employee|pastor|priest|minister|chaplain|rabbi|imam|deacon|secretary|admin|director|coordinator|manager|worker|custodian|janitor|organist|music director|youth leader|bookkeeper|receptionist|teacher|clerk/i;
 
 const RANK = ['Classmate', 'Teacher', 'Coach', 'Teammate', 'Coworker', 'Neighbor', 'Landlord', 'Tenant', 'Schoolmate', 'Student', 'Staff', 'Fellow member'];
 
@@ -259,7 +264,9 @@ export function connectionSearchText(db: Database, personId: string): string {
 export function stintsText(db: Database, personId: string): string {
   return db.timeline.filter((t) => t.personId === personId && t.placeId).map((t) => {
     const place = db.places.find((p) => p.id === t.placeId);
-    return [place?.name, place?.type, t.role, t.cohort ? `class of ${t.cohort}` : ''].filter(Boolean).join(' ');
+    // The circle's own details too (v3.16): its notes, address, region and what it's part of.
+    const parent = place?.parentId ? db.places.find((p) => p.id === place.parentId)?.name : '';
+    return [place?.name, place?.type, place?.note, place?.address, place?.region, place?.country, parent, t.role, t.cohort ? `class of ${t.cohort}` : '', t.note].filter(Boolean).join(' ');
   }).join(' ');
 }
 
@@ -421,4 +428,14 @@ export const CIRCLE_ICON: Record<string, string> = { 'lane-locations': '📍', '
 export function metAtName(db: { timeline: TimelineItem[]; places: Place[] }, personId: string): string {
   const it = db.timeline.find((t) => t.personId === personId && t.placeId && t.note === 'Where you met');
   return (it && db.places.find((p) => p.id === it.placeId)?.name) || '';
+}
+
+/** Circles whose name, notes, address, region or type has every word of a search (v3.16). */
+export function circlesMatching(db: Database, text: string): Place[] {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return db.places.filter((p) => {
+    const hay = [p.name, p.type, p.note, p.address, p.region, p.country].filter(Boolean).join(' ').toLowerCase();
+    return words.every((w) => hay.includes(w));
+  }).sort((a, b) => a.name.localeCompare(b.name));
 }

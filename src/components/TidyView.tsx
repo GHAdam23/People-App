@@ -10,7 +10,7 @@ import { SuggestedLinks } from './Relationships';
 import { addPlaceOfType, askAgain, convertCategoryToCircles, endCircleFromEvent, moveFromEvent, startCircleFromEvent, convertLinksToPlace, convertTagToPlace, dismissTidy, renameNamed, setPlaceInfo } from '../actions';
 import { useDB } from '../store';
 import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem } from '../types';
-import { CIRCLE_LANES, defaultRole, guessPlaceType, laneOfKind, laneOfPlace, placeKind, placeTypesOf, rolesFor } from '../places';
+import { CIRCLE_LANES, defaultRole, guessPlaceType, isAreaPlace, laneOfKind, laneOfPlace, placeKind, placeTypesOf, rolesFor } from '../places';
 import { displayName } from '../util';
 import { PlaceTypeSelect } from './PlaceView';
 import { showToast } from './ui';
@@ -86,10 +86,11 @@ export function tidySuggestions(db: Database) {
     if (!guess) return [];
     return [{ key, tag, type: guess, people: new Set(db.timeline.filter((t) => t.tagId === tag.id).map((t) => t.personId)).size }];
   });
+  // Every circle without a type (v3.16), with a guess when the name gives one ("Duluth, MN" → City).
   const untyped: TidyType[] = db.places.flatMap((place) => {
     const key = `type:${place.id}`;
-    const type = !place.type && !dismissed.has(key) ? guessPlaceType(place.name, types) : '';
-    return type ? [{ key, place, type }] : [];
+    if (place.type || dismissed.has(key)) return [];
+    return [{ key, place, type: guessPlaceType(place.name, types) || (isAreaPlace(place) ? types.find((t) => t === 'City') || 'City' : '') }];
   });
   const dups: TidyDup[] = [];
   const byLen = [...db.places].sort((a, b) => b.name.length - a.name.length);
@@ -175,7 +176,7 @@ export function TidyView() {
         <section className="card tidy-card">
           <h3>Circles without a type</h3>
           <div className="row wrap"><span className="spacer" />
-            <button className="small" onClick={() => { for (const u of s.untyped) setPlaceInfo(u.place.id, { type: u.type }); showToast({ text: `Set ${s.untyped.length} types.`, ms: 4000 }); }}>Set all as suggested</button>
+            {s.untyped.filter((u) => u.type).length > 1 && <button className="small" onClick={() => { const g = s.untyped.filter((u) => u.type); for (const u of g) setPlaceInfo(u.place.id, { type: u.type }); showToast({ text: `Set ${g.length} types.`, ms: 4000 }); }}>Set all guessed types</button>}
           </div>
           {s.untyped.map((u) => <TypeRow key={u.key} u={u} />)}
         </section>
@@ -401,7 +402,7 @@ function TypeRow({ u }: { u: TidyType }) {
       <a href={`#/place/${u.place.id}`}>{u.place.name}</a>
       <span className="spacer" />
       <PlaceTypeSelect value={type} onChange={setType} />
-      <button className="small primary" onClick={() => setPlaceInfo(u.place.id, { type })}>Set</button>
+      <button className="small primary" disabled={!type} onClick={() => setPlaceInfo(u.place.id, { type })}>Set</button>
       <button className="small" onClick={() => dismissTidy(u.key)}>Skip</button>
     </div>
   );

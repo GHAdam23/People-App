@@ -536,6 +536,25 @@ Miscellaneous
 - [x] **"Place met" dropped**: on load each value becomes a circle the person is in (undated, noted "Where you met"; the header still says "Met at …") and the field is cleared; gone from the profile, grid, search, export, merge, sharing and the dashboard
 - [x] **Gender from link words**: a word like Mother / Wife / Aunt saves "she", Son / Husband / Uncle "he" on that person when theirs isn't set and their words agree (on save and on load); a choice on the profile wins, "Not set" included (`genderSetByHand`). The link form genders the other word as you type: linking Jake's mother fills "…and Jake is her **Son**"
 
+### Version 3.16 — done (Dec 2026)
+- [x] **Search** also finds a circle's notes, address, region and parent; circles that match show as links above the people.
+- [x] **Add several**: a "These are one family" tick links everyone in the grid as Relatives (to the first row, unless already in a family with them), so they share a family bubble right away.
+- [x] **Families**: an open family and a family tree have **✎ Add / edit** — add someone (new or existing) as any member's mother, son, cousin…; change either word of any link in place; unlink; or open the family in the grid.
+- [x] Tags & types: the Circles card no longer has its own Tidy button.
+- [x] Tidy → Not connected yet: a type-in box (existing circle, or a new one with its type guessed) instead of a dropdown.
+- [x] Every add button (Add several, Add a circle, Tag category, Link, Add link, Attach) is the Quick add blue.
+- [x] Questions the app asks (which city, who lives here, is Sam her daughter?) stand out in the contacts-import yellow; lighter on the Tidy page.
+- [x] Every circle without a type goes to Tidy (guessed type when the name gives one; "Duluth, MN" → City).
+- [x] You're listed in People here for your circles (with a You badge).
+- [x] Favorites show A–Z by label, then value (rows hold still while you type).
+- [x] A circle's title bar is like a person's: lane-colored gradient, icon, type, where, notes, people count — read-only until ✎ Edit.
+- [x] Timelines together: lane divider lines (an undefined colour had hidden them, and borders on circle and Tidy pages too).
+- [x] Fixed: someone listed two or three times at a circle (an undated entry beside a dated one, or exact repeats) — merged on load, role/note kept.
+- [x] Fixed: relationship types like "Mom ↔ Son" — a type's other word is now stored without a gender ("Mom ↔ Child"); the right word is chosen per person when linking.
+- [x] Fixed: the "Graduated" / "Retired" end label covered a bar's text — it sits under the bar's end.
+- [x] Adding people to a circle no longer fills in your dates (your role, and class at a school, still start filled).
+- [x] Staff roles at a church or other group (staff, pastor, secretary, director…) make two people **Coworkers**; members stay Fellow members. Someone with both roles has two entries (e.g. Staff 2014–2022, Member 2012–now).
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

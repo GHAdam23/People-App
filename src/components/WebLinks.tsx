@@ -83,7 +83,7 @@ export function WebLinks({ items, onChange }: { items: LabeledValue[]; onChange:
           <button className="icon" title="Edit this link" aria-label={`Edit ${x.label || 'link'}`} onClick={() => edit(x.id)}>✎</button>
         </div>
       ))}
-      <button className="link" onClick={add}>+ Add link</button>
+      <button className="primary small" onClick={add}>+ Add link</button>
     </div>
   );
 }

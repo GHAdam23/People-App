@@ -4,7 +4,7 @@ import { useId, useMemo, useState } from 'react';
 import { acceptSuggestions, setGender, setLinkWords, unsureSuggestion, addPerson, addRelationship, dismissSuggestion, deleteRelationship, setRelationshipDates, setRelationshipTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { Database, Person, PersonKind, Relationship, TimelineItem } from '../types';
-import { birthStart, genderedWord, genderOf, guessType, kinGendered, kinLinks, kinOf, type Kin, kinWord, suggestLinks, type SuggestedLink } from '../kinship';
+import { birthStart, genderedWord, genderOf, guessType, kinGendered, kinLinks, kinOf, type Kin, kinWord, neutralWord, suggestLinks, type SuggestedLink } from '../kinship';
 import { displayName, findDuplicates, fmtFuzzy, formatLooseDate, isOlder, type LooseDate, matchPeople, passedAway, siblingGroup } from '../util';
 import { BirthOrderDialog } from './BirthOrder';
 import { confetti } from '../confetti';
@@ -375,7 +375,7 @@ export function LinkForm({ person, onDone, initialStart }: {
     const inv = genderedWord(inverse.trim(), genderOf(cur, person.id));
     // Remember new relationship words for next time.
     const add = [];
-    if (!cur.relationshipTypes.some((r) => r.name.toLowerCase() === t.toLowerCase())) add.push({ name: t, inverse: inv, family, generation: family ? guessType(t).generation : 0 });
+    if (!cur.relationshipTypes.some((r) => r.name.toLowerCase() === t.toLowerCase())) add.push({ name: t, inverse: neutralWord(inv), family, generation: family ? guessType(t).generation : 0 });
     if (inv && !cur.relationshipTypes.some((r) => r.name.toLowerCase() === inv.toLowerCase()) && inv.toLowerCase() !== t.toLowerCase()) {
       add.push({ name: inv, inverse: t, family, generation: family ? guessType(inv).generation || -guessType(t).generation : 0 });
     }
@@ -493,7 +493,7 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
       {adding ? (
         <LinkForm person={person} onDone={() => setAdding(false)} />
       ) : (
-        <button className="link" onClick={() => setAdding(true)}>+ Link to another person or pet</button>
+        <button className="primary small" onClick={() => setAdding(true)}>+ Link to another person or pet</button>
       )}
       {siblings.length > 1 && (
         <button className="link small birth-order-link" onClick={() => setOrdering(true)}>

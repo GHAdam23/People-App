@@ -562,7 +562,7 @@ export function Timeline({ person }: { person: Person }) {
           </>
         )}
         <span className="spacer" />
-        <button onClick={() => setLaneDialog({})} title="Add a tag category (e.g. Hobbies): its tags get their own lane">+ Tag category</button>
+        <button className="primary" onClick={() => setLaneDialog({})} title="Add a tag category (e.g. Hobbies): its tags get their own lane">+ Tag category</button>
         <button className="primary" onClick={() => setEditing(newItem(myLanes.find((l) => l.kind !== 'people')!, today))}>+ Add to timeline</button>
       </div>
 

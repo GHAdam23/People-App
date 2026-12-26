@@ -166,6 +166,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
   const anchor = useRef<string | null>(null);
   const [when, setWhen] = useState('');
   const [linkOn, setLinkOn] = useState(false);
+  const [oneFamily, setOneFamily] = useState(false);
   const [linkTo, setLinkTo] = useState<Person | null>(db.people.find((p) => p.id === db.selfId) || null);
   const [relType, setRelType] = useState('');
   const [relInverse, setRelInverse] = useState('');
@@ -323,7 +324,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
     const o = r.personId ? original.get(r.key) : undefined;
     return (r.firstName.trim() || r.personId) && (r.tags.some((t) => !o?.tags.includes(t)) || r.places.some((t) => !o?.places.includes(t)));
   });
-  const dirty = changedKeys.size > 0 || newRows.length > 0;
+  const dirty = changedKeys.size > 0 || newRows.length > 0 || (oneFamily && rows.filter((r) => r.personId || r.firstName.trim()).length > 1);
   const canSave = dirty && !bad.length && !(when.trim() && !range);
 
   const save = () => {
@@ -357,7 +358,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
       endPrecision: range.end && range.end !== 'present' && range.end.precision !== 'day' ? range.end.precision : undefined,
       approx: range.start.approx || (!!range.end && range.end !== 'present' && range.end.approx) || undefined,
     } : undefined;
-    const res = applyGrid(finalRows.map((r) => ({ ...r, birthday: bdayISO(r.birthday) ?? '' })), original, dates, link);
+    const res = applyGrid(finalRows.map((r) => ({ ...r, birthday: bdayISO(r.birthday) ?? '' })), original, dates, link, '', oneFamily);
     onClose();
     const parts = [res.added.length && `added ${res.added.length}`, res.changed && `updated ${res.changed}`].filter(Boolean).join(', ');
     showToast({ text: `Saved: ${parts}.`, action: { label: 'Undo', run: () => undoStore() }, ms: 8000 });
@@ -418,6 +419,12 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                 <span className="muted small grid-rel-help">Each new row gets an “Is …’s” box: type Mother, Brother, Daughter… (blank = the default; no default = not linked).</span>
               </div>
             ) : <span className="muted small">e.g. add a family: Mother, Father, Brother — each linked to you.</span>}
+          </div>
+          <div className="grid-card gc-family">
+            <h4><label className="check"><input type="checkbox" checked={oneFamily} onChange={(e) => setOneFamily(e.target.checked)} /> These are one family</label></h4>
+            <span className="muted small">{oneFamily
+              ? 'They’ll share a family bubble, linked as Relatives. Open it in Families to set who’s whose parent, spouse or child.'
+              : 'Tick to keep everyone here together in Families, even before you know how they’re related.'}</span>
           </div>
         </div>
 

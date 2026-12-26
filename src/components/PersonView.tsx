@@ -787,7 +787,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
         <Section title="Favorites">
           <LabeledList items={person.favorites} onChange={(favorites) => set({ favorites }, 'favorites')}
             labelSuggestions={isPet ? ['Treat', 'Toy', 'Food', 'Activity', 'Place'] : db.favoriteTypes}
-            valuePlaceholder="e.g. Walleye" addText="Add favorite" prefillLabel={false} labelPlaceholder="Favorite… (food, movie)" />
+            valuePlaceholder="e.g. Walleye" addText="Add favorite" sorted prefillLabel={false} labelPlaceholder="Favorite… (food, movie)" />
         </Section>
 
         <Section title="More details">
@@ -800,7 +800,7 @@ export function PersonView({ person, onOpen, onClosed, startEditing = false }: {
           <TextField multiline value={person.notes} onChange={(v) => set({ notes: v })} placeholder="Anything else worth remembering…" />
         </Section>
 
-        <Section title="Files" actions={<button className="link" onClick={() => fileInput.current?.click()}>+ Attach</button>}>
+        <Section title="Files" actions={<button className="primary small" onClick={() => fileInput.current?.click()}>+ Attach</button>}>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
           {person.attachments.length === 0 && <p className="muted">No files attached.</p>}
           <ul className="files">

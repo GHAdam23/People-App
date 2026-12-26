@@ -1,5 +1,5 @@
 import { byName } from '../util';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { addPeopleAtPlace, addPlaceOfType, deletePlace, deleteTimelineItem, patchStint, renameNamed, saveTimelineItem, setPlaceInfo, setPlaceTypes } from '../actions';
 import { getDB, useDB } from '../store';
 import type { Database, Person, Place, TimelineItem } from '../types';
@@ -38,7 +38,6 @@ export function PlaceTypeSelect({ value, onChange, className }: { value: string;
   );
 }
 
-const yearOf = (d: string) => d.slice(0, 4);
 const PLACEHOLDER: Record<string, string> = {
   'lane-education': 'e.g. Hermantown High School, University of Minnesota', 'lane-employment': 'e.g. Acme Inc, St. Luke’s Hospital',
   'lane-groups': 'e.g. Grace Church, Tuesday Book Club, Duluth FC', 'lane-locations': 'e.g. Duluth, MN or Maple Street',
@@ -167,7 +166,7 @@ export function PlacesIndex() {
         <input type="search" placeholder={`Find ${chip === 'all' ? 'a circle' : `a ${CIRCLE_LANES.find((l) => l.id === chip)!.one.toLowerCase()}`}…`} value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="spacer" />
         {chip === 'all' ? (
-          <select className="primary-select" value="" aria-label="Add a circle" onChange={(e) => e.target.value && setAdding(e.target.value as CircleLane)}>
+          <select className="primary-select add-select" value="" aria-label="Add a circle" onChange={(e) => e.target.value && setAdding(e.target.value as CircleLane)}>
             <option value="">+ Add…</option>
             {LANE_ORDER.map((l) => { const x = CIRCLE_LANES.find((c) => c.id === l)!; return <option key={l} value={l}>{CIRCLE_ICON[l]} A {x.one.toLowerCase()}</option>; })}
           </select>
@@ -210,10 +209,17 @@ export function PlacePage({ id }: { id: string }) {
   const [filter, setFilter] = useState<'all' | 'overlap' | 'current'>('all');
   const [find, setFind] = useState('');
   const [view, setView] = useState<'list' | 'timeline'>('list');
+  const [editing, setEditing] = useState(false);
   if (!place) return (
     <div className="place-page"><a className="button" href="#/circles">← All circles</a><p className="muted">That circle was deleted.</p></div>
   );
   const kind = placeKind(place.type);
+  const lane = laneOfPlace(place);
+  const laneInfo = CIRCLE_LANES.find((l) => l.id === lane)!;
+  const parsedCity = splitCity(place.name);
+  const whereText = kind === 'area'
+    ? [place.region || parsedCity.region, place.country || parsedCity.country].filter(Boolean).length ? [parsedCity.city, place.region || parsedCity.region, place.country || parsedCity.country].filter(Boolean).join(', ') : ''
+    : place.address || '';
   const members = membersOf(db, id);
   const conns = yourConnections(db);
   const myStints = db.timeline.filter((t) => t.personId === db.selfId && t.placeId === id);
@@ -225,7 +231,8 @@ export function PlacePage({ id }: { id: string }) {
     if (myStints.some((m) => kind === 'school' && m.cohort && m.cohort === t.cohort)) return true;
     return !!r && myRanges.some(([a, b]) => r[0] <= b && r[1] >= a);
   };
-  const rows = members.filter((m) => m.person.id !== db.selfId).flatMap((m) => m.stints.map((s) => ({ person: m.person, stint: s })))
+  // You're listed too (v3.16), first in your group.
+  const rows = members.flatMap((m) => m.stints.map((s) => ({ person: m.person, stint: s })))
     .filter((r) => filter === 'all' || (filter === 'current' ? r.stint.end === 'present' : overlapsMe(r.stint)))
     .filter((r) => !find.trim() || `${displayName(r.person)} ${r.stint.role || ''} ${r.stint.cohort || ''}`.toLowerCase().includes(find.trim().toLowerCase()));
   // Group: by class at a school, else by role.
@@ -246,30 +253,47 @@ export function PlacePage({ id }: { id: string }) {
   return (
     <div className="place-page">
       <a className="button family-back" href="#/circles">← All circles</a>
-      <header className="place-head card">
-        <div className="row wrap">
-          <h1 className="place-name">{place.name}</h1>
-          <button className="link small" onClick={rename}>Rename</button>
-          <span className="spacer" />
-          <button className="link danger-text small" onClick={() => confirm(`Delete “${place.name}”? It comes off ${peopleCount} ${peopleCount === 1 ? 'person’s' : 'people’s'} timeline.`) && (deletePlace(id), location.hash = '#/circles')}>Delete {CIRCLE_LANES.find((l) => l.id === laneOfPlace(place))!.one.toLowerCase()}</button>
-        </div>
-        <div className="row wrap place-meta">
-          <label className="field inline"><span>Type</span><PlaceTypeSelect value={place.type || ''} onChange={(t) => setPlaceInfo(id, { type: t || undefined })} /></label>
-          <label className="field inline"><span>Part of</span>
-            <select value={place.parentId || ''} onChange={(e) => setPlaceInfo(id, { parentId: e.target.value || undefined })}>
-              <option value="">—</option>
-              {db.places.filter((p) => p.id !== id && p.parentId !== id).sort((a, b) => a.name.localeCompare(b.name)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
-          {parent && <a className="small" href={`#/place/${parent.id}`}>Open {parent.name} →</a>}
-          <span className="muted small">{peopleCount} {peopleCount === 1 ? 'person' : 'people'}</span>
-        </div>
-        <PlaceWhere place={place} />
+      <header className={`place-head ${editing ? 'card editing' : 'gradient'}`} style={{ '--lane': CIRCLE_COLORS[lane] } as CSSProperties}>
+        {editing ? <>
+          <div className="row wrap">
+            <h1 className="place-name">{place.name}</h1>
+            <button className="link small" onClick={rename}>Rename</button>
+            <span className="spacer" />
+            <button className="link danger-text small" onClick={() => confirm(`Delete “${place.name}”? It comes off ${peopleCount} ${peopleCount === 1 ? 'person’s' : 'people’s'} timeline.`) && (deletePlace(id), location.hash = '#/circles')}>🗑 Delete {laneInfo.one.toLowerCase()}</button>
+            <button className="primary" onClick={() => setEditing(false)}>✓ Done editing</button>
+          </div>
+          <div className="row wrap place-meta">
+            <label className="field inline"><span>Type</span><PlaceTypeSelect value={place.type || ''} onChange={(t) => setPlaceInfo(id, { type: t || undefined })} /></label>
+            <label className="field inline"><span>Part of</span>
+              <select value={place.parentId || ''} onChange={(e) => setPlaceInfo(id, { parentId: e.target.value || undefined })}>
+                <option value="">—</option>
+                {db.places.filter((p) => p.id !== id && p.parentId !== id).sort((a, b) => a.name.localeCompare(b.name)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+          </div>
+          <PlaceWhere place={place} />
+          <textarea className="place-note" rows={2} placeholder="Notes (mascot, what it was like…)" defaultValue={place.note || ''}
+            onBlur={(e) => e.target.value !== (place.note || '') && setPlaceInfo(id, { note: e.target.value })} />
+          <YourTimeHere place={place} stints={myStints} />
+        </> : <>
+          <div className="place-head-main">
+            <span className="place-head-icon" aria-hidden>{CIRCLE_ICON[lane]}</span>
+            <div className="place-head-text">
+              <h1 className="place-name">{place.name}</h1>
+              <div className="row wrap place-head-facts">
+                <span className="place-kind-badge">{place.type || `${laneInfo.one} · type not set`}</span>
+                {parent && <span>in <a href={`#/place/${parent.id}`}>{parent.name}</a></span>}
+                {whereText && <span>📍 {whereText}{' '}<a className="small" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(whereText)}`} target="_blank" rel="noreferrer">Map ↗</a></span>}
+                <span>{peopleCount} {peopleCount === 1 ? 'person' : 'people'}</span>
+              </div>
+              {place.note && <p className="place-head-note">{place.note}</p>}
+              {children.length > 0 && <p className="small">Inside: {children.map((c, i) => <span key={c.id}>{i > 0 && ', '}<a href={`#/place/${c.id}`}>{c.name}</a></span>)}</p>}
+              <YourTimeLine place={place} stints={myStints} />
+            </div>
+            <button className="place-edit-btn" onClick={() => setEditing(true)} title="Rename, type, where it is, notes, your time here">✎ Edit</button>
+          </div>
+        </>}
         {kind !== 'area' && <WhereHints placeId={id} />}
-        <textarea className="place-note" rows={1} placeholder="Notes (mascot, what it was like…)" defaultValue={place.note || ''}
-          onBlur={(e) => e.target.value !== (place.note || '') && setPlaceInfo(id, { note: e.target.value })} />
-        {children.length > 0 && <p className="small">Inside: {children.map((c, i) => <span key={c.id}>{i > 0 && ', '}<a href={`#/place/${c.id}`}>{c.name}</a></span>)}</p>}
-        <YourTimeHere place={place} stints={myStints} />
       </header>
 
       <AddHere place={place} mine={myStints[0]} />
@@ -294,15 +318,15 @@ export function PlacePage({ id }: { id: string }) {
           <span className="spacer" />
           <input type="search" placeholder="Filter by name, role, class…" value={find} onChange={(e) => setFind(e.target.value)} />
         </div>
-        {rows.length === 0 && <p className="muted">{members.length <= myStints.length ? 'No one else here yet — add people above.' : 'No one matches.'}</p>}
-        {view === 'timeline' ? <PlaceTimeline rows={rows} mine={myStints} groupOf={groupOf} /> : rows.length > 0 && (
+        {rows.length === 0 && <p className="muted">{members.length === 0 ? 'No one here yet — add people above.' : 'No one matches.'}</p>}
+        {view === 'timeline' ? <PlaceTimeline rows={rows.filter((r) => r.person.id !== db.selfId)} mine={myStints} groupOf={groupOf} /> : rows.length > 0 && (
           <div className="table-scroll">
             <table className="member-grid">
               <thead><tr><th>Name</th><th>To you</th><th>Role</th>{kind === 'school' && <th>Class of</th>}<th>From</th><th>Through</th><th /></tr></thead>
               {groups.map((g) => (
                 <tbody key={g}>
                   <tr className="member-group-row"><th colSpan={kind === 'school' ? 7 : 6}>{g} <span className="muted small">{rows.filter((r) => groupOf(r.stint) === g).length}</span></th></tr>
-                  {rows.filter((r) => groupOf(r.stint) === g).map(({ person, stint }) => (
+                  {rows.filter((r) => groupOf(r.stint) === g).sort((a, b) => Number(b.person.id === db.selfId) - Number(a.person.id === db.selfId)).map(({ person, stint }) => (
                     <MemberRow key={stint.id} person={person} stint={stint} kind={kind} conns={conns.get(person.id)?.filter((c) => c.placeId === id) || []} db={db} />
                   ))}
                 </tbody>
@@ -348,6 +372,22 @@ function PlaceWhere({ place }: { place: Place }) {
       )}
       {q && <a className="small" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer">Map ↗</a>}
     </div>
+  );
+}
+
+/** "You: Student · Class of 2012 · 2008–2012" (read-only; ✎ Edit to change it). */
+function YourTimeLine({ place, stints }: { place: Place; stints: TimelineItem[] }) {
+  const db = useDB();
+  if (!db.selfId) return null;
+  if (!stints.length) return (
+    <p className="small place-you-line">You’re not in {place.name}.{' '}
+      <button className="small" onClick={() => saveTimelineItem({ id: uid(), personId: db.selfId, laneId: 'lane-locations', placeId: place.id, start: '', end: '', note: '', role: defaultRole(place.type) })}>I was here too</button>
+    </p>
+  );
+  return (
+    <p className="small place-you-line"><strong>You:</strong>{' '}
+      {stints.map((s) => [s.role, s.cohort && `Class of ${s.cohort}`, stintDates(s)].filter(Boolean).join(' · ') || 'no role or dates yet').join('; ')}
+    </p>
   );
 }
 
@@ -461,8 +501,8 @@ function MemberRow({ person, stint, kind, conns, db }: { person: Person; stint: 
   };
   return (
     <tr>
-      <td><a className="member-name" href={`#/person/${person.id}`}><Avatar person={person} size={26} /> {displayName(person)}</a></td>
-      <td className="muted small">{conns.map((c) => connectionText(db, c, true)).join(' & ')}</td>
+      <td><a className="member-name" href={`#/person/${person.id}`}><Avatar person={person} size={26} /> {displayName(person)}{person.id === db.selfId && <span className="badge you">You</span>}</a></td>
+      <td className="muted small">{person.id === db.selfId ? '' : conns.map((c) => connectionText(db, c, true)).join(' & ')}</td>
       <td><RoleInput value={stint.role || ''} kind={kind} placeId={stint.placeId} onCommit={(role) => patchStint(stint.id, { role: role || undefined })} /></td>
       {kind === 'school' && <td>{(isStudent(stint.role) || stint.cohort) && <CohortInput value={stint.cohort || ''} onCommit={(cohort) => patchStint(stint.id, { cohort: cohort || undefined })} />}</td>}
       <td><LooseDateInput value={stint.start} precision={stint.startPrecision} approx={stint.approx} edge="start" placeholder="from" ariaLabel="From" onCommit={(v) => setDate('start', v)} /></td>
@@ -516,18 +556,18 @@ function PlaceTimeline({ rows, mine, groupOf }: { rows: { person: Person; stint:
 const toLoose = (t: string, edge: 'start' | 'end') => (t.trim() ? parseLooseDate(t, edge) : null);
 
 /**
- * "Add people here": a grid of new rows. The first row's role, class and dates start as yours
- * (most classmates match); every row can be changed — someone who started later or left early.
+ * "Add people here": a grid of new rows. Rows start with your role (and class, at a school);
+ * dates start blank (v3.16) — a whole neighborhood didn't move in the day you did.
  */
 function AddHere({ place, mine }: { place: Place; mine?: TimelineItem }) {
   const db = useDB();
   const kind = placeKind(place.type);
-  const fmt = (d: string, p?: string) => (!d ? '' : p === 'year' ? yearOf(d) : p === 'month' ? `${Number(d.slice(5, 7))}/${yearOf(d)}` : `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}/${yearOf(d)}`);
   const base = () => ({
     role: mine?.role || defaultRole(place.type),
-    cohort: mine?.cohort || '',
-    from: mine?.start ? fmt(mine.start, mine.startPrecision) : '',
-    to: mine?.start ? (mine.end === 'present' || !mine.end ? 'now' : fmt(mine.end, mine.endPrecision)) : '',
+    cohort: isStudent(mine?.role) ? mine?.cohort || '' : '',
+    // Not your dates (v3.16): the neighborhood didn't all move in the day you did. Your class still helps.
+    from: '',
+    to: '',
   });
   const [defaults, setDefaults] = useState(base);
   const blank = (): Draft => ({ key: uid(), first: '', last: '', ...defaults, touched: new Set() });
@@ -581,7 +621,7 @@ function AddHere({ place, mine }: { place: Place; mine?: TimelineItem }) {
   if (!open) return (
     <div className="add-here-bar">
       <button className="primary" onClick={() => { setDefaults(base()); setRows([blank(), blank(), blank()]); setOpen(true); }}>+ Add people here</button>
-      <span className="muted small">Type a list of names (a yearbook page, a team roster) — each row’s role{kind === 'school' ? ', class' : ''} and dates start as {mine ? 'yours' : 'the same'} and can be changed.</span>
+      <span className="muted small">Type a list of names (a yearbook page, a team roster) — each row starts with {mine ? 'your' : 'the usual'} role{kind === 'school' && mine?.cohort ? ' and class' : ''}; add dates only where you know them.</span>
     </div>
   );
   return (
