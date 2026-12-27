@@ -1841,3 +1841,9 @@ select.add-select option { background: var(--panel); color: var(--text); font-we
 /* On Tidy every row is a question: a lighter yellow so the page isn't a wall of it. */
 .tidy-page .suggested-links li.suggest-ask, .tidy-page .place-hints .hint-row { background: #fffbe8; border-width: 1px; border-color: #f3dc7a; box-shadow: none; }
 @media (prefers-color-scheme: dark) { .tidy-page .suggested-links li.suggest-ask, .tidy-page .place-hints .hint-row { background: #332b08; border-color: #806a10; } }
+
+/* v3.17: "Relative" is a placeholder (from "These are one family"): gray, so it doesn't look set */
+input.placeholder-word { color: var(--muted); font-style: italic; background: var(--panel-2); border-style: dashed; }
+.link-label.placeholder-word, .placeholder-word-text { color: var(--muted); font-style: italic; }
+/* v3.17: a circle's name is typed straight into in edit mode */
+input.place-name-input { font: inherit; font-size: 1.6rem; font-weight: 800; flex: 1 1 260px; min-width: 0; max-width: 560px; padding: 4px 10px; }
