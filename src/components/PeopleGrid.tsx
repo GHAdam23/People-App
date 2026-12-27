@@ -4,7 +4,7 @@ import { applyGrid, gridRowOf, setRelationshipTypes, type GridRow } from '../act
 import { guessType } from '../kinship';
 import { getDB, undo as undoStore, useDB } from '../store';
 import type { Person, PersonKind } from '../types';
-import { displayName, findDuplicates, fmtFuzzy, parseLooseDate, parseLooseRange, uid } from '../util';
+import { bdayCodeText, displayName, findDuplicates, fmtFuzzy, parseLooseRange, typedBday, uid } from '../util';
 import { inverseOf, PersonPicker } from './Relationships';
 import { Avatar, Modal, showToast } from './ui';
 import { PawIcon } from './icons';
@@ -22,22 +22,10 @@ export function openPeopleGrid(ids: string[] = []) {
 type TextField = 'firstName' | 'lastName' | 'nickname' | 'birthday' | 'phone' | 'email' | 'placeMet' | 'notes';
 type Field = TextField | 'met' | 'kind' | 'tags' | 'places';
 
-/** ISO / --MM-DD → what you'd type: 6/15/1980 or 6/15. */
-function bdayText(iso: string): string {
-  const md = iso.match(/^--(\d\d)-(\d\d)$/);
-  if (md) return `${+md[1]}/${+md[2]}`;
-  const m = iso.match(/^(\d{4})-(\d\d)-(\d\d)$/);
-  return m ? `${+m[2]}/${+m[3]}/${m[1]}` : iso;
-}
-/** What was typed → ISO / --MM-DD; null when it can't be read. */
-function bdayISO(text: string): string | null {
-  const b = text.trim();
-  if (!b) return '';
-  const md = b.match(/^(\d{1,2})\/(\d{1,2})$/);
-  if (md) return `--${md[1].padStart(2, '0')}-${md[2].padStart(2, '0')}`;
-  const d = parseLooseDate(b);
-  return d && d.precision === 'day' ? d.date : null;
-}
+/** A birthday code (see bdayCode) → what you'd type: 6/15/1980, 6/15, 6/2020, 1980. */
+const bdayText = bdayCodeText;
+/** What was typed → a birthday code; null when it can't be read. June 2020, Feb 1998, 2/1998, ~1980 all work. */
+const bdayISO = typedBday;
 
 const blank = (kind: PersonKind = 'person', met = true): GridRow => ({
   key: uid(), kind, firstName: '', lastName: '', nickname: '', birthday: '', phone: '', email: '', placeMet: '', met, notes: '', tags: [], places: [],
@@ -378,7 +366,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
     <Modal title={original.size ? `Edit ${original.size} in a grid` : 'Add several people'} onClose={close} wide className="grid-modal" footer={
       <>
         <span className="muted small">{changedKeys.size ? `${changedKeys.size} changed` : ''}{changedKeys.size && newRows.length ? ' · ' : ''}{newRows.length ? `${newRows.length} new` : ''}{!dirty && 'Nothing changed yet'}</span>
-        {bad.length > 0 && <span className="small tag-warning">Check {bad.length} birthday{bad.length === 1 ? '' : 's'} (6/15/1980 or 6/15)</span>}
+        {bad.length > 0 && <span className="small tag-warning">Check {bad.length} birthday{bad.length === 1 ? '' : 's'} (6/15/1980, 6/15, June 2020 or 1980)</span>}
         <span className="spacer" />
         <button onClick={close}>Cancel</button>
         <button className="primary" disabled={!canSave} onClick={save}>Save{newRows.length ? ` & add ${newRows.length}` : ''}</button>
@@ -490,7 +478,7 @@ export function PeopleGrid({ ids, onClose }: { ids: string[]; onClose: () => voi
                           : <span className="muted small">—</span>}
                       </td>
                     )}
-                    <td>{text(r, 'birthday', i, { placeholder: i === 0 ? '6/15/1980' : '', 'aria-invalid': bdayISO(r.birthday) === null })}</td>
+                    <td>{text(r, 'birthday', i, { placeholder: i === 0 ? '6/15/1980 · June 2020' : '', 'aria-invalid': bdayISO(r.birthday) === null })}</td>
                     <td>{text(r, 'phone', i, { type: 'tel' })}</td>
                     <td>{text(r, 'email', i, { type: 'email' })}</td>
                     <td className="grid-met"><input type="checkbox" checked={r.met} onChange={(e) => setField(r.key, 'met', e.target.checked)} aria-label={`Row ${i + 1} met`} /></td>

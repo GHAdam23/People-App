@@ -50,6 +50,9 @@ export function FamilyEditor({ name, ids, onClose }: { name: string; ids: string
   );
 }
 
+/** "Relative" from "These are one family" means "not set yet". */
+const isPlaceholder = (w: string) => /^relative$/i.test(w.trim());
+
 /** "Bob is Ann's [Husband] · Ann is Bob's [Wife]  ✕" — r.toId is r.fromId's r.type. */
 function PairRow({ a, b, aToB, bToA }: { a: Person; b: Person; aToB?: Relationship; bToA?: Relationship }) {
   const [bIs, setBIs] = useState(aToB?.type || '');
@@ -61,18 +64,33 @@ function PairRow({ a, b, aToB, bToA }: { a: Person; b: Person; aToB?: Relationsh
     setLinkWords(a.id, b.id, pairId, nb, na);
   };
   const first = (p: Person) => p.firstName || displayName(p);
+  // Typing one side fills in the other, while the other is still the placeholder or the word
+  // that went with the old one (Son → Father; Relative → whatever fits).
+  const other = (word: string, gender: ReturnType<typeof genderOf>) => genderedWord(inverseOf(getDB(), word) || guessType(word).inverse || '', gender);
+  const follows = (otherNow: string, mineBefore: string, gender: ReturnType<typeof genderOf>) =>
+    !otherNow.trim() || isPlaceholder(otherNow) || otherNow === other(mineBefore, gender);
+  const box = (value: string, set: (v: string) => void, label: string, onType: (v: string) => void) => (
+    <input value={value} list="fe-words" aria-label={label}
+      className={isPlaceholder(value) ? 'placeholder-word' : ''} title={isPlaceholder(value) ? 'Not set yet — type how they’re related' : undefined}
+      onFocus={(e) => isPlaceholder(value) && e.target.select()}
+      onChange={(e) => { onType(e.target.value); set(e.target.value); }}
+      onBlur={() => save()} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+  );
   return (
     <li className="fe-pair">
       <span className="fe-side">
         <a href={`#/person/${b.id}`}><Avatar person={b} size={22} /> {first(b)}</a> is {first(a)}’s
-        <input value={bIs} list="fe-words" aria-label={`${first(b)} is ${first(a)}’s`}
-          onChange={(e) => { setBIs(e.target.value); if (!bToA || aIs === genderedWord(inverseOf(getDB(), bIs) || '', genderOf(getDB(), a.id))) setAIs(genderedWord(inverseOf(getDB(), e.target.value) || guessType(e.target.value).inverse || aIs, genderOf(getDB(), a.id))); }}
-          onBlur={() => save()} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+        {box(bIs, setBIs, `${first(b)} is ${first(a)}’s`, (v) => {
+          const g = genderOf(getDB(), a.id);
+          if (follows(aIs, bIs, g)) { const o = other(v, g); if (o) setAIs(o); }
+        })}
       </span>
       <span className="fe-side">
         <a href={`#/person/${a.id}`}><Avatar person={a} size={22} /> {first(a)}</a> is {first(b)}’s
-        <input value={aIs} list="fe-words" aria-label={`${first(a)} is ${first(b)}’s`}
-          onChange={(e) => setAIs(e.target.value)} onBlur={() => save()} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+        {box(aIs, setAIs, `${first(a)} is ${first(b)}’s`, (v) => {
+          const g = genderOf(getDB(), b.id);
+          if (follows(bIs, aIs, g)) { const o = other(v, g); if (o) setBIs(o); }
+        })}
       </span>
       <button className="icon danger-text" title="Remove this link" aria-label={`Unlink ${first(a)} and ${first(b)}`} onClick={() => {
         deleteRelationship((aToB || bToA)!.id);
@@ -94,7 +112,10 @@ function AddToFamily({ members, onAdded }: { members: Person[]; onAdded: (id: st
     const cur = getDB();
     const w = genderedWord(word.trim(), genderOf(cur, who.id));
     const back = genderedWord(inverseOf(cur, w) || guessType(w).inverse || '', genderOf(cur, target.id));
-    addRelationship(target.id, who.id, w, back);
+    // Already linked (often as a placeholder Relative): change that link rather than add a second.
+    const had = cur.relationships.find((r) => (r.fromId === target.id && r.toId === who.id) || (r.fromId === who.id && r.toId === target.id));
+    if (had) setLinkWords(target.id, who.id, had.pairId || had.id, w, back);
+    else addRelationship(target.id, who.id, w, back);
     onAdded(who.id);
     showToast({ text: `${displayName(who)} is now ${target.id === cur.selfId ? 'your' : `${target.firstName || displayName(target)}’s`} ${w}.`, action: { label: 'Undo', run: () => undo() }, ms: 7000 });
     setWho(null); setWord('');

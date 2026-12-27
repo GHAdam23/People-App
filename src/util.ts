@@ -406,7 +406,12 @@ export function parseLooseDate(text: string, edge: 'start' | 'end' = 'start'): L
   else if ((mt = s.match(/^(\d{1,2})[/.-](\d{4}|\d{2})$/))) { m = Number(mt[1]); y = fullYear(mt[2]); }
   else if ((mt = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/))) { m = Number(mt[1]); d = Number(mt[2]); y = fullYear(mt[3]); }
   else if ((mt = s.match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/))) { y = Number(mt[1]); m = Number(mt[2]); d = Number(mt[3] || 0); }
-  else if ((mt = s.match(/^([a-z]{3})[a-z]*\.?\s+(?:(\d{1,2}),?\s+)?(\d{4})$/))) {
+  else if ((mt = s.match(/^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})$/))) { // 15 June 2020
+    m = MONTH_WORDS.indexOf(mt[2]) + 1;
+    if (!m) return null;
+    d = Number(mt[1]);
+    y = Number(mt[3]);
+  } else if ((mt = s.match(/^([a-z]{3})[a-z]*\.?\s+(?:(\d{1,2})(?:st|nd|rd|th)?,?\s+)?(\d{4})$/))) {
     m = MONTH_WORDS.indexOf(mt[1]) + 1;
     if (!m) return null;
     d = Number(mt[2] || 0);
@@ -419,6 +424,55 @@ export function parseLooseDate(text: string, edge: 'start' | 'end' = 'start'): L
   const iso = `${y}-${pad(m)}-${pad(d)}`;
   if (fromDayNum(dayNum(iso)) !== iso) return null; // e.g. 02/30
   return { date: iso, precision: 'day', approx };
+}
+
+/**
+ * A birthday as one short code, for grids (v3.17): "1980-06-15", "--06-15" (no year), "1980-06"
+ * (month), "1980" (year), with "~" in front when it's a guess.
+ */
+export function bdayCode(p: Pick<Person, 'birthday'> & Partial<Pick<Person, 'birthdayPrecision' | 'birthdayApprox'>>): string {
+  if (!p.birthday) return '';
+  const core = p.birthdayPrecision === 'year' ? p.birthday.slice(0, 4) : p.birthdayPrecision === 'month' ? p.birthday.slice(0, 7) : p.birthday;
+  return (p.birthdayApprox ? '~' : '') + core;
+}
+/** A code from bdayCode → the birthday fields to store. */
+export function fromBdayCode(code: string): Pick<Person, 'birthday' | 'birthdayPrecision' | 'birthdayApprox'> {
+  const approx = code.startsWith('~');
+  const c = approx ? code.slice(1) : code;
+  const extra = approx ? { birthdayApprox: true } : { birthdayApprox: undefined };
+  if (/^\d{4}$/.test(c)) return { birthday: `${c}-01-01`, birthdayPrecision: 'year', ...extra };
+  if (/^\d{4}-\d\d$/.test(c)) return { birthday: `${c}-01`, birthdayPrecision: 'month', ...extra };
+  return { birthday: c, birthdayPrecision: undefined, ...extra };
+}
+/** What someone typed as a birthday → a code; '' for blank, null when it can't be read. 6/15, June 15 (no year) work too. */
+export function typedBday(text: string): string | null {
+  const b = text.trim();
+  if (!b) return '';
+  const md = b.match(/^(\d{1,2})\/(\d{1,2})$/);
+  if (md && +md[1] <= 12 && +md[2] <= 31) return `--${md[1].padStart(2, '0')}-${md[2].padStart(2, '0')}`;
+  // "June 15" / "15 June": a day without the year.
+  const lo = b.toLowerCase();
+  const mw = lo.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?$/);
+  const dw = lo.match(/^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3})[a-z]*\.?$/);
+  const [mon, day] = mw ? [mw[1], mw[2]] : dw ? [dw[2], dw[1]] : ['', ''];
+  if (mon) {
+    const m = MONTH_WORDS.indexOf(mon) + 1;
+    if (m && +day >= 1 && +day <= 31) return `--${String(m).padStart(2, '0')}-${day.padStart(2, '0')}`;
+  }
+  const d = parseLooseDate(b);
+  if (!d) return null;
+  return bdayCode({ birthday: d.date, birthdayPrecision: d.precision === 'day' ? undefined : d.precision, birthdayApprox: d.approx });
+}
+/** A code → what you'd type back: 6/15/1980, 6/15, 6/2020, 1980, ~1980. */
+export function bdayCodeText(code: string): string {
+  if (!code) return '';
+  const approx = code.startsWith('~') ? '~' : '';
+  const c = approx ? code.slice(1) : code;
+  let m: RegExpMatchArray | null;
+  if ((m = c.match(/^--(\d\d)-(\d\d)$/))) return `${approx}${+m[1]}/${+m[2]}`;
+  if ((m = c.match(/^(\d{4})-(\d\d)-(\d\d)$/))) return `${approx}${+m[2]}/${+m[3]}/${m[1]}`;
+  if ((m = c.match(/^(\d{4})-(\d\d)$/))) return `${approx}${+m[2]}/${m[1]}`;
+  return code;
 }
 
 /** The editable text for a stored date (inverse of parseLooseDate). */

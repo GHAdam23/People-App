@@ -243,10 +243,12 @@ export function PlacePage({ id }: { id: string }) {
     return Number(mine.includes(b)) - Number(mine.includes(a)) || a.localeCompare(b);
   });
   const peopleCount = new Set(members.map((m) => m.person.id)).size;
-  const rename = () => {
-    const n = prompt('Rename:', place.name)?.trim();
-    if (!n || n === place.name) return;
-    if (db.places.some((x) => x.id !== id && x.name.toLowerCase() === n.toLowerCase()) && !confirm(`There's already a circle called “${n}”. Combine them into one?`)) return;
+  // Renamed by typing in the name box in edit mode (v3.17); saved when you click away or press Enter.
+  const rename = (input: HTMLInputElement) => {
+    const n = input.value.trim();
+    if (!n) { input.value = place.name; return; }
+    if (n === place.name) return;
+    if (db.places.some((x) => x.id !== id && x.name.toLowerCase() === n.toLowerCase()) && !confirm(`There's already a circle called “${n}”. Combine them into one?`)) { input.value = place.name; return; }
     renameNamed('place', id, n);
   };
 
@@ -256,8 +258,8 @@ export function PlacePage({ id }: { id: string }) {
       <header className={`place-head ${editing ? 'card editing' : 'gradient'}`} style={{ '--lane': CIRCLE_COLORS[lane] } as CSSProperties}>
         {editing ? <>
           <div className="row wrap">
-            <h1 className="place-name">{place.name}</h1>
-            <button className="link small" onClick={rename}>Rename</button>
+            <input className="place-name place-name-input" defaultValue={place.name} aria-label="Circle name" autoFocus
+              onBlur={(e) => rename(e.target)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = place.name; e.currentTarget.blur(); } }} />
             <span className="spacer" />
             <button className="link danger-text small" onClick={() => confirm(`Delete “${place.name}”? It comes off ${peopleCount} ${peopleCount === 1 ? 'person’s' : 'people’s'} timeline.`) && (deletePlace(id), location.hash = '#/circles')}>🗑 Delete {laneInfo.one.toLowerCase()}</button>
             <button className="primary" onClick={() => setEditing(false)}>✓ Done editing</button>

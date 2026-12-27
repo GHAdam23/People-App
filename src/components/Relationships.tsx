@@ -467,7 +467,7 @@ export function Relationships({ person, onOpen }: { person: Person; onOpen: (id:
                 {!other.met && <span className="badge muted">not met</span>}
               </button>
               <button className="rel-label" onClick={() => setOpen(l)} title="Edit the words or dates">
-                <span>{label}{older !== null && <span className="rel-age"> · {older ? 'older' : 'younger'}</span>}</span>
+                <span className={/^relative$/i.test(label) ? "placeholder-word-text" : undefined} title={/^relative$/i.test(label) ? "Not set yet: tap to say how they’re related" : undefined}>{label}{older !== null && <span className="rel-age"> · {older ? 'older' : 'younger'}</span>}</span>
                 {when && <span className="rel-when">{when}</span>}
               </button>
               <button className="icon" title="Edit this link: the words, dates" aria-label={`Edit link with ${displayName(other)}`} onClick={() => setOpen(l)}>✎</button>

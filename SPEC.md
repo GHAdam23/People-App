@@ -555,6 +555,13 @@ Miscellaneous
 - [x] Adding people to a circle no longer fills in your dates (your role, and class at a school, still start filled).
 - [x] Staff roles at a church or other group (staff, pastor, secretary, director…) make two people **Coworkers**; members stay Fellow members. Someone with both roles has two entries (e.g. Staff 2014–2022, Member 2012–now).
 
+### Version 3.17 — done (Dec 2026)
+- [x] Family Add / edit: one row per pair of people. A placeholder **Relative** link (from "These are one family") goes as soon as the two have a real family word between them (Son / Father); existing doubles are cleared on load. "Add someone" for two people already linked changes their link instead of adding a second.
+- [x] "Relative" shows gray and italic (in the family editor and on a person's links) so it doesn't look filled in; clicking it selects the word, and typing either side fills in the other.
+- [x] "Aunt/Uncle", "Niece/Nephew" were read as female words; a word naming both forms is now neutral (so a man becomes "Uncle").
+- [x] Circles: in edit mode the name is a text box (saved on Enter or clicking away; Esc undoes) — no separate Rename step.
+- [x] Birthdays in the grid take partial dates: June 2020, Feb 1998, 2/1998, 1980, ~1975, June 15 / 15 June (no year), 15 June 2020. Every loose date box also reads "15 June 2020" and "Feb. 3rd, 1998".
+
 ### Ideas for next phases
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

@@ -113,8 +113,10 @@ export function neutralWord(word: string): string {
 export function parseKin(name: string): { kin: Kin; gender: Gender } | null {
   const s = name.trim().toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ');
   if (!s) return null;
-  const gender: Gender = FEMALE.test(s.replace(/-in-law|in law/g, ' ').replace(/[^a-z ]/g, ' ')) ? 'f'
-    : MALE.test(s.replace(/-in-law|in law/g, ' ').replace(/[^a-z ]/g, ' ')) ? 'm' : undefined;
+  // "Aunt/Uncle", "Niece/Nephew": both forms named = no gender (it was read as female).
+  const plain = s.replace(/-in-law|in law/g, ' ').replace(/[^a-z ]/g, ' ');
+  const isF = FEMALE.test(plain), isM = MALE.test(plain);
+  const gender: Gender = isF && !isM ? 'f' : isM && !isF ? 'm' : undefined;
   const has = (re: RegExp) => re.test(s);
   const inLaw = has(/in[- ]?law/);
   const great = has(/great|gg-?/);
@@ -383,7 +385,8 @@ export function petsByLinks(db: Database): Set<string> {
  * Uncle 'm' — only when their gender isn't set yet (a choice on the profile wins) and the words
  * agree (mixed words set nothing).
  */
-export function withLinkFacts(db: Database): Database {
+export function withLinkFacts(db0: Database): Database {
+  const db = withoutSpareRelatives(db0);
   const ids = petsByLinks(db);
   const gendered = new Map<string, 'f' | 'm'>();
   for (const p of db.people) {
@@ -395,6 +398,23 @@ export function withLinkFacts(db: Database): Database {
   return { ...db, people: db.people.map((p) => (ids.has(p.id) || gendered.has(p.id)
     ? { ...p, ...(ids.has(p.id) ? { kind: 'pet' as const } : {}), ...(gendered.has(p.id) ? { gender: gendered.get(p.id) } : {}) } : p)) };
 }
+/**
+ * "Relative" is a placeholder (from "These are one family"). Once two people have a real family
+ * word between them (Son / Father), their Relative link goes (v3.17) — one link per pair.
+ */
+export function withoutSpareRelatives(db: Database): Database {
+  const isRel = (t: string) => /^relative$/i.test(t.trim());
+  const pairOf = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const real = new Set(db.relationships.filter((r) => !isRel(r.type) && db.relationshipTypes.some((t) => t.family && t.name.toLowerCase() === r.type.toLowerCase()))
+    .map((r) => pairOf(r.fromId, r.toId)));
+  const drop = db.relationships.filter((r) => isRel(r.type) && real.has(pairOf(r.fromId, r.toId))).map((r) => r.id);
+  if (!drop.length) return db;
+  const t = new Date().toISOString();
+  const deleted = { ...db.deleted };
+  for (const id of drop) deleted[id] = t;
+  return { ...db, relationships: db.relationships.filter((r) => !drop.includes(r.id)), deleted };
+}
+
 /** @deprecated name kept for callers: see withLinkFacts. */
 export const withLinkedPets = withLinkFacts;
 

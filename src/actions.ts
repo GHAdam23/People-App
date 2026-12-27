@@ -3,7 +3,7 @@ import { birthStart, withLinkedPets, genderOf, kinLinks, kinWord, regender, type
 import { getDB, update } from './store';
 import { CIRCLE_LANES, type CircleLane, KIND_OF_LANE, setPlaceTypeKinds, fillK12Cohorts, guessPlaceType, isAreaPlace, laneOfKind, isK12, isStudent, placeKind, splitCity } from './places';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
-import { dedupeDetails, nowStamp, uid } from './util';
+import { bdayCode, dedupeDetails, fromBdayCode, nowStamp, uid } from './util';
 
 const markDeleted = (db: Database, ids: string[]) => {
   const t = nowStamp();
@@ -901,7 +901,7 @@ export interface GridRow {
   personId?: string;
   kind: Person['kind'];
   firstName: string; lastName: string; nickname: string;
-  /** ISO date, --MM-DD, or '' */
+  /** a birthday code (util bdayCode): ISO date, --MM-DD, 1980-06, 1980, ~ in front for a guess; or '' */
   birthday: string;
   phone: string; email: string; placeMet: string; met: boolean; notes: string;
   /** tag / location names */
@@ -916,7 +916,7 @@ export function gridRowOf(db: Database, p: Person): GridRow {
   const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter(Boolean) as string[])];
   return {
     key: p.id, personId: p.id, kind: p.kind,
-    firstName: p.firstName, lastName: p.lastName, nickname: p.nickname || '', birthday: p.birthday || '',
+    firstName: p.firstName, lastName: p.lastName, nickname: p.nickname || '', birthday: bdayCode(p),
     phone: p.phones[0]?.value || '', email: p.emails[0]?.value || '', placeMet: p.placeMet || '', met: p.met !== false, notes: p.notes || '',
     tags: uniq(items.filter((t) => t.laneId === 'lane-tags').map((t) => db.tags.find((x) => x.id === t.tagId)?.name)),
     places: uniq(items.filter((t) => t.laneId === 'lane-locations').map((t) => db.places.find((x) => x.id === t.placeId)?.name)),
@@ -961,7 +961,7 @@ export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates
         if (r.firstName.trim() !== o.firstName) patch.firstName = r.firstName.trim();
         if (r.lastName.trim() !== o.lastName) patch.lastName = r.lastName.trim();
         if (r.nickname.trim() !== o.nickname) patch.nickname = r.nickname.trim();
-        if (r.birthday !== o.birthday) patch.birthday = r.birthday;
+        if (r.birthday !== o.birthday) Object.assign(patch, fromBdayCode(r.birthday));
         if (r.placeMet.trim() !== o.placeMet) patch.placeMet = r.placeMet.trim();
         if (r.met !== o.met) patch.met = r.met;
         if (r.notes !== o.notes) patch.notes = r.notes;
@@ -986,7 +986,7 @@ export function applyGrid(rows: GridRow[], original: Map<string, GridRow>, dates
       } else if (r.firstName.trim()) {
         const p = newPerson({
           kind: r.kind, met: r.met, firstName: r.firstName.trim(), lastName: r.kind === 'pet' ? '' : r.lastName.trim(),
-          nickname: r.nickname.trim(), birthday: r.birthday, placeMet: r.placeMet.trim(), notes: r.notes.trim(),
+          nickname: r.nickname.trim(), ...fromBdayCode(r.birthday), placeMet: r.placeMet.trim(), notes: r.notes.trim(),
           phones: r.phone.trim() ? [{ id: uid(), label: 'Mobile', value: r.phone.trim() }] : [],
           emails: r.email.trim() ? [{ id: uid(), label: 'Personal', value: r.email.trim() }] : [],
         });
