@@ -562,7 +562,13 @@ Miscellaneous
 - [x] Circles: in edit mode the name is a text box (saved on Enter or clicking away; Esc undoes) — no separate Rename step.
 - [x] Birthdays in the grid take partial dates: June 2020, Feb 1998, 2/1998, 1980, ~1975, June 15 / 15 June (no year), 15 June 2020. Every loose date box also reads "15 June 2020" and "Feb. 3rd, 1998".
 
-### Ideas for next phases
+### Version 3.18 — done (Dec 2026)
+- [x] **Import contacts: file as you go** — each card has a Tags box (Enter or comma adds a chip; typing a circle's name puts them in that circle, shown ◎) and a "+ Note" that's added to their notes. A matched person with only tags or a note still counts as updated.
+- [x] **The lane follows the role, not just the circle** — `laneOfStint(place, role)`: a teacher, principal, aide or staff at a school → **Employment**; a pastor or staff at a church or club → Employment; a parent at a school → Groups; a client, customer or patient of a workplace → **Groups** (belonging without working there). Students, plain members and volunteers stay where the circle's type puts them. Used for timeline lanes and colours, compare view, and Circles & tags on a person.
+- [x] Adding a school or church under Employment fills the role "Staff"; a workplace under Groups, "Client"; a school under Groups, "Parent". A student who later taught at the same school gets a second entry.
+- [x] Connections at a workplace: staff ↔ client are "Client" / "Staff"; two clients aren't connected. "Client" and "Parent" added to the role choices.
+
+
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)
 - [ ] Reminders / notifications for birthdays and anniversaries (the .ics export covers most of this for now)

@@ -1,10 +1,10 @@
 import { birthOrderProblem, byName, fmtBirthday, formatPhone, yearlyBirthday } from '../util';
-import { CIRCLE_ICON, CIRCLE_LANES, connectionsText, isStudent, laneOfPlace, placeKind, yourConnections } from '../places';
+import { CIRCLE_ICON, CIRCLE_LANES, connectionsText, isStudent, laneOfPlace, laneOfStint, placeKind, yourConnections } from '../places';
 import { CohortInput, RoleInput } from './PlaceView';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   addPersonPlace, addPersonTag, patchStint, addPlaceOfType, addTagCategory, deletePerson, removePersonPlace, setLaneHidden, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
-  setGender,
+  setGender, roleForLane,
 } from '../actions';
 import { FLAGGED_LIST_ID } from '../defaults';
 import { getDB, undo, useDB } from '../store';
@@ -107,7 +107,7 @@ function TagPeriodRow({ personId, tagRef, item, onDone, autoFocus }: {
       : e ? { end: e.date, endPrecision: e.precision === 'day' ? undefined : e.precision } : { end: 'present' as const, endPrecision: undefined };
     const target = tagRef.kind === 'place' ? { laneId: 'lane-locations', placeId: tagRef.id } : { laneId: 'lane-tags', tagId: tagRef.id };
     // A dated location goes on the Location lane, so bring the lane back if it was removed from this contact.
-    const shownIn = tagRef.kind === 'place' ? laneOfPlace(getDB().places.find((p) => p.id === tagRef.id)) : '';
+    const shownIn = tagRef.kind === 'place' ? laneOfStint(getDB().places.find((p) => p.id === tagRef.id), item?.role) : '';
     if (shownIn && getDB().lanes.find((l) => l.id === shownIn)?.hiddenFor?.includes(personId)) setLaneHidden(shownIn, personId, false);
     saveTimelineItem({
       id: item?.id || uid(), personId, ...target, note: item?.note || '', text: item?.text, role: item?.role, cohort: item?.cohort,
@@ -225,7 +225,9 @@ function TagsSection({ person }: { person: Person }) {
   for (const id of new Set(items.filter((t) => t.placeId).map((t) => t.placeId!))) {
     const place = db.places.find((p) => p.id === id);
     if (!place) continue;
-    const li = CIRCLE_LANES.findIndex((l) => l.id === laneOfPlace(place));
+    // The lane their time there belongs in: a teacher's school is Employment, a client's firm Groups (v3.18).
+    const latest = [...items.filter((t) => t.placeId === id)].sort((a, b) => (b.end === 'present' ? '9999' : b.end || b.start || '').localeCompare(a.end === 'present' ? '9999' : a.end || a.start || ''))[0];
+    const li = CIRCLE_LANES.findIndex((l) => l.id === laneOfStint(place, latest?.role));
     rows.push({ ref: { kind: 'place', id }, name: place.name, color: CIRCLE_COLORS[CIRCLE_LANES[li].id],
       group: CIRCLE_LANES[li].name, order: li - CIRCLE_LANES.length,
       periods: items.filter((t) => t.placeId === id && t.start) });
@@ -312,7 +314,7 @@ function TagsSection({ person }: { person: Person }) {
       <div className="row">
         <input ref={addRef} value={text} list={listId} placeholder={circleLane ? `Add a ${circleLane.one.toLowerCase()}…` : 'Add a tag…'} aria-invalid={!!existing || looksLikeDate}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-        <datalist id={listId}>{(asPlace ? byName(db.places.filter((p) => laneOfPlace(p) === circleLane?.id)).map((p) => p.name) : byName(db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id))).map((t) => t.name))
+        <datalist id={listId}>{(asPlace ? byName(db.places.filter((p) => laneOfPlace(p) === circleLane?.id || (!!circleLane && !!roleForLane(p, circleLane.id)))).map((p) => p.name) : byName(db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id))).map((t) => t.name))
           .map((n) => <option key={n} value={n} />)}</datalist>
         {known && !existing
           ? <span className="muted small nowrap">{cats.find((c) => c.id === known.categoryId)?.name || 'no category'}</span>

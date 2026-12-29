@@ -1,7 +1,7 @@
-import { newPerson } from './defaults';
+import { newPerson, TAG_COLORS } from './defaults';
 import { update } from './store';
 import { withBatch } from './actions';
-import type { Database, LabeledValue, Person } from './types';
+import type { Database, LabeledValue, Person, TimelineItem } from './types';
 import { detailKey, displayName, formatPhone, nowStamp, parseLooseDate, tidyDetails, uid } from './util';
 
 /**
@@ -178,7 +178,14 @@ export interface ReviewContact {
   matchId: string;
   include: boolean;
   fields: ReviewField[];
+  /** filed as they're brought in (v3.18): tag names — or a circle's name, which puts them in that circle */
+  file?: string[];
+  /** a note of your own, added to their notes */
+  myNote?: string;
 }
+
+/** Tags, circles or a note given on the card: something to save even if no detail was ticked. */
+export const hasFiling = (c: ReviewContact) => !!(c.file?.length || c.myNote?.trim());
 
 const nameKey = (p: Pick<Person, 'firstName' | 'lastName'>) => `${p.firstName} ${p.lastName}`.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
 const digits = (s: string) => s.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
@@ -322,7 +329,7 @@ export function applyReview(contacts: ReviewContact[], source = ''): { added: st
         res.added.push(fresh.id);
         continue;
       }
-      if (!ticked.length) continue;
+      if (!ticked.length && !hasFiling(c)) continue;
       people = people.map((x) => {
         if (x.id !== c.matchId) return x;
         const next: Person = { ...x, updatedAt: nowStamp() };
@@ -344,9 +351,39 @@ export function applyReview(contacts: ReviewContact[], source = ''): { added: st
       res.updated++;
     }
     if (!add.length && !res.updated) return db;
+    // Tags, circles and notes typed on the cards (v3.18).
+    let tags = db.tags;
+    const items: TimelineItem[] = [];
+    let addedAt = 0;
+    for (const c of contacts) {
+      if (!c.include) continue;
+      const id = c.matchId || (c.matchId === '' ? add[addedAt++]?.id : '');
+      if (!id) continue;
+      const note = c.myNote?.trim();
+      if (note) {
+        const put = (p: Person) => (p.id === id ? { ...p, notes: p.notes?.trim() ? `${p.notes.trim()}\n\n${note}` : note } : p);
+        people = people.map(put);
+        for (let i = 0; i < add.length; i++) add[i] = put(add[i]);
+      }
+      for (const raw of c.file || []) {
+        const n = raw.trim();
+        if (!n) continue;
+        const place = db.places.find((p) => p.name.trim().toLowerCase() === n.toLowerCase());
+        if (place) {
+          if (!db.timeline.some((t) => t.personId === id && t.placeId === place.id) && !items.some((t) => t.personId === id && t.placeId === place.id))
+            items.push({ id: uid(), personId: id, laneId: 'lane-locations', placeId: place.id, start: '', end: '', note: '' });
+          continue;
+        }
+        let tag = tags.find((t) => t.name.trim().toLowerCase() === n.toLowerCase());
+        if (!tag) { tag = { id: uid(), name: n, color: TAG_COLORS[tags.length % TAG_COLORS.length] }; tags = [...tags, tag]; }
+        const tid = tag.id;
+        if (!db.timeline.some((t) => t.personId === id && t.tagId === tid) && !items.some((t) => t.personId === id && t.tagId === tid))
+          items.push({ id: uid(), personId: id, laneId: 'lane-tags', tagId: tid, start: '', end: '', note: '' });
+      }
+    }
     // Remember who came in together (new and updated), to find them again later.
-    const ids = [...add.map((p) => p.id), ...contacts.filter((c) => c.include && c.matchId && c.fields.some((f) => f.checked && f.status !== 'same')).map((c) => c.matchId)];
-    return withBatch({ ...db, people: [...people, ...add] }, 'import',
+    const ids = [...add.map((p) => p.id), ...contacts.filter((c) => c.include && c.matchId && (hasFiling(c) || c.fields.some((f) => f.checked && f.status !== 'same'))).map((c) => c.matchId)];
+    return withBatch({ ...db, tags, timeline: [...db.timeline, ...items], people: [...people, ...add] }, 'import',
       `${add.length ? `${add.length} added` : ''}${add.length && res.updated ? ', ' : ''}${res.updated ? `${res.updated} updated` : ''}${source ? ` from ${source}` : ''}`, ids.length > 1 ? ids : []);
   });
   return res;

@@ -1,9 +1,9 @@
 import { sortedNames } from '../util';
 import { useId, useState } from 'react';
-import { addPlaceOfType, addTag, applyEventPartner, deleteTimelineItem, endCircleFromEvent, eventPartner, moveFromEvent, saveTimelineItem, setEventTypes, startCircleFromEvent } from '../actions';
+import { addPlaceOfType, addTag, applyEventPartner, roleForLane, deleteTimelineItem, endCircleFromEvent, eventPartner, moveFromEvent, saveTimelineItem, setEventTypes, startCircleFromEvent } from '../actions';
 import { graduationCohort, likelyStint, locationNames, shortcutOf, stintsIn } from '../lifeEvents';
 import { kinLinks } from '../kinship';
-import { CIRCLE_ICON, CIRCLE_LANES, guessPlaceType, isStudent, laneOfKind, laneOfPlace, placeKind, rolesFor } from '../places';
+import { CIRCLE_ICON, CIRCLE_LANES, guessPlaceType, isStudent, laneOfKind, laneOfPlace, laneOfStint, placeKind, type CircleLane, rolesFor } from '../places';
 import { displayName } from '../util';
 import { PersonPicker } from './Relationships';
 import { Avatar } from './ui';
@@ -54,7 +54,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
 
   const suggestions = sortedNames(
     lane.kind === 'tags' ? db.tags.filter((t) => (lane.builtIn ? !t.categoryId : t.categoryId === lane.id)).map((t) => t.name)
-    : lane.kind === 'locations' ? db.places.filter((p) => laneOfPlace(p) === lane.id).map((p) => p.name)
+    : lane.kind === 'locations' ? db.places.filter((p) => laneOfPlace(p) === lane.id || !!roleForLane(p, lane.id as CircleLane)).map((p) => p.name)
     : isEvent ? db.eventTypes
     : []);
 
@@ -64,7 +64,11 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
   const guessed = guessPlaceType(name, db.placeTypes || []);
   const newType = circleLane && (!guessed || laneOfKind(placeKind(guessed)) !== circleLane.id) ? circleLane.type : guessed;
   const placeKindNow = placeKind(placeNow?.type || newType);
-  const elsewhere = placeNow && circleLane && laneOfPlace(placeNow) !== circleLane.id ? CIRCLE_LANES.find((l) => l.id === laneOfPlace(placeNow)) : undefined;
+  // A school under Employment means working there (Staff, unless a role's typed); a firm under Groups, a client (v3.18).
+  const laneRole = placeNow && circleLane ? roleForLane(placeNow, circleLane.id) : undefined;
+  const roleNow = role.trim() || laneRole;
+  const drawnIn = placeNow ? laneOfStint(placeNow, roleNow) : undefined;
+  const elsewhere = placeNow && circleLane && drawnIn !== circleLane.id ? CIRCLE_LANES.find((l) => l.id === drawnIn) : undefined;
   const roleOptions = lane.kind === 'locations' ? rolesFor(db, placeNow?.id, placeKindNow) : [];
   const nameLabel = lane.kind === 'tags' ? (lane.builtIn ? 'Tag' : lane.name) : lane.kind === 'locations' ? circleLane?.one || 'Location' : isEvent ? 'Event' : '';
   const existingTag = lane.kind === 'tags' ? db.tags.find((t) => t.name.toLowerCase() === name.trim().toLowerCase()) : undefined;
@@ -141,7 +145,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
       endPrecision: e && e !== 'present' && e.precision !== 'day' ? e.precision : undefined,
       approx: approx || undefined,
       withId: partner && withId ? withId : undefined,
-      ...(lane.kind === 'locations' ? { role: role.trim() || undefined, cohort: placeKindNow === 'school' && /^\d{4}$/.test(cohort.trim()) ? cohort.trim() : undefined } : {}),
+      ...(lane.kind === 'locations' ? { role: roleNow || undefined, cohort: placeKindNow === 'school' && /^\d{4}$/.test(cohort.trim()) ? cohort.trim() : undefined } : {}),
       // "Graduated" / "Retired" stays with the end, unless it's now still going
       ...(lane.kind === 'locations' && item.endLabel && e && e !== 'present' ? { endLabel: item.endLabel } : {}),
     };
@@ -196,14 +200,14 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
               onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
             <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
             {otherCat && <span className="muted small">“{existingTag!.name}” is in {tagsLaneName(db, otherCat)}, so it’s drawn there.</span>}
-            {elsewhere && <span className="muted small">{placeNow!.name} is {placeNow!.type ? `a ${placeNow!.type.toLowerCase()}` : 'in another lane'}, so it’s drawn under {elsewhere.name}.</span>}
+            {elsewhere && <span className="muted small">{placeNow!.name} is {placeNow!.type ? `a ${placeNow!.type.toLowerCase()}` : 'in another lane'}{roleNow ? ` and the role is ${roleNow}` : ''}, so it’s drawn under {elsewhere.name}.</span>}
           </label>
         )}
         {lane.kind === 'locations' && (
           <div className="field full stint-fields">
             <span>Role there{placeKindNow === 'area' || placeKindNow === 'neighborhood' ? ' (optional)' : ''} {placeNow && <a className="small" href={`#/place/${placeNow.id}`} onClick={onClose}>· open {placeNow.name} →</a>}</span>
             <div className="row wrap">
-              <input value={role} list={`${listId}-roles`} placeholder={`e.g. ${roleOptions.slice(0, 2).join(', ')}`} onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+              <input value={role} list={`${listId}-roles`} placeholder={laneRole || `e.g. ${roleOptions.slice(0, 2).join(', ')}`} onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
               <datalist id={`${listId}-roles`}>{roleOptions.map((r) => <option key={r} value={r} />)}</datalist>
               {placeKindNow === 'school' && (isStudent(role) || cohort) && (
                 <input className="cohort-input" value={cohort} placeholder="Class of" inputMode="numeric" aria-label="Class of"
