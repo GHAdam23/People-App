@@ -448,8 +448,11 @@ export function fromBdayCode(code: string): Pick<Person, 'birthday' | 'birthdayP
 export function typedBday(text: string): string | null {
   const b = text.trim();
   if (!b) return '';
-  const md = b.match(/^(\d{1,2})\/(\d{1,2})$/);
-  if (md && +md[1] <= 12 && +md[2] <= 31) return `--${md[1].padStart(2, '0')}-${md[2].padStart(2, '0')}`;
+  // A day that exists (in some year): not 2/30 or 6/31.
+  const noYear = (m: number, d: number) => (m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(2000, m, 0)).getUTCDate()
+    ? `--${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null);
+  const md = b.match(/^(\d{1,2})[/.-](\d{1,2})$/);
+  if (md && +md[1] <= 12 && +md[2] <= 31) return noYear(+md[1], +md[2]);
   // "June 15" / "15 June": a day without the year.
   const lo = b.toLowerCase();
   const mw = lo.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?$/);
@@ -457,11 +460,18 @@ export function typedBday(text: string): string | null {
   const [mon, day] = mw ? [mw[1], mw[2]] : dw ? [dw[2], dw[1]] : ['', ''];
   if (mon) {
     const m = MONTH_WORDS.indexOf(mon) + 1;
-    if (m && +day >= 1 && +day <= 31) return `--${String(m).padStart(2, '0')}-${day.padStart(2, '0')}`;
+    if (m && +day <= 31) return noYear(m, +day);
   }
   const d = parseLooseDate(b);
   if (!d) return null;
   return bdayCode({ birthday: d.date, birthdayPrecision: d.precision === 'day' ? undefined : d.precision, birthdayApprox: d.approx });
+}
+/** What someone typed as a birthday → a date to store; the same reading as typedBday. */
+export function parseBirthday(text: string): LooseDate | null {
+  const code = typedBday(text);
+  if (!code) return null;
+  const b = fromBdayCode(code);
+  return { date: b.birthday, precision: b.birthdayPrecision || 'day', approx: !!b.birthdayApprox };
 }
 /** A code → what you'd type back: 6/15/1980, 6/15, 6/2020, 1980, ~1980. */
 export function bdayCodeText(code: string): string {
@@ -478,6 +488,7 @@ export function bdayCodeText(code: string): string {
 /** The editable text for a stored date (inverse of parseLooseDate). */
 export function formatLooseDate(d: ISODate, precision: DatePrecision = 'day', approx = false): string {
   if (!d) return '';
+  if (d.startsWith('--')) return `${approx ? '~' : ''}${d.slice(2).replace('-', '/')}`; // a birthday without its year
   const [y, m, day] = d.split('-');
   const s = precision === 'year' ? y : precision === 'month' ? `${m}/${y}` : `${m}/${day}/${y}`;
   return approx ? `~${s}` : s;
