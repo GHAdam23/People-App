@@ -574,6 +574,11 @@ Miscellaneous
 - [x] The role (and Class of) under a circle shows without dates too; before, it only appeared once a "From" date was in.
 - [x] "Faculty" added to the role choices at a school.
 
+### Version 3.23 — done (Dec 2026)
+- [x] **Several roles at one circle**, from a person's page: picking a school, workplace or group they're already in adds another role (Staff, then Student). Only the same role twice is refused, with a pointer to "+ another period". A role left blank is taken as the usual one there (Student at a school); the blank one they already had is named the same way.
+- [x] Under Circles & tags, a circle has a row in each lane its roles belong to (Staff under Employment, Student under Education). × takes off that row only; "+ another period" keeps the row's role.
+- [x] Fixed: the clean-up on load kept only one undated entry per circle, so a second role without dates was lost. It now only merges entries with the same role (or none). Adding someone from the circle's page, and merging two entries, keep other roles too.
+
 
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

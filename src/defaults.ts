@@ -407,6 +407,7 @@ function foldNamed(db: Database): Database {
  * a dated one there (its role / note move over if the dated one has none), or two entries with the
  * same dates and role. One is kept.
  */
+const sameRole = (a?: string, b?: string) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
 export function dedupeStints(timeline: TimelineItem[]): TimelineItem[] {
   const by = new Map<string, TimelineItem[]>();
   for (const t of timeline) if (t.placeId) by.set(`${t.personId}|${t.placeId}`, [...(by.get(`${t.personId}|${t.placeId}`) || []), t]);
@@ -418,15 +419,17 @@ export function dedupeStints(timeline: TimelineItem[]): TimelineItem[] {
     const undated = list.filter((t) => !t.start);
     if (dated.length) {
       for (const u of undated) {
+        // A role of its own ("Staff", beside a dated "Student") is a second role, not a leftover (v3.23).
+        const d = u.role?.trim() ? dated.find((x) => sameRole(x.role, u.role)) : dated[0];
+        if (!d) continue;
         drop.add(u.id);
-        const d = dated.find((x) => !x.role && u.role) || dated[0];
         const p = { ...(patch.get(d.id) || {}) };
-        if (u.role && !d.role && !p.role) p.role = u.role;
         if (u.note && !d.note && !p.note) p.note = u.note;
         if (u.cohort && !d.cohort && !p.cohort) p.cohort = u.cohort;
         patch.set(d.id, p);
       }
-    } else undated.slice(1).forEach((u) => drop.add(u.id));
+    }
+    undated.forEach((u, i) => { if (undated.slice(0, i).some((x) => sameRole(x.role, u.role))) drop.add(u.id); });
     const seen = new Map<string, TimelineItem>();
     for (const d of dated) {
       const k = [d.start, d.end, (d.role || '').toLowerCase(), d.cohort || ''].join('|');

@@ -1,7 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { birthStart, parseKin, withLinkedPets, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
-import { CIRCLE_LANES, type CircleLane, KIND_OF_LANE, setPlaceTypeKinds, fillK12Cohorts, guessPlaceType, hasClassOf, isAreaPlace, laneOfKind, laneOfPlace, laneOfStint, isK12, isStudent, placeKind, splitCity } from './places';
+import { CIRCLE_LANES, type CircleLane, KIND_OF_LANE, setPlaceTypeKinds, fillK12Cohorts, guessPlaceType, hasClassOf, isAreaPlace, laneOfKind, laneOfPlace, laneOfStint, isK12, isStudent, placeKind, roleHeld, splitCity } from './places';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { bdayCode, dedupeDetails, fromBdayCode, nowStamp, uid } from './util';
 
@@ -624,32 +624,39 @@ export function deletePlace(id: string) {
  * A circle in someone's list (undated until dates are typed). A new one gets a type that fits the
  * lane it was added under: its name's guess if that's the same lane, else the lane's own type.
  */
-export function addPersonPlace(personId: string, name: string, lane?: CircleLane, role = ''): string {
+export function addPersonPlace(personId: string, name: string, lane?: CircleLane, role = ''): { placeId: string; entryId: string } | null {
   const n = name.trim();
-  if (!n) return '';
+  if (!n) return null;
+  let entryId = '';
   const guess = guessPlaceType(n, getDB().placeTypes || []);
   const want = CIRCLE_LANES.find((l) => l.id === lane);
   const place = getDB().places.find((p) => p.name.toLowerCase() === n.toLowerCase())
     || addPlaceOfType(n, want && (!guess || laneOfKind(placeKind(guess)) !== want.id) ? want.type : guess || undefined);
   update((db) => {
-    // Already there in this lane: nothing to add. (A student who also worked there gets a second entry.)
+    // Already there in this lane (or, when a role is given, in that role): nothing to add. Someone can
+    // hold several roles at one circle, each its own entry (v3.23).
     const theirRole = role.trim() || roleForLane(place, lane);
-    const target = role.trim() ? laneOfStint(place, theirRole) : lane || laneOfPlace(place);
-    if (db.timeline.some((t) => t.personId === personId && t.placeId === place.id && laneOfStint(place, t.role) === target)) return db;
+    const target = lane || laneOfPlace(place);
+    const mine = db.timeline.filter((t) => t.personId === personId && t.placeId === place.id);
+    const same = mine.find((t) => (role.trim() ? roleHeld(place, t).toLowerCase() === role.trim().toLowerCase() : laneOfStint(place, t.role) === target));
+    if (same) { entryId = same.id; return db; }
+    entryId = uid();
     return {
       ...db,
-      timeline: [...db.timeline, { id: uid(), personId, laneId: 'lane-locations', start: '', end: '', placeId: place.id, note: '', ...(theirRole ? { role: theirRole } : {}) }],
+      // An entry with no role gets the one it stood for (Student, Employee…), so the two stay apart.
+      timeline: [...db.timeline.map((t) => (theirRole && mine.includes(t) && !t.role?.trim() ? { ...t, role: roleHeld(place, t) } : t)),
+        { id: entryId, personId, laneId: 'lane-locations', start: '', end: '', placeId: place.id, note: '', ...(theirRole ? { role: theirRole } : {}) }],
       people: touch(db, personId),
     };
   });
-  return place.id;
+  return { placeId: place.id, entryId };
 }
 
-/** Remove every period of a location from one person. */
-export function removePersonPlace(personId: string, placeId: string): TimelineItem[] {
+/** Remove a circle from one person: every entry there, or only those given (one of their roles). */
+export function removePersonPlace(personId: string, placeId: string, only?: string[]): TimelineItem[] {
   let removed: TimelineItem[] = [];
   update((db) => {
-    removed = db.timeline.filter((t) => t.personId === personId && t.placeId === placeId);
+    removed = db.timeline.filter((t) => t.personId === personId && t.placeId === placeId && (!only || only.includes(t.id)));
     const ids = removed.map((t) => t.id);
     return { ...db, timeline: db.timeline.filter((t) => !ids.includes(t.id)), people: touch(db, personId), deleted: markDeleted(db, ids) };
   });
@@ -873,7 +880,7 @@ export function mergePeople(keepId: string, dropId: string, choose: Partial<Pers
     const removed: string[] = [dropId];
 
     // Timeline: everything moves over; exact repeats (and an undated copy of a tag already there) go.
-    const key = (t: TimelineItem) => [t.laneId, t.start, t.end, t.tagId, t.placeId, t.eventType, t.text].join('|');
+    const key = (t: TimelineItem) => [t.laneId, t.start, t.end, t.tagId, t.placeId, t.role, t.eventType, t.text].join('|');
     const keepItems = db.timeline.filter((t) => t.personId === keepId);
     const seen = new Set(keepItems.map(key));
     const keepTags = new Set(keepItems.filter((t) => t.tagId).map((t) => t.tagId));
@@ -1171,8 +1178,9 @@ export function addPeopleAtPlace(placeId: string, rows: StintRow[]): string[] {
       });
     }
     // An existing person's undated entry at this place gives way to the new one.
-    const fresh = new Set(timeline.map((t) => t.personId));
-    const dropped = db.timeline.filter((t) => t.placeId === placeId && !t.start && fresh.has(t.personId)).map((t) => t.id);
+    // (not one for a different role: that's a second role there).
+    const dropped = db.timeline.filter((t) => t.placeId === placeId && !t.start && timeline.some((n) => n.personId === t.personId
+      && (!t.role || !n.role || t.role.toLowerCase() === n.role.toLowerCase()))).map((t) => t.id);
     const next = {
       ...db,
       people: [...touch(db, ...ids.filter((id) => !created.includes(id))), ...people],
