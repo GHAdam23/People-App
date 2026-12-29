@@ -1,6 +1,6 @@
 import type { DatePrecision, ISODate, Lane, Person, Place, PreviousName, PreviousNameKind, Tag, TimelineItem } from './types';
 import { parseKin } from './kinship';
-import { laneOfPlace } from './places';
+import { laneOfStint } from './places';
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -602,7 +602,7 @@ export function dueText(dueIn: number): string {
 export function laneOfItem(db: { lanes: Lane[]; tags: Tag[]; places?: Place[] }, it: TimelineItem): string {
   if (it.placeId) {
     const place = db.places?.find((p) => p.id === it.placeId);
-    const lane = place ? laneOfPlace(place) : it.laneId;
+    const lane = place ? laneOfStint(place, it.role) : it.laneId;
     // A lane removed for good (an old backup): the entry stays on Locations.
     return db.lanes.some((l) => l.id === lane) ? lane : 'lane-locations';
   }

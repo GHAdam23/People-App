@@ -30,8 +30,8 @@ export function placeKind(type?: string): PlaceKind {
 
 /** Roles offered for a kind of place (any other can be typed). */
 export const ROLES: Record<PlaceKind, string[]> = {
-  school: ['Student', 'Teacher', 'Coach', 'Staff'],
-  work: ['Employee', 'Manager', 'Owner', 'Intern', 'Contractor', 'Volunteer'],
+  school: ['Student', 'Teacher', 'Coach', 'Staff', 'Parent'],
+  work: ['Employee', 'Manager', 'Owner', 'Intern', 'Contractor', 'Volunteer', 'Client'],
   team: ['Player', 'Coach', 'Member'],
   neighborhood: ['Resident', 'Owner', 'Renter', 'Landlord'],
   area: ['Resident'],
@@ -143,7 +143,7 @@ export type Connection = {
 const SEARCH_GROUP: Record<string, string> = {
   Classmate: 'classmate', Schoolmate: 'schoolmate', Coworker: 'coworker', Teammate: 'teammate',
   Teacher: 'teacher', Student: 'student', Coach: 'coach', Staff: 'staff', 'Fellow member': 'member',
-  Neighbor: 'neighbor', Landlord: 'landlord', Tenant: 'tenant',
+  Neighbor: 'neighbor', Landlord: 'landlord', Tenant: 'tenant', Client: 'client',
 };
 
 /** What `b` is to `a` through one pair of entries at the same place, or null if nothing. */
@@ -167,7 +167,12 @@ function connect(place: Place, a: TimelineItem, b: TimelineItem): Omit<Connectio
     else if (sa && !sb) word = /coach/i.test(b.role || '') ? 'Coach' : TEACHING.test(b.role || '') ? 'Teacher' : 'Staff';
     else if (!sa && sb) word = 'Student';
     else word = 'Coworker'; // staff with staff, a student worker with the people they work with
-  } else if (kind === 'work') word = 'Coworker';
+  } else if (kind === 'work') {
+    // A client of a firm, a patient of a clinic (v3.18): the staff serve them; clients aren't anything to each other.
+    const ca = CLIENT.test(a.role || ''), cb = CLIENT.test(b.role || '');
+    if (ca && cb) return null;
+    word = cb ? 'Client' : ca ? 'Staff' : 'Coworker';
+  }
   // A church, club or other group: people on staff together are coworkers (v3.16); members, fellow members.
   else if (kind === 'group' && STAFF.test(a.role || '') && STAFF.test(b.role || '')) word = 'Coworker';
   else if (kind === 'team') word = /coach/i.test(b.role || '') && !/coach/i.test(a.role || '') ? 'Coach' : 'Teammate';
@@ -181,7 +186,7 @@ function connect(place: Place, a: TimelineItem, b: TimelineItem): Omit<Connectio
 /** Roles that mean working somewhere rather than belonging to it. */
 const STAFF = /staff|employee|pastor|priest|minister|chaplain|rabbi|imam|deacon|secretary|admin|director|coordinator|manager|worker|custodian|janitor|organist|music director|youth leader|bookkeeper|receptionist|teacher|clerk/i;
 
-const RANK = ['Classmate', 'Teacher', 'Coach', 'Teammate', 'Coworker', 'Neighbor', 'Landlord', 'Tenant', 'Schoolmate', 'Student', 'Staff', 'Fellow member'];
+const RANK = ['Classmate', 'Teacher', 'Coach', 'Teammate', 'Coworker', 'Client', 'Neighbor', 'Landlord', 'Tenant', 'Schoolmate', 'Student', 'Staff', 'Fellow member'];
 
 /**
  * How two people were connected at each place. Someone can hold two roles at one place (a student
@@ -278,7 +283,7 @@ export type ConnectionQuery = { word: string; when: 'any' | 'current' | 'past'; 
 const Q_WORDS: Record<string, string> = {
   classmate: 'classmate', schoolmate: 'schoolmate', coworker: 'coworker', 'co-worker': 'coworker', colleague: 'coworker',
   teammate: 'teammate', teacher: 'teacher', coach: 'coach', student: 'student', staff: 'staff', member: 'member', 'fellow member': 'member',
-  neighbor: 'neighbor', neighbour: 'neighbor', landlord: 'landlord', tenant: 'tenant',
+  neighbor: 'neighbor', neighbour: 'neighbor', landlord: 'landlord', tenant: 'tenant', client: 'client', customer: 'client', patient: 'client',
 };
 /** `extended`: also students / staff / members (for "Sarah's students", where it can't mean a role). */
 export function parseConnectionQuery(text: string, extended = false): { q: ConnectionQuery | null; rest: string } {
@@ -420,6 +425,25 @@ export const laneOfKind = (k: PlaceKind): CircleLane => CIRCLE_LANES.find((l) =>
 /** The lane a place's entries are drawn in. An untyped place that reads like a city is a location; otherwise a group. */
 export const laneOfPlace = (p?: { name: string; type?: string }): CircleLane =>
   !p ? 'lane-groups' : !p.type && isAreaPlace(p) ? 'lane-locations' : laneOfKind(placeKind(p.type));
+/** Someone served by a place rather than part of it: a client of a firm, a patient of a clinic. */
+export const CLIENT = /client|customer|patient|patron|guest|vendor|supplier|donor|subscriber/i;
+/** Working somewhere: staff at a school, a church, a club (and anyone teaching or coaching there). */
+export const isStaffRole = (role?: string) => !!role?.trim() && !CLIENT.test(role) && (STAFF.test(role) || TEACHING.test(role) || /teach|assistant|\bta\b|professor|instructor|tutor|dean|faculty|principal|nurse|counsel|librar|aide|\bpara|cook|driver|intern|volunteer coordinator/i.test(role));
+
+/**
+ * The lane one entry at a circle goes in (v3.18): the circle's type, unless the role says otherwise.
+ * A teacher at a school, or staff at a church, is working there → Employment. A client or patient
+ * of a workplace, or a parent at a school, belongs to it without working there → Groups.
+ */
+export function laneOfStint(place: { name: string; type?: string } | undefined, role?: string): CircleLane {
+  const base = laneOfPlace(place);
+  if (!place || !role?.trim() || base === 'lane-locations') return base;
+  if (CLIENT.test(role)) return base === 'lane-employment' || base === 'lane-education' ? 'lane-groups' : base;
+  if (base === 'lane-education') return !isStudent(role) && isStaffRole(role) ? 'lane-employment' : !isStudent(role) && /parent|guardian|pta|pto|booster/i.test(role) ? 'lane-groups' : base;
+  if (base === 'lane-groups' && placeKind(place.type) === 'group' && isStaffRole(role) && !/^(member|leader|volunteer)$/i.test(role.trim())) return 'lane-employment';
+  return base;
+}
+
 /** The kind each lane's choice in Tags & types stands for. */
 export const KIND_OF_LANE: Record<CircleLane, PlaceKind> = { 'lane-locations': 'area', 'lane-education': 'school', 'lane-employment': 'work', 'lane-groups': 'group' };
 export const CIRCLE_ICON: Record<string, string> = { 'lane-locations': '📍', 'lane-education': '🎓', 'lane-employment': '💼', 'lane-groups': '👥' };

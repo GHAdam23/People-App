@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  applyReview, buildReview, canPickContacts, findMatch, matchReason, contactStatus, csvToPeople, pickPhoneContacts, reviewFields,
+  applyReview, buildReview, canPickContacts, findMatch, hasFiling, matchReason, contactStatus, csvToPeople, pickPhoneContacts, reviewFields,
   type ContactStatus, type ReviewContact,
 } from '../contactsImport';
 import { undo, useDB } from '../store';
@@ -39,6 +39,7 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState<ContactStatus | 'all'>('all');
+  const fileList = useId();
 
   const load = async (get: () => Promise<{ people: Person[]; note: string }>, label: string) => {
     setBusy(true); setNote('');
@@ -92,7 +93,7 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
     return n;
   }, [contacts]);
   const willAdd = contacts?.filter((c) => c.include && !c.matchId).length || 0;
-  const willUpdate = contacts?.filter((c) => c.include && c.matchId && c.fields.some((f) => f.checked && f.status !== 'same')).length || 0;
+  const willUpdate = contacts?.filter((c) => c.include && c.matchId && (hasFiling(c) || c.fields.some((f) => f.checked && f.status !== 'same'))).length || 0;
 
   const save = () => {
     if (!contacts) return;
@@ -161,6 +162,9 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
             <button className="small" onClick={() => setContacts((cs) => cs!.map((c) => ({ ...c, include: contactStatus(c) !== 'duplicate' })))}>Tick all</button>
             <button className="small" onClick={() => setContacts((cs) => cs!.map((c) => ({ ...c, include: false })))}>Untick all</button>
           </div>
+          <datalist id={fileList}>
+            {[...db.tags.map((t) => t.name), ...db.places.map((p) => p.name)].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((n) => <option key={n} value={n} />)}
+          </datalist>
           <div className="ci-grid">
             {shown.map((c) => {
               const st = contactStatus(c);
@@ -254,6 +258,7 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
                       </tbody>
                     </table>
                   )}
+                  {c.include && <FileBox c={c} list={fileList} onChange={(patch) => setContact(c.key, (x) => ({ ...x, ...patch }))} />}
                 </div>
               );
             })}
@@ -262,6 +267,49 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
         </div>
       )}
     </Modal>
+  );
+}
+
+/**
+ * File someone as they come in (v3.18): tags — or circles, by typing a circle's name — and a note.
+ * Enter or a comma adds a chip; the last comma-less word is added on save too.
+ */
+function FileBox({ c, list, onChange }: { c: ReviewContact; list: string; onChange: (patch: Partial<ReviewContact>) => void }) {
+  const db = useDB();
+  const [text, setText] = useState('');
+  const [noteOpen, setNoteOpen] = useState(!!c.myNote);
+  const file = c.file || [];
+  const push = (raw: string) => {
+    const n = raw.trim().replace(/,$/, '').trim();
+    if (!n || file.some((x) => x.toLowerCase() === n.toLowerCase())) { setText(''); return; }
+    onChange({ file: [...file, n] }); setText('');
+  };
+  const isCircle = (n: string) => db.places.some((p) => p.name.trim().toLowerCase() === n.toLowerCase());
+  return (
+    <div className="ci-file">
+      <div className="ci-file-row">
+        <span className="ci-file-label">Tags</span>
+        <span className="ci-chips">
+          {file.map((n) => (
+            <span key={n} className={`chip ci-chip ${isCircle(n) ? 'is-circle' : ''}`} title={isCircle(n) ? 'A circle: they’ll be added to it' : 'A tag'}>
+              {isCircle(n) ? '◎ ' : ''}{n}
+              <button type="button" className="icon" aria-label={`Remove ${n}`} onClick={() => onChange({ file: file.filter((x) => x !== n) })}>×</button>
+            </span>
+          ))}
+          <input value={text} list={list} placeholder={file.length ? 'another…' : 'Add a tag or circle…'} aria-label={`Tags for ${displayName(c.incoming)}`}
+            onChange={(e) => { const v = e.target.value; if (v.endsWith(',')) push(v); else setText(v); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); push(text); } if (e.key === 'Backspace' && !text && file.length) onChange({ file: file.slice(0, -1) }); }}
+            onBlur={() => text.trim() && push(text)} />
+        </span>
+      </div>
+      {noteOpen ? (
+        <div className="ci-file-row">
+          <span className="ci-file-label">Note</span>
+          <textarea rows={2} value={c.myNote || ''} placeholder="How you know them, what to remember…" aria-label={`Note for ${displayName(c.incoming)}`}
+            onChange={(e) => onChange({ myNote: e.target.value })} />
+        </div>
+      ) : <button type="button" className="link small ci-add-note" onClick={() => setNoteOpen(true)}>+ Note</button>}
+    </div>
   );
 }
 

@@ -1847,3 +1847,15 @@ input.placeholder-word { color: var(--muted); font-style: italic; background: va
 .link-label.placeholder-word, .placeholder-word-text { color: var(--muted); font-style: italic; }
 /* v3.17: a circle's name is typed straight into in edit mode */
 input.place-name-input { font: inherit; font-size: 1.6rem; font-weight: 800; flex: 1 1 260px; min-width: 0; max-width: 560px; padding: 4px 10px; }
+
+/* v3.18: file contacts as they come in — tags (or circles) and a note on each card */
+.ci-file { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.ci-file-row { display: flex; gap: 8px; align-items: flex-start; }
+.ci-file-label { font-size: 0.75rem; font-weight: 700; color: var(--muted); min-width: 34px; padding-top: 6px; }
+.ci-chips { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 32px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.ci-chips input { flex: 1 1 110px; border: none; background: transparent; padding: 3px 2px; min-width: 90px; box-shadow: none; outline: none; }
+.ci-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border-radius: 999px; font-size: 0.8rem; background: var(--accent-soft); color: var(--text); }
+.ci-chip.is-circle { background: color-mix(in srgb, #3a9d5d 16%, var(--panel)); }
+.ci-chip .icon { padding: 0 4px; font-size: 0.9rem; line-height: 1; }
+.ci-file textarea { flex: 1; min-height: 46px; }
+.ci-add-note { align-self: flex-start; }

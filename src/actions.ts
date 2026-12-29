@@ -1,7 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
 import { birthStart, withLinkedPets, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
-import { CIRCLE_LANES, type CircleLane, KIND_OF_LANE, setPlaceTypeKinds, fillK12Cohorts, guessPlaceType, isAreaPlace, laneOfKind, isK12, isStudent, placeKind, splitCity } from './places';
+import { CIRCLE_LANES, type CircleLane, KIND_OF_LANE, setPlaceTypeKinds, fillK12Cohorts, guessPlaceType, isAreaPlace, laneOfKind, laneOfPlace, laneOfStint, isK12, isStudent, placeKind, splitCity } from './places';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { bdayCode, dedupeDetails, fromBdayCode, nowStamp, uid } from './util';
 
@@ -602,10 +602,12 @@ export function addPersonPlace(personId: string, name: string, lane?: CircleLane
   const place = getDB().places.find((p) => p.name.toLowerCase() === n.toLowerCase())
     || addPlaceOfType(n, want && (!guess || laneOfKind(placeKind(guess)) !== want.id) ? want.type : guess || undefined);
   update((db) => {
-    if (db.timeline.some((t) => t.personId === personId && t.placeId === place.id)) return db;
+    // Already there in this lane: nothing to add. (A student who also worked there gets a second entry.)
+    const target = lane || laneOfPlace(place);
+    if (db.timeline.some((t) => t.personId === personId && t.placeId === place.id && laneOfStint(place, t.role) === target)) return db;
     return {
       ...db,
-      timeline: [...db.timeline, { id: uid(), personId, laneId: 'lane-locations', start: '', end: '', placeId: place.id, note: '' }],
+      timeline: [...db.timeline, { id: uid(), personId, laneId: 'lane-locations', start: '', end: '', placeId: place.id, note: '', ...(roleForLane(place, lane) ? { role: roleForLane(place, lane) } : {}) }],
       people: touch(db, personId),
     };
   });
@@ -1360,4 +1362,17 @@ function familyOf(db: Database, id: string): Set<string> {
     }
   }
   return out;
+}
+
+/**
+ * A circle added under a lane its type doesn't belong to (v3.18): the role that puts it there.
+ * A school or church under Employment → Staff; a workplace under Groups → Client; a school under Groups → Parent.
+ */
+export function roleForLane(place: Place, lane?: CircleLane): string | undefined {
+  if (!lane || laneOfPlace(place) === lane) return undefined;
+  const kind = placeKind(place.type);
+  if (lane === 'lane-employment' && (kind === 'school' || kind === 'group')) return 'Staff';
+  if (lane === 'lane-groups' && kind === 'work') return 'Client';
+  if (lane === 'lane-groups' && kind === 'school') return 'Parent';
+  return undefined;
 }
