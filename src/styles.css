@@ -1860,3 +1860,20 @@ input.place-name-input { font: inherit; font-size: 1.6rem; font-weight: 800; fle
 .ci-file textarea { flex: 1; min-height: 46px; }
 .ci-add-note { align-self: flex-start; }
 .ci-chip-as { font-size: 0.72rem; padding: 0 2px; margin-left: 4px; height: 20px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); max-width: 110px; }
+
+/* v3.20: compare & merge — two cards side by side, like the contacts import */
+.merge-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+@media (max-width: 720px) { .merge-compare { grid-template-columns: 1fr; } }
+.merge-card { --st: var(--accent); }
+.merge-card + .merge-card { --st: #8a5cc2; }
+.merge-intro .lg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin: 0 2px; }
+.merge-fields tr.f-conflict { cursor: pointer; }
+.merge-fields tr.f-conflict.not-chosen .ci-inc { text-decoration: line-through; opacity: 0.55; }
+.merge-fields tr.f-conflict.chosen .ci-inc { font-weight: 700; }
+.merge-fields tr.f-empty th { opacity: 0.6; }
+.merge-item { line-height: 1.5; }
+.merge-item.is-new .ci-inc { background: color-mix(in srgb, var(--green) 18%, transparent); border-radius: 4px; padding: 0 3px; }
+.merge-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.merge-chips .ci-chip { padding: 1px 8px; }
+.merge-chips .ci-chip.is-new { background: color-mix(in srgb, var(--green) 22%, var(--panel)); }
+.merge-notes { white-space: pre-wrap; display: block; max-height: 7.5em; overflow: auto; font-size: 0.85rem; }
