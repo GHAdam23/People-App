@@ -1,12 +1,18 @@
 import { useState } from 'react';
 import { mergePeople } from '../actions';
 import { undo, useDB } from '../store';
-import type { Person, PreviousName, PreviousNameKind } from '../types';
-import { displayName, findDuplicates, fmtBirthday, fmtDate, PREVIOUS_NAME_KINDS, uid } from '../util';
-import { PersonPicker } from './Relationships';
+import type { LabeledValue, Person, PreviousName, PreviousNameKind } from '../types';
+import { detailKey, displayName, findDuplicates, fmtBirthday, fmtDate, PREVIOUS_NAME_KINDS, uid } from '../util';
+import { linksFor, PersonPicker } from './Relationships';
 import { Avatar, Modal, showToast } from './ui';
 
 type Choice = 'this' | 'other';
+
+/** Lists that are combined: each value shows whether the other entry has it too. */
+const LISTS: { key: 'phones' | 'emails' | 'addresses' | 'links' | 'favorites' | 'customFields'; label: string }[] = [
+  { key: 'phones', label: 'Phones' }, { key: 'emails', label: 'Emails' }, { key: 'addresses', label: 'Addresses' },
+  { key: 'links', label: 'Web links' }, { key: 'favorites', label: 'Favorites' }, { key: 'customFields', label: 'Details' },
+];
 
 /** Fields where both entries may have a different value: you pick which one stays. */
 const FIELDS: { key: keyof Person; label: string; show?: (p: Person) => string }[] = [
@@ -67,10 +73,10 @@ export function MergeDialog({ person, otherId: initialOther = '', onClose, onMer
   const finalLast = String(chosenValue('lastName') || person.lastName || other.lastName);
   const lostName = [person, other].map((p) => ({ first: p.firstName, last: p.lastName }))
     .find((n) => n.last && (n.last !== finalLast || (n.first && n.first !== finalFirst)));
-  const counts = {
-    items: db.timeline.filter((t) => t.personId === other.id).length,
-    links: new Set(db.relationships.filter((r) => r.fromId === other.id || r.toId === other.id).map((r) => r.pairId)).size,
-  };
+  /** names of a person's tags and circles, A–Z */
+  const circlesOf = (id: string) => [...new Set(db.timeline.filter((t) => t.personId === id).map((t) =>
+    (t.tagId ? db.tags.find((x) => x.id === t.tagId)?.name : t.placeId ? db.places.find((x) => x.id === t.placeId)?.name : '') || '').filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   const keepSelf = other.id === db.selfId; // your own entry keeps its place as "you"
   const merge = () => {
     const keepId = keepSelf ? other.id : person.id;
@@ -87,7 +93,7 @@ export function MergeDialog({ person, otherId: initialOther = '', onClose, onMer
   const nameOf = (p: Person) => (p.id === db.selfId ? `${displayName(p)} (you)` : displayName(p));
 
   return (
-    <Modal title="Merge two entries" wide onClose={onClose} footer={
+    <Modal title="Compare & merge" wide className="merge-modal" onClose={onClose} footer={
       <>
         <button onClick={() => setOtherId('')}>← Pick a different entry</button>
         <span className="spacer" />
@@ -95,37 +101,121 @@ export function MergeDialog({ person, otherId: initialOther = '', onClose, onMer
         <button className="primary" onClick={merge}>Merge into one</button>
       </>
     }>
-      <div className="merge-pair">
-        <div><Avatar person={person} size={40} /> <strong>{nameOf(person)}</strong><span className="muted small">added {fmtDate(person.createdAt.slice(0, 10))}</span></div>
-        <span className="merge-plus">+</span>
-        <div><Avatar person={other} size={40} /> <strong>{nameOf(other)}</strong><span className="muted small">added {fmtDate(other.createdAt.slice(0, 10))}</span></div>
-      </div>
-      <p className="muted small">
-        Phones, emails, addresses, links, favorites, details, notes, files, tags and timeline entries from both are kept.
-        {` ${other.firstName || 'The other entry'}’s ${counts.items} timeline entr${counts.items === 1 ? 'y' : 'ies'} and ${counts.links} link${counts.links === 1 ? '' : 's'} move over.`}
+      <p className="muted small merge-intro">
+        Everything from both is kept — phones, emails, addresses, links, favorites, notes, files, tags, circles, timeline and links to people.
+        Where both have a <span className="lg lg-conflict" /> different value, click the one to keep. <span className="lg lg-new" /> Only on one side: it comes along.
       </p>
-      {conflicts.length > 0 && (
-        <>
-          <h4>Where they differ, keep…</h4>
-          <table className="merge-table">
-            <tbody>
-              {conflicts.map((f) => (
-                <tr key={f.key}>
-                  <th>{f.label}</th>
-                  {([['this', person], ['other', other]] as [Choice, Person][]).map(([c, p]) => (
-                    <td key={c}>
-                      <label className="check">
-                        <input type="radio" name={`m-${f.key}`} checked={pick(f.key) === c} onChange={() => setChoices({ ...choices, [f.key]: c })} />
-                        {f.key === 'photo' ? <Avatar person={p} size={32} /> : (f.show ? f.show(p) : String(p[f.key]))}
-                      </label>
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+      <div className="merge-compare">
+        {([['this', person], ['other', other]] as [Choice, Person][]).map(([side, p]) => {
+          const o = side === 'this' ? other : person;
+          return (
+            <div key={side} className="ci-card merge-card">
+              <div className="ci-card-head">
+                <Avatar person={p} size={40} />
+                <div className="ci-name">
+                  <b>{nameOf(p)}</b>
+                  <span className="muted small">added {fmtDate(p.createdAt.slice(0, 10))}{p.updatedAt ? ` · changed ${fmtDate(p.updatedAt.slice(0, 10))}` : ''}</span>
+                </div>
+              </div>
+              <table className="ci-fields merge-fields">
+                <tbody>
+                  {FIELDS.filter((f) => p[f.key] || o[f.key]).map((f) => {
+                    const mine = p[f.key], theirs = o[f.key];
+                    const conflict = !!mine && !!theirs && mine !== theirs;
+                    const st = !mine ? 'empty' : conflict ? 'conflict' : !theirs ? 'new' : 'same';
+                    const chosen = conflict && pick(f.key) === side;
+                    return (
+                      <tr key={f.key} className={`f-${st} ${conflict ? (chosen ? 'chosen' : 'not-chosen') : ''}`}
+                        onClick={conflict ? () => setChoices({ ...choices, [f.key]: side }) : undefined}>
+                        <td className="ci-check">
+                          {conflict ? <input type="radio" name={`m-${f.key}`} checked={chosen} onChange={() => setChoices({ ...choices, [f.key]: side })} aria-label={`Keep this ${f.label}`} />
+                            : st === 'same' ? <span className="ci-same" title="The same on both">✓</span> : null}
+                        </td>
+                        <th>{f.label}</th>
+                        <td className="ci-val">
+                          {!mine ? <span className="muted">—</span>
+                            : f.key === 'photo' ? <Avatar person={p} size={32} />
+                            : <span className="ci-inc">{f.show ? f.show(p) : String(mine)}</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {LISTS.map(({ key, label }) => {
+                    const mine = (p[key] as LabeledValue[] | undefined) || [];
+                    const theirs = (o[key] as LabeledValue[] | undefined) || [];
+                    if (!mine.length && !theirs.length) return null;
+                    const k = (v: LabeledValue) => (key === 'favorites' || key === 'customFields' ? `${v.label}|${v.value}`.toLowerCase().trim() : detailKey(key, v.value));
+                    const shared = new Set(theirs.map(k));
+                    return (
+                      <tr key={key} className="merge-list-row">
+                        <td className="ci-check" />
+                        <th>{label}</th>
+                        <td className="ci-val">
+                          {!mine.length ? <span className="muted">—</span> : mine.map((v) => (
+                            <div key={v.id} className={`merge-item ${shared.has(k(v)) ? 'is-same' : 'is-new'}`} title={shared.has(k(v)) ? 'On both' : 'Only here — it comes along'}>
+                              {shared.has(k(v)) && <span className="ci-same">✓ </span>}
+                              {v.label && <span className="muted small">{v.label} · </span>}<span className="ci-inc">{v.value}</span>
+                            </div>
+                          ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {(() => {
+                    const mine = circlesOf(p.id), theirs = new Set(circlesOf(o.id));
+                    return mine.length || theirs.size ? (
+                      <tr className="merge-list-row">
+                        <td className="ci-check" />
+                        <th>Tags &amp; circles</th>
+                        <td className="ci-val">
+                          {!mine.length ? <span className="muted">—</span> : <span className="merge-chips">{mine.map((n) => <span key={n} className={`chip ci-chip ${theirs.has(n) ? '' : 'is-new'}`}>{n}</span>)}</span>}
+                        </td>
+                      </tr>
+                    ) : null;
+                  })()}
+                  {(() => {
+                    const mine = linksFor(db, p.id).filter((l) => l.other.id !== o.id);
+                    const theirs = new Set(linksFor(db, o.id).map((l) => l.other.id));
+                    return mine.length || theirs.size ? (
+                      <tr className="merge-list-row">
+                        <td className="ci-check" />
+                        <th>Linked to</th>
+                        <td className="ci-val">
+                          {!mine.length ? <span className="muted">—</span> : mine.map((l) => (
+                            <div key={l.rel.id} className={`merge-item ${theirs.has(l.other.id) ? 'is-same' : 'is-new'}`}>
+                              <span className="muted small">{l.label} · </span><span className="ci-inc">{displayName(l.other)}</span>
+                            </div>
+                          ))}
+                        </td>
+                      </tr>
+                    ) : null;
+                  })()}
+                  {(() => {
+                    const n = db.timeline.filter((t) => t.personId === p.id && !t.tagId && !t.placeId).length;
+                    return n || p.placeMet ? (
+                      <tr className="merge-list-row">
+                        <td className="ci-check" />
+                        <th>Timeline</th>
+                        <td className="ci-val">
+                          {n ? <span className="ci-inc">{n} entr{n === 1 ? 'y' : 'ies'}</span> : <span className="muted">—</span>}
+                          {p.placeMet && <div className="muted small">met at {p.placeMet}</div>}
+                        </td>
+                      </tr>
+                    ) : null;
+                  })()}
+                  {p.notes.trim() && (
+                    <tr className="merge-list-row">
+                      <td className="ci-check" />
+                      <th>Notes</th>
+                      <td className="ci-val"><span className="merge-notes">{p.notes.trim()}</span></td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          );
+        })}
+      </div>
       {lostName && (
         <div className="merge-name row wrap">
           <label className="check">
