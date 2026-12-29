@@ -624,7 +624,7 @@ export function deletePlace(id: string) {
  * A circle in someone's list (undated until dates are typed). A new one gets a type that fits the
  * lane it was added under: its name's guess if that's the same lane, else the lane's own type.
  */
-export function addPersonPlace(personId: string, name: string, lane?: CircleLane): string {
+export function addPersonPlace(personId: string, name: string, lane?: CircleLane, role = ''): string {
   const n = name.trim();
   if (!n) return '';
   const guess = guessPlaceType(n, getDB().placeTypes || []);
@@ -633,11 +633,12 @@ export function addPersonPlace(personId: string, name: string, lane?: CircleLane
     || addPlaceOfType(n, want && (!guess || laneOfKind(placeKind(guess)) !== want.id) ? want.type : guess || undefined);
   update((db) => {
     // Already there in this lane: nothing to add. (A student who also worked there gets a second entry.)
-    const target = lane || laneOfPlace(place);
+    const theirRole = role.trim() || roleForLane(place, lane);
+    const target = role.trim() ? laneOfStint(place, theirRole) : lane || laneOfPlace(place);
     if (db.timeline.some((t) => t.personId === personId && t.placeId === place.id && laneOfStint(place, t.role) === target)) return db;
     return {
       ...db,
-      timeline: [...db.timeline, { id: uid(), personId, laneId: 'lane-locations', start: '', end: '', placeId: place.id, note: '', ...(roleForLane(place, lane) ? { role: roleForLane(place, lane) } : {}) }],
+      timeline: [...db.timeline, { id: uid(), personId, laneId: 'lane-locations', start: '', end: '', placeId: place.id, note: '', ...(theirRole ? { role: theirRole } : {}) }],
       people: touch(db, personId),
     };
   });

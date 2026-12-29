@@ -1,6 +1,6 @@
 import { birthOrderProblem, byName, fmtBirthday, formatPhone, yearlyBirthday } from '../util';
-import { CIRCLE_ICON, CIRCLE_LANES, connectionsText, hasClassOf, isStudent, laneOfPlace, laneOfStint, placeKind, yourConnections } from '../places';
-import { CohortInput, RoleInput } from './PlaceView';
+import { CIRCLE_ICON, CIRCLE_LANES, connectionsText, hasClassOf, isAreaPlace, isStudent, KIND_OF_LANE, laneOfPlace, laneOfStint, placeKind, yourConnections } from '../places';
+import { CohortInput, RoleInput, RoleList } from './PlaceView';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   addPersonPlace, addPersonTag, patchStint, addPlaceOfType, addTagCategory, deletePerson, removePersonPlace, setLaneHidden, restoreTimelineItems, deleteTimelineItem, removePersonTag, saveTimelineItem, toggleList, updatePerson,
@@ -26,44 +26,23 @@ import { CakeIcon, CIRCLE_COLORS, Timeline } from './Timeline';
 import { BellIcon, FamilyIcon, RingIcon, MailIcon, MeetIcon, PhoneIcon, PinIcon } from './icons';
 import { Avatar, LabeledList, LooseDateInput, Modal, Section, showToast, TextField } from './ui';
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TITLES = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Mx.', 'Dr.', 'Prof.', 'Professor', 'Rev.', 'Pastor', 'Fr.', 'Sr.', 'Hon.', 'Judge', 'Coach', 'Capt.', 'Sgt.'];
 const SUFFIXES = ['Jr.', 'Sr.', 'II', 'III', 'IV', 'PhD', 'MD', 'DDS', 'Esq.', 'RN'];
 
+/** One box for whatever is known: 6/15/1980, 6/15 or June 15 (no year), 6/1980, 1980, ~1980. */
 function BirthdayField({ person, onChange, ageLabel, error }: { person: Person; onChange: (patch: Partial<Person>) => void; ageLabel: string; error?: string }) {
-  const value = person.birthday;
-  const noYear = value.startsWith('--');
-  const [m, d] = noYear ? value.slice(2).split('-').map(Number) : [0, 0];
   return (
     <div className="field">
       <span>Birthday</span>
       <div className="row">
-        {noYear ? (
-          <>
-            <select value={m || ''} onChange={(e) => onChange({ birthday: `--${e.target.value.padStart(2, '0')}-${String(d || 1).padStart(2, '0')}` })}>
-              <option value="">Month</option>
-              {MONTHS.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}
-            </select>
-            <input type="number" min={1} max={31} value={d || ''} placeholder="Day" style={{ width: 70 }}
-              onChange={(e) => onChange({ birthday: `--${String(m || 1).padStart(2, '0')}-${e.target.value.padStart(2, '0')}` })} />
-          </>
-        ) : (
-          // A full date, or only what's known: "6/2005", "2005", "~2005".
-          <LooseDateInput value={value} precision={person.birthdayPrecision} approx={person.birthdayApprox} edge="start"
-            placeholder="6/15/1980, 6/1980 or ~1980" ariaLabel="Birthday"
-            onCommit={(v) => onChange(v
-              ? { birthday: v.date, birthdayPrecision: v.precision === 'day' ? undefined : v.precision, birthdayApprox: v.approx || undefined }
-              : { birthday: '', birthdayPrecision: undefined, birthdayApprox: undefined })} />
-        )}
+        <LooseDateInput value={person.birthday} precision={person.birthdayPrecision} approx={person.birthdayApprox} edge="start" yearOptional
+          placeholder="6/15/1980, 6/15 or 1980" ariaLabel="Birthday"
+          onCommit={(v) => onChange(v
+            ? { birthday: v.date, birthdayPrecision: v.precision === 'day' ? undefined : v.precision, birthdayApprox: v.approx || undefined }
+            : { birthday: '', birthdayPrecision: undefined, birthdayApprox: undefined })} />
         {ageLabel && <span className="age-chip">{ageLabel}</span>}
       </div>
       {error && <p className="small tag-warning">{error}</p>}
-      <label className="check small">
-        <input type="checkbox" checked={noYear} onChange={(e) => {
-          if (e.target.checked) onChange({ birthday: value && !person.birthdayPrecision ? `--${value.slice(5)}` : '--01-01', birthdayPrecision: undefined, birthdayApprox: undefined });
-          else onChange({ birthday: '' });
-        }} /> Year unknown
-      </label>
     </div>
   );
 }
@@ -87,10 +66,11 @@ const filled = (xs: LabeledValue[]) => xs.filter((x) => x.value.trim());
 /** What a row in the Tags list stands for: a tag, or a location (drawn in the Location lane). */
 type TagRef = { kind: 'tag' | 'place'; id: string };
 
-function TagPeriodRow({ personId, tagRef, item, onDone, autoFocus }: {
+function TagPeriodRow({ personId, tagRef, item, undated, onDone, autoFocus }: {
   personId: string;
   tagRef: TagRef;
   item?: TimelineItem; // undefined = a new, not yet saved period
+  undated?: TimelineItem; // the entry without dates that a first period replaces
   onDone?: () => void;
   autoFocus?: boolean;
 }) {
@@ -107,7 +87,7 @@ function TagPeriodRow({ personId, tagRef, item, onDone, autoFocus }: {
       : e ? { end: e.date, endPrecision: e.precision === 'day' ? undefined : e.precision } : { end: 'present' as const, endPrecision: undefined };
     const target = tagRef.kind === 'place' ? { laneId: 'lane-locations', placeId: tagRef.id } : { laneId: 'lane-tags', tagId: tagRef.id };
     // A dated location goes on the Location lane, so bring the lane back if it was removed from this contact.
-    const shownIn = tagRef.kind === 'place' ? laneOfStint(getDB().places.find((p) => p.id === tagRef.id), item?.role) : '';
+    const shownIn = tagRef.kind === 'place' ? laneOfStint(getDB().places.find((p) => p.id === tagRef.id), (item || undated)?.role) : '';
     if (shownIn && getDB().lanes.find((l) => l.id === shownIn)?.hiddenFor?.includes(personId)) setLaneHidden(shownIn, personId, false);
     saveTimelineItem({
       id: item?.id || uid(), personId, ...target, note: item?.note || '', text: item?.text, role: item?.role, cohort: item?.cohort,
@@ -147,7 +127,7 @@ function TagPeriodRow({ personId, tagRef, item, onDone, autoFocus }: {
         <button className="icon" title="Cancel" onClick={onDone}>×</button>
       ) : <span className="icon-space" />}
     </div>
-    {tagRef.kind === 'place' && item && <PlaceRoleFields item={item} />}
+    {tagRef.kind === 'place' && (item || undated) && <PlaceRoleFields item={(item || undated)!} />}
     {focused && (
       <p className="date-hint muted small">
         When did this tag apply? Type as much as you know: a year (<b>2007</b>), a month (<b>6/2007</b>) or a day (<b>6/15/2007</b>).
@@ -169,7 +149,7 @@ function PlaceRoleFields({ item }: { item: TimelineItem }) {
   const db = useDB();
   const place = db.places.find((p) => p.id === item.placeId);
   const kind = placeKind(place?.type);
-  if (kind === 'area') return null;
+  if (kind === 'area' || (place && isAreaPlace(place))) return null;
   return (
     <span className="place-role-fields">
       <RoleInput value={item.role || ''} kind={kind} placeId={item.placeId} onCommit={(role) => patchStint(item.id, { role: role || undefined })} />
@@ -189,6 +169,7 @@ function TagsSection({ person }: { person: Person }) {
   const db = useDB();
   const listId = useId();
   const [text, setText] = useState('');
+  const [role, setRole] = useState(''); // their role at the circle being added
   const [adding, setAdding] = useState(''); // tagId getting an extra period
   const cats = tagCategories(db);
   const [newCat, setNewCat] = useState(''); // category for a brand-new tag
@@ -250,6 +231,10 @@ function TagsSection({ person }: { person: Person }) {
   const intoPlace = asPlace || !!circleNamed;
   const existing = typed ? rows.find((r) => r.name.toLowerCase() === typed.toLowerCase() && (r.ref.kind === 'place') === intoPlace) : undefined;
   const looksLikeDate = !!typed && !existing && isDateText(typed);
+  // Adding a school, workplace or group: ask their role there too (student or faculty?), as on the circle's page.
+  const placeTyped = circleNamed || (asPlace && typed ? db.places.find((p) => p.name.trim().toLowerCase() === typed.toLowerCase()) : undefined);
+  const roleKind = placeTyped?.type ? placeKind(placeTyped.type) : circleLane ? KIND_OF_LANE[circleLane.id] : placeTyped ? placeKind() : undefined;
+  const asksRole = !!roleKind && roleKind !== 'area' && !existing && (!placeTyped || laneOfPlace(placeTyped) !== 'lane-locations');
 
   useEffect(() => {
     if (!fresh) return;
@@ -263,10 +248,11 @@ function TagsSection({ person }: { person: Person }) {
   const add = () => {
     if (!typed || looksLikeDate) return;
     if (existing) { setFresh({ id: rowKey(existing.ref), dup: true }); setText(''); return; }
-    const id = asPlace ? addPersonPlace(person.id, typed, circleLane?.id)
-      : circleNamed ? addPersonPlace(person.id, circleNamed.name)
+    const id = asPlace ? addPersonPlace(person.id, typed, circleLane?.id, asksRole ? role : '')
+      : circleNamed ? addPersonPlace(person.id, circleNamed.name, undefined, asksRole ? role : '')
       : addPersonTag(person.id, typed, newCat || undefined);
     setText('');
+    setRole('');
     if (id) setFresh({ id: rowKey({ kind: intoPlace ? 'place' : 'tag', id }), dup: false });
   };
   const chooseCat = (v: string) => {
@@ -308,7 +294,7 @@ function TagsSection({ person }: { person: Person }) {
                 ...(adding === key ? [null] : [])].map((p, i) =>
                 p === null
                   ? <TagPeriodRow key={i} personId={person.id} tagRef={r.ref} autoFocus onDone={() => setAdding('')} />
-                  : <TagPeriodRow key={i} personId={person.id} tagRef={r.ref} item={p?.start ? p : undefined}
+                  : <TagPeriodRow key={i} personId={person.id} tagRef={r.ref} item={p?.start ? p : undefined} undated={p?.start ? undefined : p}
                       autoFocus={fresh?.id === key && !fresh.dup && !p?.start} />)}
               {r.periods.length > 0 && adding !== key && (
                 <button className="link small another-period" onClick={() => setAdding(key)}>+ another period</button>
@@ -317,7 +303,7 @@ function TagsSection({ person }: { person: Person }) {
           );
         })}
       </ul>
-      <div className="row">
+      <div className={`row ${asksRole ? 'with-role' : ''}`}>
         <input ref={addRef} value={text} list={listId} placeholder={circleLane ? `Add a ${circleLane.one.toLowerCase()}…` : 'Add a tag…'} aria-invalid={!!existing || looksLikeDate}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <datalist id={listId}>{(asPlace ? byName(db.places.filter((p) => laneOfPlace(p) === circleLane?.id || (!!circleLane && !!roleForLane(p, circleLane.id)))).map((p) => p.name) : byName(db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id))).map((t) => t.name))
@@ -340,6 +326,14 @@ function TagsSection({ person }: { person: Person }) {
                 <option value={NEW_CAT}>+ New tag category…</option>
               </optgroup>
             </select>}
+        {asksRole && (
+          <>
+            <input className="role-input" value={role} list={`${listId}-roles`} aria-label="Role" title="Their role there: pick one or type your own"
+              placeholder={(placeTyped && roleForLane(placeTyped, circleLane?.id)) || 'Role'}
+              onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+            <RoleList id={`${listId}-roles`} placeId={placeTyped?.id} kind={roleKind!} />
+          </>
+        )}
         <button onClick={add} disabled={!typed || looksLikeDate}>{existing ? 'Show' : 'Add'}</button>
       </div>
       {existing && (

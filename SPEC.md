@@ -568,6 +568,12 @@ Miscellaneous
 - [x] Adding a school or church under Employment fills the role "Staff"; a workplace under Groups, "Client"; a school under Groups, "Parent". A student who later taught at the same school gets a second entry.
 - [x] Connections at a workplace: staff ↔ client are "Client" / "Staff"; two clients aren't connected. "Client" and "Parent" added to the role choices.
 
+### Version 3.22 — done (Dec 2026)
+- [x] **One birthday box** when editing a person: 6/15 or June 15 (no year) is typed like any other birthday. The "Year unknown" tick with its month list and day box is gone. Read the same way as in the grid (`typedBday`); a day that can't exist (2/30, 6/31) is refused.
+- [x] **Role while adding a circle** on a person's page: picking or typing a school, workplace or group shows a Role box beside it (Student, Teacher, Faculty, Staff… or type one; not for locations). The role decides the lane, so Faculty goes to Employment. Left blank works as before.
+- [x] The role (and Class of) under a circle shows without dates too; before, it only appeared once a "From" date was in.
+- [x] "Faculty" added to the role choices at a school.
+
 
 - [x] Import from phone contacts (vCard `.vcf`) — done in revision 6; review grid + CSV + Android picker in v3
 - [x] Export vCard (v3.1: from a people-list selection)

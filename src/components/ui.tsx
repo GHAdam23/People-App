@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { DatePrecision, LabeledValue, Person } from '../types';
-import { byTyped, formatLooseDate, formatPhone, initials, parseLooseDate, uid, type LooseDate } from '../util';
+import { byTyped, formatLooseDate, formatPhone, initials, parseBirthday, parseLooseDate, uid, type LooseDate } from '../util';
 
 /**
  * A dialog. Escape or a click outside never closes it straight away once you've worked in it
@@ -249,7 +249,10 @@ export function LooseDateInput(props: {
   presentWords?: boolean;
   autoFocus?: boolean;
   ariaLabel?: string;
+  /** a day without its year is fine too (a birthday): 6/15, June 15 */
+  yearOptional?: boolean;
 }) {
+  const examples = props.yearOptional ? '6/15/1980, 6/15, 6/1980 or 1980' : '2007, 06/2007 or 06/15/2007';
   const shown = formatLooseDate(props.value, props.precision, props.approx);
   const [text, setText] = useState(shown);
   const [bad, setBad] = useState(false);
@@ -263,7 +266,7 @@ export function LooseDateInput(props: {
       if (props.value) props.onCommit(null);
       return;
     }
-    const parsed = parseLooseDate(v, props.edge);
+    const parsed = props.yearOptional ? parseBirthday(v) : parseLooseDate(v, props.edge);
     if (!parsed) return setBad(true);
     setBad(false);
     if (parsed.date !== props.value || parsed.precision !== (props.precision || 'day') || parsed.approx !== !!props.approx) props.onCommit(parsed);
@@ -273,19 +276,19 @@ export function LooseDateInput(props: {
   return (
     <span className={`loose-date ${bad ? 'bad' : ''}`}>
       <input value={text} placeholder={props.placeholder ?? 'mm/dd/yyyy'} autoFocus={props.autoFocus} aria-label={props.ariaLabel}
-        aria-invalid={bad} title={bad ? 'Try 2007, 06/2007 or 06/15/2007' : 'A year is enough: 2007, 06/2007 or 06/15/2007 (~2007 or ~06/2007 = about)'}
+        aria-invalid={bad} title={bad ? `Try ${examples}` : props.yearOptional ? 'As much as you know: 6/15/1980, 6/15 or June 15 (no year), 6/1980, 1980 (~1980 = about)' : 'A year is enough: 2007, 06/2007 or 06/15/2007 (~2007 or ~06/2007 = about)'}
         onChange={(e) => { setText(e.target.value); setBad(false); }}
         onBlur={() => commit()}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} />
       <button type="button" className="icon cal-btn" tabIndex={-1} title="Pick a day" onClick={() => {
         const el = picker.current;
         if (!el) return;
-        el.value = props.precision === 'day' || !props.precision ? props.value : '';
+        el.value = (props.precision === 'day' || !props.precision) && !props.value.startsWith('--') ? props.value : '';
         try { el.showPicker(); } catch { el.click(); }
       }}>📅</button>
       <input ref={picker} type="date" className="picker-proxy" tabIndex={-1} aria-hidden="true"
         onChange={(e) => { if (e.target.value) { const t = formatLooseDate(e.target.value); setText(t); commit(t); } }} />
-      {bad && <span className="loose-hint">Try 2007, 06/2007 or 06/15/2007</span>}
+      {bad && <span className="loose-hint">Try {examples}</span>}
     </span>
   );
 }

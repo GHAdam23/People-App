@@ -1889,3 +1889,10 @@ input.place-name-input { font: inherit; font-size: 1.6rem; font-weight: 800; fle
 .ci-met-row { align-items: center; }
 .ci-met-row .ci-file-label { padding-top: 0; }
 .ci-met-row .seg button { padding: 2px 10px; font-size: 0.8rem; }
+
+/* ---- v3.22 ---- */
+/* Adding a circle with a role: the name on its own line, then what it is, the role and Add. */
+.tags-section > .row.with-role { flex-wrap: wrap; }
+.tags-section > .row.with-role > input:first-child { flex: 1 1 100%; }
+/* room for "Try 6/15/1980…" under the birthday */
+.header-edit .form-grid.details { margin-bottom: 16px; }

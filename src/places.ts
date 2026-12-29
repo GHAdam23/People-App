@@ -30,7 +30,7 @@ export function placeKind(type?: string): PlaceKind {
 
 /** Roles offered for a kind of place (any other can be typed). */
 export const ROLES: Record<PlaceKind, string[]> = {
-  school: ['Student', 'Teacher', 'Coach', 'Staff', 'Parent'],
+  school: ['Student', 'Teacher', 'Faculty', 'Staff', 'Coach', 'Parent'],
   work: ['Employee', 'Manager', 'Owner', 'Intern', 'Contractor', 'Volunteer', 'Client'],
   team: ['Player', 'Coach', 'Member'],
   neighborhood: ['Resident', 'Owner', 'Renter', 'Landlord'],
