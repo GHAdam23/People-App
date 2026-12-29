@@ -1877,3 +1877,15 @@ input.place-name-input { font: inherit; font-size: 1.6rem; font-weight: 800; fle
 .merge-chips .ci-chip { padding: 1px 8px; }
 .merge-chips .ci-chip.is-new { background: color-mix(in srgb, var(--green) 22%, var(--panel)); }
 .merge-notes { white-space: pre-wrap; display: block; max-height: 7.5em; overflow: auto; font-size: 0.85rem; }
+
+/* v3.21: linked people rows never overlap — the name gives way (…), the word on the right keeps its room */
+.link-list li > .link-person { display: flex; align-items: center; gap: 6px; }
+.link-list li > .link-person { flex-wrap: wrap; row-gap: 2px; }
+.link-list li > .link-person > span:not(.badge) { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.link-list li > .link-person > .badge { flex-shrink: 0; }
+.link-list li > .rel-label { flex-shrink: 0; max-width: 48%; }
+.link-list li > .rel-label > span:first-child { white-space: nowrap; }
+.link-list li > .rel-label .rel-when { white-space: nowrap; }
+.ci-met-row { align-items: center; }
+.ci-met-row .ci-file-label { padding-top: 0; }
+.ci-met-row .seg button { padding: 2px 10px; font-size: 0.8rem; }

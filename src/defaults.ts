@@ -1,7 +1,7 @@
 import type { Database, Lane, Person, RelationshipType, TimelineItem } from './types';
 import { kinGeneration, kinInverse, kinWord, neutralWord, parseKin, withLinkedPets } from './kinship';
 import { nowStamp, tidyDetails, uid } from './util';
-import { fillK12Cohorts, guessPlaceType, placeKind, setPlaceTypeKinds, splitCity } from './places';
+import { fillK12Cohorts, withoutStrayCohorts, guessPlaceType, placeKind, setPlaceTypeKinds, splitCity } from './places';
 
 export const DEFAULT_EVENT_TYPES = [
   'First met',
@@ -348,7 +348,7 @@ export function normalize(db: Partial<Database>): Database {
   out.unsureSuggestions = db.unsureSuggestions || [];
   out.version = 6;
   // Someone linked as a pet but still marked as a person (added before the link): a pet.
-  return fillK12Cohorts(withLinkedPets(dedupeNamed(out)));
+  return withoutStrayCohorts(fillK12Cohorts(withLinkedPets(dedupeNamed(out))));
 }
 
 /**

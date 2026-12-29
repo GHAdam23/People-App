@@ -386,11 +386,37 @@ export function isK12(place?: { name: string; type?: string }): boolean {
 }
 
 /**
+ * Only high schools, colleges and universities have a "Class of" (v3.21) — not a preschool,
+ * an elementary or a middle school. By name ("Hermantown High", "UMD — University of Minnesota
+ * Duluth") or by type ("High school", "College").
+ */
+export function hasClassOf(place?: { name: string; type?: string }): boolean {
+  if (!place || placeKind(place.type) !== 'school' || isLowerSchool(place)) return false;
+  return /\bhigh\b|\bhs\b|secondary|college|universit/i.test(`${place.type || ''} ${place.name}`);
+}
+/** Clearly before high school: preschool, elementary, middle, junior high… */
+export function isLowerSchool(place: { name: string; type?: string }): boolean {
+  const s = `${place.type || ''} ${place.name}`;
+  return /junior high|jr\.? high|middle|elementary|grade school|primary|preschool|pre-school|pre-k|nursery|montessori|kindergarten|daycare|day care|child care|early childhood|head start/i.test(s)
+    && !/college|universit/i.test(s);
+}
+
+/**
+ * Drop a "Class of" from entries at a school that's clearly before high school (a preschool's
+ * "Class of 2014", filled in by earlier versions). A school whose name doesn't say keeps what was typed.
+ */
+export function withoutStrayCohorts(db: Database): Database {
+  const ok = new Set(db.places.filter((p) => !isLowerSchool(p)).map((p) => p.id));
+  if (!db.timeline.some((t) => t.cohort && t.placeId && !ok.has(t.placeId))) return db;
+  return { ...db, timeline: db.timeline.map((t) => (t.cohort && t.placeId && !ok.has(t.placeId) ? (({ cohort: _c, ...rest }) => rest)(t) : t)) };
+}
+
+/**
  * Give someone's K–12 student entries the class year they already have at another K–12
  * school, when theirs is blank (only if they have just one such year). Same database if none.
  */
 export function fillK12Cohorts(db: Database, personIds?: string[]): Database {
-  const k12 = new Set(db.places.filter((p) => isK12(p)).map((p) => p.id));
+  const k12 = new Set(db.places.filter((p) => isK12(p) && hasClassOf(p)).map((p) => p.id));
   if (!k12.size) return db;
   const years = new Map<string, Set<string>>();
   for (const t of db.timeline) {

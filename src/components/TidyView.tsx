@@ -10,7 +10,7 @@ import { SuggestedLinks } from './Relationships';
 import { addPlaceOfType, askAgain, convertCategoryToCircles, endCircleFromEvent, moveFromEvent, startCircleFromEvent, convertLinksToPlace, convertTagToPlace, dismissTidy, renameNamed, setPlaceInfo } from '../actions';
 import { useDB } from '../store';
 import type { Database, Lane, Person, Place, Relationship, Tag, TimelineItem } from '../types';
-import { CIRCLE_LANES, defaultRole, guessPlaceType, isAreaPlace, laneOfKind, laneOfPlace, placeKind, placeTypesOf, rolesFor } from '../places';
+import { CIRCLE_LANES, defaultRole, guessPlaceType, hasClassOf, isAreaPlace, laneOfKind, laneOfPlace, placeKind, placeTypesOf, rolesFor } from '../places';
 import { displayName } from '../util';
 import { PlaceTypeSelect } from './PlaceView';
 import { showToast } from './ui';
@@ -341,7 +341,7 @@ function LinkGroupCard({ g }: { g: TidyLinkGroup }) {
     const place = chosen || (newName.trim() ? addPlaceOfType(newName.trim(), type || undefined) : undefined);
     if (!place) return showToast({ text: 'Pick one, or type the name of a new one.', ms: 4000 });
     if (!place.type && type) setPlaceInfo(place.id, { type });
-    convertLinksToPlace(ids, place.id, role, kind === 'school' ? cohort || myStint?.cohort : undefined);
+    convertLinksToPlace(ids, place.id, role, kind === 'school' && hasClassOf(place) ? cohort || myStint?.cohort : undefined);
     showToast({ text: `Moved ${ids.length} “${g.word}” ${ids.length === 1 ? 'link' : 'links'} to ${place.name}.`, ms: 5000 });
     location.hash = `#/place/${place.id}`;
   };
@@ -368,7 +368,7 @@ function LinkGroupCard({ g }: { g: TidyLinkGroup }) {
         {!chosen?.type && <PlaceTypeSelect value={type} onChange={(t) => { setType(t); setRole(defaultRole(t)); }} />}
         <input className="role-input" list={`tidy-roles-${g.key}`} value={role} placeholder="Role" onChange={(e) => setRole(e.target.value)} aria-label="Role" />
         <datalist id={`tidy-roles-${g.key}`}>{rolesFor(db, chosen?.id, kind).map((x) => <option key={x} value={x} />)}</datalist>
-        {kind === 'school' && <input className="cohort-input" value={cohort} placeholder={myStint?.cohort ? `Class of ${myStint.cohort}` : 'Class of'} inputMode="numeric"
+        {kind === 'school' && hasClassOf(chosen || { name: newName, type }) && <input className="cohort-input" value={cohort} placeholder={myStint?.cohort ? `Class of ${myStint.cohort}` : 'Class of'} inputMode="numeric"
           onChange={(e) => setCohort(e.target.value.replace(/[^\d]/g, '').slice(0, 4))} aria-label="Class of" />}
         <span className="spacer" />
         <button onClick={() => dismissTidy(g.key)}>Keep as links</button>
