@@ -1,5 +1,5 @@
 import { birthOrderProblem, byName, fmtBirthday, formatPhone, yearlyBirthday } from '../util';
-import { CIRCLE_ICON, CIRCLE_LANES, connectionsText, hasClassOf, isAreaPlace, isStudent, KIND_OF_LANE, laneOfPlace, laneOfStint, placeKind, yourConnections } from '../places';
+import { CIRCLE_ICON, CIRCLE_LANES, connectionsText, hasClassOf, isAreaPlace, isStudent, KIND_OF_LANE, laneOfPlace, laneOfStint, defaultRole, placeKind, roleHeld, yourConnections } from '../places';
 import { CohortInput, RoleInput, RoleList } from './PlaceView';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -66,17 +66,21 @@ const filled = (xs: LabeledValue[]) => xs.filter((x) => x.value.trim());
 /** What a row in the Tags list stands for: a tag, or a location (drawn in the Location lane). */
 type TagRef = { kind: 'tag' | 'place'; id: string };
 
-function TagPeriodRow({ personId, tagRef, item, undated, onDone, autoFocus }: {
+function TagPeriodRow({ personId, tagRef, item, undated, newId, role, onRemove, onDone, autoFocus }: {
   personId: string;
   tagRef: TagRef;
   item?: TimelineItem; // undefined = a new, not yet saved period
-  undated?: TimelineItem; // the entry without dates that a first period replaces
+  undated?: TimelineItem; // the entry without dates that dates typed here go on
+  newId?: string; // the id a new period is saved with
+  role?: string; // the role a new period starts with
+  onRemove?: () => void; // take an undated entry off (when there are others)
   onDone?: () => void;
   autoFocus?: boolean;
 }) {
   const [draftStart, setDraftStart] = useState<LooseDate | null>(null);
   const [draftEnd, setDraftEnd] = useState<LooseDate | null>(null);
   const [focused, setFocused] = useState(false);
+  const base = item || undated;
   const start = item?.start || draftStart?.date || '';
 
   const save = (s: LooseDate | null, e: LooseDate | null | 'keep') => {
@@ -87,10 +91,10 @@ function TagPeriodRow({ personId, tagRef, item, undated, onDone, autoFocus }: {
       : e ? { end: e.date, endPrecision: e.precision === 'day' ? undefined : e.precision } : { end: 'present' as const, endPrecision: undefined };
     const target = tagRef.kind === 'place' ? { laneId: 'lane-locations', placeId: tagRef.id } : { laneId: 'lane-tags', tagId: tagRef.id };
     // A dated location goes on the Location lane, so bring the lane back if it was removed from this contact.
-    const shownIn = tagRef.kind === 'place' ? laneOfStint(getDB().places.find((p) => p.id === tagRef.id), (item || undated)?.role) : '';
+    const shownIn = tagRef.kind === 'place' ? laneOfStint(getDB().places.find((p) => p.id === tagRef.id), base ? base.role : role) : '';
     if (shownIn && getDB().lanes.find((l) => l.id === shownIn)?.hiddenFor?.includes(personId)) setLaneHidden(shownIn, personId, false);
     saveTimelineItem({
-      id: item?.id || uid(), personId, ...target, note: item?.note || '', text: item?.text, role: item?.role, cohort: item?.cohort,
+      id: base?.id || newId || uid(), personId, ...target, note: base?.note || '', text: base?.text, role: base ? base.role : role, cohort: base?.cohort,
       start: startD.date, startPrecision: startD.precision === 'day' ? undefined : startD.precision,
       ...endVal,
       approx: startD.approx || (e && e !== 'keep' && e.approx) || undefined,
@@ -100,7 +104,7 @@ function TagPeriodRow({ personId, tagRef, item, undated, onDone, autoFocus }: {
 
   // Clearing the only period keeps the tag (undated); clearing an extra period removes it.
   const dropDates = (it: TimelineItem) => {
-    const same = getDB().timeline.filter((t) => t.personId === personId && (tagRef.kind === 'place' ? t.placeId === tagRef.id : t.tagId === tagRef.id));
+    const same = getDB().timeline.filter((t) => t.personId === personId && (tagRef.kind === 'place' ? t.placeId === tagRef.id && (t.role || '').toLowerCase() === (it.role || '').toLowerCase() : t.tagId === tagRef.id));
     if (same.length > 1) deleteTimelineItem(it.id);
     else saveTimelineItem({ ...it, start: '', end: '', startPrecision: undefined, endPrecision: undefined, approx: undefined });
   };
@@ -123,11 +127,13 @@ function TagPeriodRow({ personId, tagRef, item, undated, onDone, autoFocus }: {
         onCommit={(v) => { if (item) save(null, v); else setDraftEnd(v); }} />
       {item ? (
         <button className="icon" title="Remove these dates" onClick={() => dropDates(item)}>×</button>
+      ) : onRemove ? (
+        <button className="icon" title={`Remove this entry${undated?.role ? ` (${undated.role})` : ''}`} onClick={onRemove}>×</button>
       ) : onDone ? (
         <button className="icon" title="Cancel" onClick={onDone}>×</button>
       ) : <span className="icon-space" />}
     </div>
-    {tagRef.kind === 'place' && (item || undated) && <PlaceRoleFields item={(item || undated)!} />}
+    {tagRef.kind === 'place' && base && <PlaceRoleFields item={base} />}
     {focused && (
       <p className="date-hint muted small">
         When did this tag apply? Type as much as you know: a year (<b>2007</b>), a month (<b>6/2007</b>) or a day (<b>6/15/2007</b>).
@@ -170,12 +176,12 @@ function TagsSection({ person }: { person: Person }) {
   const listId = useId();
   const [text, setText] = useState('');
   const [role, setRole] = useState(''); // their role at the circle being added
-  const [adding, setAdding] = useState(''); // tagId getting an extra period
+  const [adding, setAdding] = useState({ key: '', id: '' }); // the row getting an extra period, and that period's id
   const cats = tagCategories(db);
   const [newCat, setNewCat] = useState(''); // category for a brand-new tag
   // The list is alphabetical, so a tag just added may land out of sight: scroll to it,
   // light it up for a moment and put the cursor in its "From" date.
-  const [fresh, setFresh] = useState<{ id: string; dup: boolean } | null>(null);
+  const [fresh, setFresh] = useState<{ id: string; dup: boolean; entry?: string } | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const addRef = useRef<HTMLInputElement>(null);
   // Enter walks forward: tag name → From → through → back to "Add a tag…" for the next one.
@@ -195,32 +201,34 @@ function TagsSection({ person }: { person: Person }) {
   const items = db.timeline.filter((t) => t.personId === person.id && (t.tagId || t.placeId));
   // Tags (grouped by category, in lane order, alphabetical within), then Locations: everything on
   // the timeline is also in this list, and a dated entry here is on the timeline.
-  type Row = { ref: TagRef; name: string; color: string; group: string; order: number; periods: TimelineItem[] };
+  type Row = { key: string; ref: TagRef; name: string; color: string; group: string; order: number; periods: TimelineItem[]; entries: TimelineItem[] };
   const rows: Row[] = [];
   for (const id of new Set(items.filter((t) => t.tagId).map((t) => t.tagId!))) {
     const tag = db.tags.find((t) => t.id === id);
     if (!tag) continue;
-    rows.push({ ref: { kind: 'tag', id }, name: tag.name, color: tag.color, group: cats.find((c) => c.id === tag.categoryId)?.name || 'Other tags',
-      order: catIndex(tag.categoryId), periods: items.filter((t) => t.tagId === id && t.start) });
+    const mine = items.filter((t) => t.tagId === id), dated = mine.filter((t) => t.start);
+    rows.push({ key: `tag:${id}`, ref: { kind: 'tag', id }, name: tag.name, color: tag.color, group: cats.find((c) => c.id === tag.categoryId)?.name || 'Other tags',
+      order: catIndex(tag.categoryId), periods: dated, entries: dated.length ? dated : mine.slice(0, 1) });
   }
   // Circles first, under their lane (Locations, Education, Employment, Groups), as on the timeline.
   for (const id of new Set(items.filter((t) => t.placeId).map((t) => t.placeId!))) {
     const place = db.places.find((p) => p.id === id);
     if (!place) continue;
-    // The lane their time there belongs in: a teacher's school is Employment, a client's firm Groups (v3.18).
-    const latest = [...items.filter((t) => t.placeId === id)].sort((a, b) => (b.end === 'present' ? '9999' : b.end || b.start || '').localeCompare(a.end === 'present' ? '9999' : a.end || a.start || ''))[0];
-    const li = CIRCLE_LANES.findIndex((l) => l.id === laneOfStint(place, latest?.role));
-    rows.push({ ref: { kind: 'place', id }, name: place.name, color: CIRCLE_COLORS[CIRCLE_LANES[li].id],
-      group: CIRCLE_LANES[li].name, order: li - CIRCLE_LANES.length,
-      periods: items.filter((t) => t.placeId === id && t.start) });
+    // One row per lane their time there belongs in: a teacher's school is Employment, a client's firm Groups
+    // (v3.18). Someone who was a student and then staff has a row in each (v3.23).
+    const mine = items.filter((t) => t.placeId === id);
+    CIRCLE_LANES.forEach((l, li) => {
+      const entries = mine.filter((t) => laneOfStint(place, t.role) === l.id);
+      if (entries.length) rows.push({ key: `place:${id}:${l.id}`, ref: { kind: 'place', id }, name: place.name, color: CIRCLE_COLORS[l.id],
+        group: l.name, order: li - CIRCLE_LANES.length, periods: entries.filter((t) => t.start), entries });
+    });
   }
   // Within each category: the most recent on top, the earliest at the bottom, undated last (A–Z).
   const recency = (t: TimelineItem) => (t.end === 'present' ? '9999' : t.end || t.start || '');
-  for (const r of rows) r.periods.sort((a, b) => recency(b).localeCompare(recency(a)) || (b.start || '').localeCompare(a.start || ''));
+  for (const r of rows) for (const xs of [r.periods, r.entries]) xs.sort((a, b) => recency(b).localeCompare(recency(a)) || (b.start || '').localeCompare(a.start || ''));
   const latest = (r: Row) => (r.periods.length ? recency(r.periods[0]) : '');
   rows.sort((a, b) => a.order - b.order || latest(b).localeCompare(latest(a)) || a.name.localeCompare(b.name));
   const showGroups = cats.length > 0 || rows.some((r) => r.ref.kind === 'place');
-  const rowKey = (r: TagRef) => `${r.kind}:${r.id}`;
 
   const typed = text.trim();
   const asPlace = newCat.startsWith(LOC);
@@ -229,12 +237,20 @@ function TagsSection({ person }: { person: Person }) {
   // Typing an existing circle's name while "Tag" is picked adds them to that circle, not a same-named tag (v3.21).
   const circleNamed = typed && !asPlace && !known ? db.places.find((p) => p.name.trim().toLowerCase() === typed.toLowerCase()) : undefined;
   const intoPlace = asPlace || !!circleNamed;
-  const existing = typed ? rows.find((r) => r.name.toLowerCase() === typed.toLowerCase() && (r.ref.kind === 'place') === intoPlace) : undefined;
-  const looksLikeDate = !!typed && !existing && isDateText(typed);
   // Adding a school, workplace or group: ask their role there too (student or faculty?), as on the circle's page.
   const placeTyped = circleNamed || (asPlace && typed ? db.places.find((p) => p.name.trim().toLowerCase() === typed.toLowerCase()) : undefined);
   const roleKind = placeTyped?.type ? placeKind(placeTyped.type) : circleLane ? KIND_OF_LANE[circleLane.id] : placeTyped ? placeKind() : undefined;
-  const asksRole = !!roleKind && roleKind !== 'area' && !existing && (!placeTyped || laneOfPlace(placeTyped) !== 'lane-locations');
+  const asksRole = !!roleKind && roleKind !== 'area' && (!placeTyped || laneOfPlace(placeTyped) !== 'lane-locations');
+  // Already in this circle? They can be added again in another role; the same role twice is a second period.
+  const held = asksRole && placeTyped ? items.filter((t) => t.placeId === placeTyped.id) : [];
+  const usualRole = placeTyped ? roleForLane(placeTyped, circleLane?.id) || (held.length ? defaultRole(placeTyped.type) : '') : '';
+  const roleNow = role.trim() || (held.length ? usualRole : '');
+  const sameRole = held.find((t) => roleHeld(placeTyped, t).toLowerCase() === roleNow.toLowerCase());
+  const heldText = [...new Set(held.map((t) => roleHeld(placeTyped, t)))].join(' and ');
+  const existing = !typed ? undefined
+    : asksRole && placeTyped ? (sameRole && rows.find((r) => r.entries.includes(sameRole)))
+    : rows.find((r) => r.name.toLowerCase() === typed.toLowerCase() && (r.ref.kind === 'place') === intoPlace);
+  const looksLikeDate = !!typed && !existing && !held.length && isDateText(typed);
 
   useEffect(() => {
     if (!fresh) return;
@@ -247,13 +263,17 @@ function TagsSection({ person }: { person: Person }) {
 
   const add = () => {
     if (!typed || looksLikeDate) return;
-    if (existing) { setFresh({ id: rowKey(existing.ref), dup: true }); setText(''); return; }
-    const id = asPlace ? addPersonPlace(person.id, typed, circleLane?.id, asksRole ? role : '')
-      : circleNamed ? addPersonPlace(person.id, circleNamed.name, undefined, asksRole ? role : '')
-      : addPersonTag(person.id, typed, newCat || undefined);
+    if (existing) { setFresh({ id: existing.key, dup: true }); setText(''); setRole(''); return; }
+    if (intoPlace) {
+      const added = addPersonPlace(person.id, circleNamed?.name || typed, circleLane?.id, asksRole ? roleNow : '');
+      const it = added && getDB().timeline.find((t) => t.id === added.entryId);
+      if (it) setFresh({ id: `place:${added.placeId}:${laneOfStint(getDB().places.find((p) => p.id === added.placeId), it.role)}`, dup: false, entry: it.id });
+    } else {
+      const id = addPersonTag(person.id, typed, newCat || undefined);
+      if (id) setFresh({ id: `tag:${id}`, dup: false });
+    }
     setText('');
     setRole('');
-    if (id) setFresh({ id: rowKey({ kind: intoPlace ? 'place' : 'tag', id }), dup: false });
   };
   const chooseCat = (v: string) => {
     if (v !== NEW_CAT) return setNewCat(v);
@@ -267,10 +287,10 @@ function TagsSection({ person }: { person: Person }) {
       {rows.length === 0 && <p className="muted">No tags yet. Tags with a date appear on the timeline.</p>}
       <ul className="person-tags" ref={listRef} onKeyDown={onDateEnter}>
         {rows.map((r, ti) => {
-          const key = rowKey(r.ref);
+          const key = r.key;
           const remove = () => {
             // Remove straight away; a toast offers Undo for a few seconds.
-            const removed = r.ref.kind === 'place' ? removePersonPlace(person.id, r.ref.id) : removePersonTag(person.id, r.ref.id);
+            const removed = r.ref.kind === 'place' ? removePersonPlace(person.id, r.ref.id, r.entries.map((t) => t.id)) : removePersonTag(person.id, r.ref.id);
             const dropped = 'tag' in removed && removed.tag;
             showToast({
               text: `Deleted “${r.name}” from ${person.firstName || displayName(person)}.${dropped ? ` Also removed “${r.name}” from your tags (nobody else had it).` : ''}`,
@@ -289,15 +309,17 @@ function TagsSection({ person }: { person: Person }) {
                 <span className="spacer" />
                 <button className="icon" title={`Remove ${r.name} from ${person.firstName || 'this contact'}`} onClick={remove}>×</button>
               </div>
-              {/* One keyed list, so a draft that gets saved stays the same component (keeps focus). */}
-              {[...(r.periods.length ? r.periods : [items.find((t) => (r.ref.kind === 'place' ? t.placeId : t.tagId) === r.ref.id && !t.start)]),
-                ...(adding === key ? [null] : [])].map((p, i) =>
-                p === null
-                  ? <TagPeriodRow key={i} personId={person.id} tagRef={r.ref} autoFocus onDone={() => setAdding('')} />
-                  : <TagPeriodRow key={i} personId={person.id} tagRef={r.ref} item={p?.start ? p : undefined} undated={p?.start ? undefined : p}
-                      autoFocus={fresh?.id === key && !fresh.dup && !p?.start} />)}
-              {r.periods.length > 0 && adding !== key && (
-                <button className="link small another-period" onClick={() => setAdding(key)}>+ another period</button>
+              {/* Keyed by entry, so a draft that gets saved stays the same component (keeps focus), wherever it sorts. */}
+              {r.entries.map((t) => (
+                <TagPeriodRow key={t.id} personId={person.id} tagRef={r.ref} item={t.start ? t : undefined} undated={t.start ? undefined : t}
+                  onRemove={!t.start && r.entries.length > 1 ? () => deleteTimelineItem(t.id) : undefined}
+                  autoFocus={fresh?.id === key && !fresh.dup && !t.start && (!fresh.entry || fresh.entry === t.id)} />
+              ))}
+              {adding.key === key && !r.entries.some((t) => t.id === adding.id) && (
+                <TagPeriodRow key={adding.id} personId={person.id} tagRef={r.ref} newId={adding.id} role={r.periods[0]?.role} autoFocus onDone={() => setAdding({ key: '', id: '' })} />
+              )}
+              {r.periods.length > 0 && adding.key !== key && (
+                <button className="link small another-period" onClick={() => setAdding({ key, id: uid() })}>+ another period</button>
               )}
             </li>
           );
@@ -309,7 +331,7 @@ function TagsSection({ person }: { person: Person }) {
         <datalist id={listId}>{(asPlace ? byName(db.places.filter((p) => laneOfPlace(p) === circleLane?.id || (!!circleLane && !!roleForLane(p, circleLane.id)))).map((p) => p.name) : byName(db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id))).map((t) => t.name))
           .map((n) => <option key={n} value={n} />)}
           {/* While adding a tag, your circles are offered too: picking one adds them to it. */}
-          {!asPlace && byName(db.places.filter((p) => !rows.some((r) => r.ref.id === p.id) && !db.tags.some((t) => t.name.toLowerCase() === p.name.trim().toLowerCase())))
+          {!asPlace && byName(db.places.filter((p) => (laneOfPlace(p) !== 'lane-locations' || !rows.some((r) => r.ref.id === p.id)) && !db.tags.some((t) => t.name.toLowerCase() === p.name.trim().toLowerCase())))
             .map((p) => <option key={`c-${p.id}`} value={p.name} label={`${CIRCLE_ICON[laneOfPlace(p)]} ${p.type || 'Circle'}`} />)}
         </datalist>
         {circleNamed && !existing
@@ -329,14 +351,20 @@ function TagsSection({ person }: { person: Person }) {
         {asksRole && (
           <>
             <input className="role-input" value={role} list={`${listId}-roles`} aria-label="Role" title="Their role there: pick one or type your own"
-              placeholder={(placeTyped && roleForLane(placeTyped, circleLane?.id)) || 'Role'}
+              placeholder={(!sameRole || role.trim()) && usualRole ? usualRole : 'Role'}
               onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
             <RoleList id={`${listId}-roles`} placeId={placeTyped?.id} kind={roleKind!} />
           </>
         )}
         <button onClick={add} disabled={!typed || looksLikeDate}>{existing ? 'Show' : 'Add'}</button>
       </div>
-      {existing && (
+      {existing && held.length > 0 && (
+        <p className="small tag-warning">{person.firstName || 'This contact'} is already at “{existing.name}” as {heldText}. For another role, pick it in the Role box. For another time span, use “+ another period” under it.</p>
+      )}
+      {!existing && held.length > 0 && (
+        <p className="muted small">Already there as {heldText}. This adds {roleNow} as another role.</p>
+      )}
+      {existing && !held.length && (
         <p className="small tag-warning">{person.firstName || 'This contact'} already has “{existing.name}”. To add another time span, use “+ another period” under it.</p>
       )}
       {looksLikeDate && (

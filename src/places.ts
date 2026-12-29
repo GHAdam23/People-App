@@ -38,6 +38,8 @@ export const ROLES: Record<PlaceKind, string[]> = {
   group: ['Member', 'Leader', 'Volunteer', 'Staff'],
 };
 export const defaultRole = (type?: string) => ROLES[placeKind(type)][0];
+/** The role an entry stands for: a blank one is the usual role there (Student at a school). */
+export const roleHeld = (place: Place | undefined, it: Pick<TimelineItem, 'role'>) => it.role?.trim() || defaultRole(place?.type);
 
 const TEACHING = /teacher|coach|professor|instructor|principal|faculty|tutor|lecturer|dean/i;
 /** A student role: "Student", "Freshman", "Alum"… but not "Student worker" or "Student teacher". */
