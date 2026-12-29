@@ -6,6 +6,7 @@ import {
 import { undo, useDB } from '../store';
 import type { Database, Person } from '../types';
 import { displayName } from '../util';
+import { guessPlaceType } from '../places';
 import { isVCard, parseVCards } from '../vcard';
 import { confetti } from '../confetti';
 import { Avatar, Modal, showToast } from './ui';
@@ -40,6 +41,8 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState<ContactStatus | 'all'>('all');
   const fileList = useId();
+  /** names typed on the cards that will become new circles (lower-case name → type); the rest are tags */
+  const [newCircles, setNewCircles] = useState<Record<string, string>>({});
 
   const load = async (get: () => Promise<{ people: Person[]; note: string }>, label: string) => {
     setBusy(true); setNote('');
@@ -97,7 +100,7 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
 
   const save = () => {
     if (!contacts) return;
-    const res = applyReview(contacts, name);
+    const res = applyReview(contacts, name, newCircles);
     onClose();
     const parts = [res.added.length && `added ${res.added.length}`, res.updated && `updated ${res.updated}`].filter(Boolean).join(', ');
     showToast({ text: parts ? `Contacts: ${parts}.` : 'Nothing to bring in.', action: parts ? { label: 'Undo', run: () => undo() } : undefined, ms: 9000 });
@@ -163,7 +166,8 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
             <button className="small" onClick={() => setContacts((cs) => cs!.map((c) => ({ ...c, include: false })))}>Untick all</button>
           </div>
           <datalist id={fileList}>
-            {[...db.tags.map((t) => t.name), ...db.places.map((p) => p.name)].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((n) => <option key={n} value={n} />)}
+            {[...new Set([...db.tags.map((t) => t.name), ...db.places.map((p) => p.name),
+              ...(contacts || []).flatMap((c) => c.file || []).filter((n) => newCircles[n.toLowerCase()])])].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((n) => <option key={n} value={n} />)}
           </datalist>
           <div className="ci-grid">
             {shown.map((c) => {
@@ -258,7 +262,7 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
                       </tbody>
                     </table>
                   )}
-                  {c.include && <FileBox c={c} list={fileList} onChange={(patch) => setContact(c.key, (x) => ({ ...x, ...patch }))} />}
+                  {c.include && <FileBox c={c} list={fileList} newCircles={newCircles} setNewCircles={setNewCircles} onChange={(patch) => setContact(c.key, (x) => ({ ...x, ...patch }))} />}
                 </div>
               );
             })}
@@ -274,7 +278,11 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
  * File someone as they come in (v3.18): tags — or circles, by typing a circle's name — and a note.
  * Enter or a comma adds a chip; the last comma-less word is added on save too.
  */
-function FileBox({ c, list, onChange }: { c: ReviewContact; list: string; onChange: (patch: Partial<ReviewContact>) => void }) {
+function FileBox({ c, list, newCircles, setNewCircles, onChange }: {
+  c: ReviewContact; list: string; newCircles: Record<string, string>;
+  setNewCircles: (fn: (m: Record<string, string>) => Record<string, string>) => void;
+  onChange: (patch: Partial<ReviewContact>) => void;
+}) {
   const db = useDB();
   const [text, setText] = useState('');
   const [noteOpen, setNoteOpen] = useState(!!c.myNote);
@@ -282,17 +290,34 @@ function FileBox({ c, list, onChange }: { c: ReviewContact; list: string; onChan
   const push = (raw: string) => {
     const n = raw.trim().replace(/,$/, '').trim();
     if (!n || file.some((x) => x.toLowerCase() === n.toLowerCase())) { setText(''); return; }
+    // Something new: guess whether it's a circle from its name ("Grace Church" → Church); else a tag.
+    const k = n.toLowerCase();
+    if (!known(n) && !(k in newCircles)) {
+      const guess = guessPlaceType(n, db.placeTypes || []);
+      setNewCircles((m) => ({ ...m, [k]: guess && (db.placeTypes || []).includes(guess) ? guess : '' }));
+    }
     onChange({ file: [...file, n] }); setText('');
   };
-  const isCircle = (n: string) => db.places.some((p) => p.name.trim().toLowerCase() === n.toLowerCase());
+  const isCircle = (n: string) => db.places.some((p) => p.name.trim().toLowerCase() === n.toLowerCase()) || !!newCircles[n.toLowerCase()];
+  const known = (n: string) => db.places.some((p) => p.name.trim().toLowerCase() === n.toLowerCase()) || db.tags.some((t) => t.name.trim().toLowerCase() === n.toLowerCase());
   return (
     <div className="ci-file">
       <div className="ci-file-row">
         <span className="ci-file-label">Tags</span>
         <span className="ci-chips">
           {file.map((n) => (
-            <span key={n} className={`chip ci-chip ${isCircle(n) ? 'is-circle' : ''}`} title={isCircle(n) ? 'A circle: they’ll be added to it' : 'A tag'}>
+            <span key={n} className={`chip ci-chip ${isCircle(n) ? 'is-circle' : ''}`} title={isCircle(n) ? (known(n) ? 'A circle: they’ll be added to it' : 'A new circle, made when you bring them in') : 'A tag'}>
               {isCircle(n) ? '◎ ' : ''}{n}
+              {!known(n) && (
+                <select className="ci-chip-as" value={newCircles[n.toLowerCase()] || ''} aria-label={`What ${n} is`}
+                  title="New: a tag, or a circle of this type (made once, for every card that names it)"
+                  onChange={(e) => { const v = e.target.value; setNewCircles((m) => ({ ...m, [n.toLowerCase()]: v })); }}>
+                  <option value="">new tag</option>
+                  <optgroup label="New circle">
+                    {(db.placeTypes || []).map((t) => <option key={t} value={t}>{t}</option>)}
+                  </optgroup>
+                </select>
+              )}
               <button type="button" className="icon" aria-label={`Remove ${n}`} onClick={() => onChange({ file: file.filter((x) => x !== n) })}>×</button>
             </span>
           ))}
