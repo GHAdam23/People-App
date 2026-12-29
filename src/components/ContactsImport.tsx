@@ -262,7 +262,7 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
                       </tbody>
                     </table>
                   )}
-                  {c.include && <FileBox c={c} list={fileList} newCircles={newCircles} setNewCircles={setNewCircles} onChange={(patch) => setContact(c.key, (x) => ({ ...x, ...patch }))} />}
+                  {c.include && <FileBox c={c} metNow={match ? match.met !== false : true} list={fileList} newCircles={newCircles} setNewCircles={setNewCircles} onChange={(patch) => setContact(c.key, (x) => ({ ...x, ...patch }))} />}
                 </div>
               );
             })}
@@ -278,8 +278,8 @@ export function ContactsImport({ initial, source, onClose }: { initial?: Person[
  * File someone as they come in (v3.18): tags — or circles, by typing a circle's name — and a note.
  * Enter or a comma adds a chip; the last comma-less word is added on save too.
  */
-function FileBox({ c, list, newCircles, setNewCircles, onChange }: {
-  c: ReviewContact; list: string; newCircles: Record<string, string>;
+function FileBox({ c, metNow, list, newCircles, setNewCircles, onChange }: {
+  c: ReviewContact; metNow: boolean; list: string; newCircles: Record<string, string>;
   setNewCircles: (fn: (m: Record<string, string>) => Record<string, string>) => void;
   onChange: (patch: Partial<ReviewContact>) => void;
 }) {
@@ -302,6 +302,15 @@ function FileBox({ c, list, newCircles, setNewCircles, onChange }: {
   const known = (n: string) => db.places.some((p) => p.name.trim().toLowerCase() === n.toLowerCase()) || db.tags.some((t) => t.name.trim().toLowerCase() === n.toLowerCase());
   return (
     <div className="ci-file">
+      <div className="ci-file-row ci-met-row">
+        <span className="ci-file-label">Met</span>
+        <span className="seg small" role="group" aria-label={`Have you met ${displayName(c.incoming)}?`}>
+          {([[true, 'Have met'], [false, 'Not met yet']] as const).map(([v, label]) => (
+            <button key={label} type="button" className={(c.met ?? metNow) === v ? 'on' : ''}
+              onClick={() => onChange({ met: v === metNow ? undefined : v })}>{label}</button>
+          ))}
+        </span>
+      </div>
       <div className="ci-file-row">
         <span className="ci-file-label">Tags</span>
         <span className="ci-chips">

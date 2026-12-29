@@ -3,7 +3,7 @@ import { useId, useState } from 'react';
 import { addPlaceOfType, addTag, applyEventPartner, roleForLane, deleteTimelineItem, endCircleFromEvent, eventPartner, moveFromEvent, saveTimelineItem, setEventTypes, startCircleFromEvent } from '../actions';
 import { graduationCohort, likelyStint, locationNames, shortcutOf, stintsIn } from '../lifeEvents';
 import { kinLinks } from '../kinship';
-import { CIRCLE_ICON, CIRCLE_LANES, guessPlaceType, isStudent, laneOfKind, laneOfPlace, laneOfStint, placeKind, type CircleLane, rolesFor } from '../places';
+import { CIRCLE_ICON, CIRCLE_LANES, guessPlaceType, hasClassOf, isStudent, laneOfKind, laneOfPlace, laneOfStint, placeKind, type CircleLane, rolesFor } from '../places';
 import { displayName } from '../util';
 import { PersonPicker } from './Relationships';
 import { Avatar } from './ui';
@@ -145,7 +145,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
       endPrecision: e && e !== 'present' && e.precision !== 'day' ? e.precision : undefined,
       approx: approx || undefined,
       withId: partner && withId ? withId : undefined,
-      ...(lane.kind === 'locations' ? { role: roleNow || undefined, cohort: placeKindNow === 'school' && /^\d{4}$/.test(cohort.trim()) ? cohort.trim() : undefined } : {}),
+      ...(lane.kind === 'locations' ? { role: roleNow || undefined, cohort: placeKindNow === 'school' && (hasClassOf(placeNow || { name, type: newType || undefined }) || !!item.cohort) && /^\d{4}$/.test(cohort.trim()) ? cohort.trim() : undefined } : {}),
       // "Graduated" / "Retired" stays with the end, unless it's now still going
       ...(lane.kind === 'locations' && item.endLabel && e && e !== 'present' ? { endLabel: item.endLabel } : {}),
     };
@@ -209,7 +209,7 @@ export function TimelineItemEditor({ item, onClose, aroundYear }: { item: Timeli
             <div className="row wrap">
               <input value={role} list={`${listId}-roles`} placeholder={laneRole || `e.g. ${roleOptions.slice(0, 2).join(', ')}`} onChange={(e) => setRole(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
               <datalist id={`${listId}-roles`}>{roleOptions.map((r) => <option key={r} value={r} />)}</datalist>
-              {placeKindNow === 'school' && (isStudent(role) || cohort) && (
+              {placeKindNow === 'school' && ((hasClassOf(placeNow || { name, type: newType || undefined }) && isStudent(role)) || cohort) && (
                 <input className="cohort-input" value={cohort} placeholder="Class of" inputMode="numeric" aria-label="Class of"
                   title="The class they belonged to (graduating year): classmates share it, even if one left early"
                   onChange={(e) => setCohort(e.target.value.replace(/[^\d]/g, '').slice(0, 4))} onKeyDown={(e) => e.key === 'Enter' && save()} />

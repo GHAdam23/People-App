@@ -182,10 +182,12 @@ export interface ReviewContact {
   file?: string[];
   /** a note of your own, added to their notes */
   myNote?: string;
+  /** have you met them in person? Set on the card (v3.21); unset = new people met, matched ones unchanged */
+  met?: boolean;
 }
 
 /** Tags, circles or a note given on the card: something to save even if no detail was ticked. */
-export const hasFiling = (c: ReviewContact) => !!(c.file?.length || c.myNote?.trim());
+export const hasFiling = (c: ReviewContact) => !!(c.file?.length || c.myNote?.trim() || c.met !== undefined);
 
 const nameKey = (p: Pick<Person, 'firstName' | 'lastName'>) => `${p.firstName} ${p.lastName}`.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
 const digits = (s: string) => s.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
@@ -327,7 +329,7 @@ export function applyReview(contacts: ReviewContact[], source = '', newCircles: 
           addresses: ticked.filter((x) => x.key === 'addresses').map((x) => x.item!),
           links: ticked.filter((x) => x.key === 'links').map((x) => x.item!),
           customFields: ticked.filter((x) => x.key === 'customFields').map((x) => x.item!),
-          createdAt: nowStamp(), updatedAt: nowStamp(),
+          createdAt: nowStamp(), updatedAt: nowStamp(), met: c.met ?? true,
         });
         add.push(tidyDetails(fresh));
         res.added.push(fresh.id);
@@ -350,6 +352,7 @@ export function applyReview(contacts: ReviewContact[], source = '', newCircles: 
             (next as unknown as Record<string, string>)[t.key] = (c.incoming as unknown as Record<string, string>)[t.key];
           }
         }
+        if (c.met !== undefined) next.met = c.met;
         return tidyDetails(next);
       });
       res.updated++;

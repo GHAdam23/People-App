@@ -130,6 +130,7 @@ export function Dashboard({ onQuickAdd, onBulkAdd }: { onQuickAdd: () => void; o
     const list: { key: string; date: string; days: number; text: string; people: Person[]; kind: string }[] = [];
     for (const o of occasions(db)) {
       if (o.kind === 'other') continue;
+      if (o.people.every((p) => p.met === false)) continue; // only people you've met (v3.21)
       if (o.kind === 'birthday' && o.diedYear) continue; // the memorial is shown instead
       for (const y of [thisYear, thisYear + 1]) {
         if (!occursIn(o, y)) continue;

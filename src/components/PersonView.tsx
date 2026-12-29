@@ -1,5 +1,5 @@
 import { birthOrderProblem, byName, fmtBirthday, formatPhone, yearlyBirthday } from '../util';
-import { CIRCLE_ICON, CIRCLE_LANES, connectionsText, isStudent, laneOfPlace, laneOfStint, placeKind, yourConnections } from '../places';
+import { CIRCLE_ICON, CIRCLE_LANES, connectionsText, hasClassOf, isStudent, laneOfPlace, laneOfStint, placeKind, yourConnections } from '../places';
 import { CohortInput, RoleInput } from './PlaceView';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -167,12 +167,13 @@ const byPlace = <T extends { placeId: string }>(xs: T[]) => {
 /** Role (and class, at a school) for one period at a place. */
 function PlaceRoleFields({ item }: { item: TimelineItem }) {
   const db = useDB();
-  const kind = placeKind(db.places.find((p) => p.id === item.placeId)?.type);
+  const place = db.places.find((p) => p.id === item.placeId);
+  const kind = placeKind(place?.type);
   if (kind === 'area') return null;
   return (
     <span className="place-role-fields">
       <RoleInput value={item.role || ''} kind={kind} placeId={item.placeId} onCommit={(role) => patchStint(item.id, { role: role || undefined })} />
-      {kind === 'school' && (isStudent(item.role) || item.cohort) && <CohortInput value={item.cohort || ''} onCommit={(cohort) => patchStint(item.id, { cohort: cohort || undefined })} />}
+      {kind === 'school' && ((hasClassOf(place) && isStudent(item.role)) || item.cohort) && <CohortInput value={item.cohort || ''} onCommit={(cohort) => patchStint(item.id, { cohort: cohort || undefined })} />}
     </span>
   );
 }
@@ -243,8 +244,11 @@ function TagsSection({ person }: { person: Person }) {
   const typed = text.trim();
   const asPlace = newCat.startsWith(LOC);
   const circleLane = asPlace ? CIRCLE_LANES.find((l) => `${LOC}:${l.id}` === newCat) : undefined;
-  const existing = typed ? rows.find((r) => r.name.toLowerCase() === typed.toLowerCase() && (r.ref.kind === 'place') === asPlace) : undefined;
   const known = typed && !asPlace ? db.tags.find((t) => t.name.toLowerCase() === typed.toLowerCase()) : undefined;
+  // Typing an existing circle's name while "Tag" is picked adds them to that circle, not a same-named tag (v3.21).
+  const circleNamed = typed && !asPlace && !known ? db.places.find((p) => p.name.trim().toLowerCase() === typed.toLowerCase()) : undefined;
+  const intoPlace = asPlace || !!circleNamed;
+  const existing = typed ? rows.find((r) => r.name.toLowerCase() === typed.toLowerCase() && (r.ref.kind === 'place') === intoPlace) : undefined;
   const looksLikeDate = !!typed && !existing && isDateText(typed);
 
   useEffect(() => {
@@ -259,9 +263,11 @@ function TagsSection({ person }: { person: Person }) {
   const add = () => {
     if (!typed || looksLikeDate) return;
     if (existing) { setFresh({ id: rowKey(existing.ref), dup: true }); setText(''); return; }
-    const id = asPlace ? addPersonPlace(person.id, typed, circleLane?.id) : addPersonTag(person.id, typed, newCat || undefined);
+    const id = asPlace ? addPersonPlace(person.id, typed, circleLane?.id)
+      : circleNamed ? addPersonPlace(person.id, circleNamed.name)
+      : addPersonTag(person.id, typed, newCat || undefined);
     setText('');
-    if (id) setFresh({ id: rowKey({ kind: asPlace ? 'place' : 'tag', id }), dup: false });
+    if (id) setFresh({ id: rowKey({ kind: intoPlace ? 'place' : 'tag', id }), dup: false });
   };
   const chooseCat = (v: string) => {
     if (v !== NEW_CAT) return setNewCat(v);
@@ -315,8 +321,14 @@ function TagsSection({ person }: { person: Person }) {
         <input ref={addRef} value={text} list={listId} placeholder={circleLane ? `Add a ${circleLane.one.toLowerCase()}…` : 'Add a tag…'} aria-invalid={!!existing || looksLikeDate}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <datalist id={listId}>{(asPlace ? byName(db.places.filter((p) => laneOfPlace(p) === circleLane?.id || (!!circleLane && !!roleForLane(p, circleLane.id)))).map((p) => p.name) : byName(db.tags.filter((t) => !rows.some((r) => r.ref.id === t.id))).map((t) => t.name))
-          .map((n) => <option key={n} value={n} />)}</datalist>
-        {known && !existing
+          .map((n) => <option key={n} value={n} />)}
+          {/* While adding a tag, your circles are offered too: picking one adds them to it. */}
+          {!asPlace && byName(db.places.filter((p) => !rows.some((r) => r.ref.id === p.id) && !db.tags.some((t) => t.name.toLowerCase() === p.name.trim().toLowerCase())))
+            .map((p) => <option key={`c-${p.id}`} value={p.name} label={`${CIRCLE_ICON[laneOfPlace(p)]} ${p.type || 'Circle'}`} />)}
+        </datalist>
+        {circleNamed && !existing
+          ? <span className="muted small nowrap" title="An existing circle: they’ll be added to it">{CIRCLE_ICON[laneOfPlace(circleNamed)]} {circleNamed.type || 'circle'}</span>
+          : known && !existing
           ? <span className="muted small nowrap">{cats.find((c) => c.id === known.categoryId)?.name || 'no category'}</span>
           : <select className="cat-select" value={newCat} onChange={(e) => chooseCat(e.target.value)} aria-label="What it is" title="A tag (in a category, or none), or a circle: where they lived, went to school, worked, or a group they belonged to">
               <optgroup label="Circles">

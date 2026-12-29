@@ -2,9 +2,14 @@ import { byName } from '../util';
 import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { addPeopleAtPlace, addPlaceOfType, deletePlace, deleteTimelineItem, patchStint, renameNamed, saveTimelineItem, setPlaceInfo, setPlaceTypes } from '../actions';
 import { getDB, useDB } from '../store';
+
+/** "Class of" for this circle: a high school or college — or anywhere a class year was already typed (v3.21). */
+const classOfHere = (place?: { id: string; name: string; type?: string }) =>
+  !!place && (hasClassOf(place) || getDB().timeline.some((t) => t.placeId === place.id && !!t.cohort));
 import type { Database, Person, Place, TimelineItem } from '../types';
 import {
   CIRCLE_ICON, CIRCLE_LANES, type CircleLane, laneOfKind, laneOfPlace, type Connection, connectionText, defaultRole, guessPlaceType, isStudent, membersOf, splitCity, COUNTRY_NAMES, placeKind, type PlaceKind, placeTypesOf, rolesFor, stintDates, stintRange, stintRoleText, yourConnections,
+  hasClassOf,
 } from '../places';
 import { dayNum, displayName, findDuplicates, parseLooseDate, uid, type LooseDate } from '../util';
 import { TidyNudge } from './TidyView';
@@ -237,7 +242,7 @@ export function PlacePage({ id }: { id: string }) {
     .filter((r) => !find.trim() || `${displayName(r.person)} ${r.stint.role || ''} ${r.stint.cohort || ''}`.toLowerCase().includes(find.trim().toLowerCase()));
   // Group: by class at a school, else by role.
   // Students by class; staff (and everyone at other places) by role.
-  const groupOf = (s: TimelineItem) => (kind === 'school' && isStudent(s.role) ? (s.cohort ? `Class of ${s.cohort}` : `${s.role || 'Students'} · class not set`) : s.role || 'Role not set');
+  const groupOf = (s: TimelineItem) => ((kind === 'school' && classOfHere(place)) && isStudent(s.role) ? (s.cohort ? `Class of ${s.cohort}` : `${s.role || 'Students'} · class not set`) : s.role || 'Role not set');
   const groups = [...new Set(rows.map((r) => groupOf(r.stint)))].sort((a, b) => {
     const mine = myStints.map(groupOf);
     return Number(mine.includes(b)) - Number(mine.includes(a)) || a.localeCompare(b);
@@ -324,10 +329,10 @@ export function PlacePage({ id }: { id: string }) {
         {view === 'timeline' ? <PlaceTimeline rows={rows.filter((r) => r.person.id !== db.selfId)} mine={myStints} groupOf={groupOf} /> : rows.length > 0 && (
           <div className="table-scroll">
             <table className="member-grid">
-              <thead><tr><th>Name</th><th>To you</th><th>Role</th>{kind === 'school' && <th>Class of</th>}<th>From</th><th>Through</th><th /></tr></thead>
+              <thead><tr><th>Name</th><th>To you</th><th>Role</th>{(kind === 'school' && classOfHere(place)) && <th>Class of</th>}<th>From</th><th>Through</th><th /></tr></thead>
               {groups.map((g) => (
                 <tbody key={g}>
-                  <tr className="member-group-row"><th colSpan={kind === 'school' ? 7 : 6}>{g} <span className="muted small">{rows.filter((r) => groupOf(r.stint) === g).length}</span></th></tr>
+                  <tr className="member-group-row"><th colSpan={(kind === 'school' && classOfHere(place)) ? 7 : 6}>{g} <span className="muted small">{rows.filter((r) => groupOf(r.stint) === g).length}</span></th></tr>
                   {rows.filter((r) => groupOf(r.stint) === g).sort((a, b) => Number(b.person.id === db.selfId) - Number(a.person.id === db.selfId)).map(({ person, stint }) => (
                     <MemberRow key={stint.id} person={person} stint={stint} kind={kind} conns={conns.get(person.id)?.filter((c) => c.placeId === id) || []} db={db} />
                   ))}
@@ -441,7 +446,7 @@ function StintEditor({ stint, kind, first = true }: { stint: TimelineItem; kind:
     <span className="stint-edit">
       <RoleInput value={stint.role || ''} kind={kind} placeId={stint.placeId} onCommit={(role) => patchStint(stint.id, { role: role || undefined })} />
       {/* Class of: student roles only (a blank role counts as a student only in the first row). */}
-      {kind === 'school' && (stint.cohort || (isStudent(stint.role) && (first || !!stint.role?.trim())))
+      {kind === 'school' && (stint.cohort || (hasClassOf(getDB().places.find((p) => p.id === stint.placeId)) && isStudent(stint.role) && (first || !!stint.role?.trim())))
         && <CohortInput value={stint.cohort || ''} onCommit={(cohort) => patchStint(stint.id, { cohort: cohort || undefined })} />}
       <LooseDateInput value={stint.start} precision={stint.startPrecision} approx={stint.approx} edge="start" placeholder="from" ariaLabel="From" onCommit={(v) => setDate('start', v)} />
       <span className="muted">–</span>
@@ -506,7 +511,7 @@ function MemberRow({ person, stint, kind, conns, db }: { person: Person; stint: 
       <td><a className="member-name" href={`#/person/${person.id}`}><Avatar person={person} size={26} /> {displayName(person)}{person.id === db.selfId && <span className="badge you">You</span>}</a></td>
       <td className="muted small">{person.id === db.selfId ? '' : conns.map((c) => connectionText(db, c, true)).join(' & ')}</td>
       <td><RoleInput value={stint.role || ''} kind={kind} placeId={stint.placeId} onCommit={(role) => patchStint(stint.id, { role: role || undefined })} /></td>
-      {kind === 'school' && <td>{(isStudent(stint.role) || stint.cohort) && <CohortInput value={stint.cohort || ''} onCommit={(cohort) => patchStint(stint.id, { cohort: cohort || undefined })} />}</td>}
+      {kind === 'school' && classOfHere(getDB().places.find((p) => p.id === stint.placeId)) && <td>{((hasClassOf(getDB().places.find((p) => p.id === stint.placeId)) && isStudent(stint.role)) || stint.cohort) && <CohortInput value={stint.cohort || ''} onCommit={(cohort) => patchStint(stint.id, { cohort: cohort || undefined })} />}</td>}
       <td><LooseDateInput value={stint.start} precision={stint.startPrecision} approx={stint.approx} edge="start" placeholder="from" ariaLabel="From" onCommit={(v) => setDate('start', v)} /></td>
       <td><LooseDateInput value={stint.end && stint.end !== 'present' ? stint.end : ''} precision={stint.endPrecision} edge="end" placeholder={stint.start ? 'now' : '—'} presentWords ariaLabel="Through" onCommit={(v) => setDate('end', v)} /></td>
       <td className="nowrap">
@@ -623,7 +628,7 @@ function AddHere({ place, mine }: { place: Place; mine?: TimelineItem }) {
   if (!open) return (
     <div className="add-here-bar">
       <button className="primary" onClick={() => { setDefaults(base()); setRows([blank(), blank(), blank()]); setOpen(true); }}>+ Add people here</button>
-      <span className="muted small">Type a list of names (a yearbook page, a team roster) — each row starts with {mine ? 'your' : 'the usual'} role{kind === 'school' && mine?.cohort ? ' and class' : ''}; add dates only where you know them.</span>
+      <span className="muted small">Type a list of names (a yearbook page, a team roster) — each row starts with {mine ? 'your' : 'the usual'} role{(kind === 'school' && classOfHere(place)) && mine?.cohort ? ' and class' : ''}; add dates only where you know them.</span>
     </div>
   );
   return (
@@ -638,7 +643,7 @@ function AddHere({ place, mine }: { place: Place; mine?: TimelineItem }) {
         <span className="small"><b>Same for everyone</b> (rows you haven’t changed follow these):</span>
         <input list={roleListId(place.id, kind)} value={defaults.role} placeholder="Role" onChange={(e) => setDefault('role', e.target.value)} className="role-input" aria-label="Role for everyone" />
         <RoleList id={roleListId(place.id, kind)} placeId={place.id} kind={kind} extra={[defaults.role, ...rows.map((r) => r.role)]} />
-        {kind === 'school' && <input value={defaults.cohort} placeholder="Class of" className="cohort-input" aria-label="Class of, for everyone" inputMode="numeric"
+        {(kind === 'school' && classOfHere(place)) && <input value={defaults.cohort} placeholder="Class of" className="cohort-input" aria-label="Class of, for everyone" inputMode="numeric"
           onChange={(e) => setDefault('cohort', e.target.value.replace(/[^\d]/g, '').slice(0, 4))} />}
         <input value={defaults.from} placeholder="From (2009)" className="date-cell" aria-label="From, for everyone" onChange={(e) => setDefault('from', e.target.value)} />
         <span className="muted">–</span>
@@ -646,12 +651,12 @@ function AddHere({ place, mine }: { place: Place; mine?: TimelineItem }) {
       </div>
       <div className="table-scroll">
         <table className="member-grid add-grid">
-          <thead><tr><th>First</th><th>Last</th><th>Role</th>{kind === 'school' && <th>Class of</th>}<th>From</th><th>Through</th><th /></tr></thead>
+          <thead><tr><th>First</th><th>Last</th><th>Role</th>{(kind === 'school' && classOfHere(place)) && <th>Class of</th>}<th>From</th><th>Through</th><th /></tr></thead>
           <tbody ref={grid}>
             {rows.map((r, i) => {
               const m = matchOf(r);
               const cols: [keyof Draft, string, string][] = [['first', 'First', ''], ['last', 'Last', ''], ['role', 'Role', 'role-input'],
-                ...(kind === 'school' ? [['cohort', 'Class of', 'cohort-input'] as [keyof Draft, string, string]] : []), ['from', 'From', 'date-cell'], ['to', 'Through', 'date-cell']];
+                ...((kind === 'school' && classOfHere(place)) ? [['cohort', 'Class of', 'cohort-input'] as [keyof Draft, string, string]] : []), ['from', 'From', 'date-cell'], ['to', 'Through', 'date-cell']];
               return (
                 <tr key={r.key} className={r.first || r.last ? '' : 'spare'}>
                   {cols.map(([k, label, cls], ci) => (

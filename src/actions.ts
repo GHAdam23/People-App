@@ -1,7 +1,7 @@
 import { FLAGGED_LIST_ID, newPerson, TAG_COLORS } from './defaults';
-import { birthStart, withLinkedPets, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
+import { birthStart, parseKin, withLinkedPets, genderOf, kinLinks, kinWord, regender, typesFor, type Kin, type SuggestedLink } from './kinship';
 import { getDB, update } from './store';
-import { CIRCLE_LANES, type CircleLane, KIND_OF_LANE, setPlaceTypeKinds, fillK12Cohorts, guessPlaceType, isAreaPlace, laneOfKind, laneOfPlace, laneOfStint, isK12, isStudent, placeKind, splitCity } from './places';
+import { CIRCLE_LANES, type CircleLane, KIND_OF_LANE, setPlaceTypeKinds, fillK12Cohorts, guessPlaceType, hasClassOf, isAreaPlace, laneOfKind, laneOfPlace, laneOfStint, isK12, isStudent, placeKind, splitCity } from './places';
 import type { Batch, Database, Lane, Person, Place, Relationship, Tag, TimelineItem, TrashEntry } from './types';
 import { bdayCode, dedupeDetails, fromBdayCode, nowStamp, uid } from './util';
 
@@ -274,7 +274,7 @@ export function addRelationship(fromId: string, toId: string, type: string, also
     ];
     if (alsoInverse) rels.push({ id: uid(), fromId: toId, toId: fromId, type: alsoInverse, pairId, createdAt: nowStamp(), ...clean });
     // Linked as someone's pet (or with them as its owner): it's a pet, even if added as a person.
-    return withLinkedPets({ ...db, relationships: rels, people: touch(db, fromId, toId) });
+    return withBirthFromLink(withLinkedPets({ ...db, relationships: rels, people: touch(db, fromId, toId) }), { fromId, toId, type, ...clean });
   });
 }
 
@@ -426,7 +426,7 @@ export function setRelationshipDates(id: string, dates: Pick<Relationship, 'star
     const r = db.relationships.find((x) => x.id === id);
     if (!r) return db;
     const clean = Object.fromEntries(Object.entries(dates).filter(([, v]) => v !== undefined && v !== ''));
-    return {
+    return withBirthFromLink({
       ...db,
       relationships: db.relationships.map((x) => {
         if (!(x.id === id || (r.pairId && x.pairId === r.pairId))) return x;
@@ -434,8 +434,38 @@ export function setRelationshipDates(id: string, dates: Pick<Relationship, 'star
         return { ...rest, ...clean };
       }),
       people: touch(db, r.fromId, r.toId),
-    };
+    }, { fromId: r.fromId, toId: r.toId, type: r.type, ...clean });
   });
+}
+
+/**
+ * Someone's child "since 6/15/2020" was born then (v3.21): fill the child's birthday when it's
+ * missing, or sharpen one that only had the year (or month) the date falls in. Not for step,
+ * adopted, foster, god- or in-law children: their "since" isn't a birth.
+ */
+export function withBirthFromLink(db: Database, r: Pick<Relationship, 'fromId' | 'toId' | 'type' | 'start' | 'startPrecision' | 'approx'>): Database {
+  if (!r.start || /step|adopt|foster|god|in.?law|bonus|guardian|ward/i.test(r.type)) return db;
+  const kin = parseKin(r.type)?.kin;
+  const childId = kin === 'child' ? r.toId : kin === 'parent' ? r.fromId : '';
+  const child = childId ? db.people.find((p) => p.id === childId) : undefined;
+  if (!child || child.kind === 'pet') return db;
+  const prec = r.startPrecision === 'year' || r.startPrecision === 'month' ? r.startPrecision : undefined;
+  const rank = (x?: string) => (x === 'year' ? 1 : x === 'month' ? 2 : 3);
+  if (child.birthday) {
+    // Only make it sharper, and only when it agrees with what's there.
+    const keep = child.birthdayPrecision === 'year' ? 4 : child.birthdayPrecision === 'month' ? 7 : 10;
+    if (rank(prec) <= rank(child.birthdayPrecision) || child.birthday.slice(0, keep) !== r.start.slice(0, keep)) return db;
+  }
+  return {
+    ...db,
+    people: db.people.map((p) => {
+      if (p.id !== childId) return p;
+      const next: Person = { ...p, birthday: r.start!, updatedAt: nowStamp() };
+      if (prec) next.birthdayPrecision = prec; else delete next.birthdayPrecision;
+      if (r.approx) next.birthdayApprox = true; else delete next.birthdayApprox;
+      return next;
+    }),
+  };
 }
 
 /** Siblings oldest → youngest (birth order without birthdays). Empty list or clear = forget the order. */
@@ -1100,7 +1130,7 @@ export function patchStint(id: string, patch: Partial<TimelineItem>) {
     const it = db.timeline.find((t) => t.id === id);
     if (!it) return db;
     // Class year at a K–12 school: the same at their other K–12 schools (where blank or the same as before).
-    const k12 = new Set(db.places.filter((p) => isK12(p)).map((p) => p.id));
+    const k12 = new Set(db.places.filter((p) => isK12(p) && hasClassOf(p)).map((p) => p.id));
     const carry = 'cohort' in patch && it.placeId && k12.has(it.placeId) && isStudent(patch.role ?? it.role);
     const timeline = db.timeline.map((t) => (t.id === id ? { ...t, ...patch }
       : carry && t.personId === it.personId && t.placeId && k12.has(t.placeId) && isStudent(t.role) && (!t.cohort || t.cohort === it.cohort) ? { ...t, cohort: patch.cohort } : t));

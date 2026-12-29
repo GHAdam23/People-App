@@ -80,7 +80,16 @@ export function PersonPicker(props: {
   }
   const dupes = first ? findDuplicates(db.people, first, typedLast || props.familyName || '', props.excludeId) : [];
   const shownIds = new Set(matches.map((m) => m.id));
-  const total = matches.length + options.length;
+  // Order (v3.21): someone whose whole name you typed; then "+ New …" (so a new Jake isn't below 30 Jakes); then the rest.
+  const typedName = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  const exact = matches.filter((m) => displayName(m).toLowerCase() === typedName || `${m.firstName} ${m.lastName}`.trim().toLowerCase() === typedName);
+  const others = matches.filter((m) => !exact.includes(m));
+  const items: ({ person: Person } | { create: { first: string; last: string } })[] = [
+    ...exact.map((person) => ({ person })),
+    ...(props.allowCreate ? options.map((create) => ({ create })) : []),
+    ...others.map((person) => ({ person })),
+  ];
+  const total = items.length;
   const cur = Math.min(active, Math.max(total - 1, 0));
 
   const pick = (p: Person) => { props.onPick(p); setText(''); setActive(0); };
@@ -91,8 +100,9 @@ export function PersonPicker(props: {
     confetti(undefined, 50);
   };
   const choose = (i: number) => {
-    if (i < matches.length) pick(matches[i]);
-    else if (options[i - matches.length]) create(options[i - matches.length]);
+    const it = items[i];
+    if (!it) return;
+    if ('person' in it) pick(it.person); else create(it.create);
   };
   const family = useMemo(() => new Set(db.relationships.filter((r) => r.fromId === db.selfId || r.toId === db.selfId).map((r) => (r.fromId === db.selfId ? r.toId : r.fromId))), [db]);
   const sub = (p: Person) => p.kind === 'pet' ? `🐾 ${p.species || 'pet'}`
@@ -111,21 +121,20 @@ export function PersonPicker(props: {
       {text.trim() && (
         <div className="picker-menu" role="listbox">
           {matches.length === 0 && <div className="picker-note muted small">No one called “{text.trim()}” yet.</div>}
-          {matches.map((p, i) => (
-            <button key={p.id} role="option" aria-selected={i === cur} className={i === cur ? 'active' : ''}
-              onMouseEnter={() => setActive(i)} onClick={() => pick(p)}>
-              <Avatar person={p} size={22} /> <span className="pm-name">{displayName(p)}</span>
-              {sub(p) && <span className="muted small pm-sub">{sub(p)}</span>}
+          {items.map((it, i) => 'person' in it ? (
+            <button key={it.person.id} role="option" aria-selected={i === cur} className={i === cur ? 'active' : ''}
+              onMouseEnter={() => setActive(i)} onClick={() => pick(it.person)}>
+              <Avatar person={it.person} size={22} /> <span className="pm-name">{displayName(it.person)}</span>
+              {sub(it.person) && <span className="muted small pm-sub">{sub(it.person)}</span>}
+            </button>
+          ) : (
+            <button key={`new|${it.create.first}|${it.create.last}`} role="option" aria-selected={i === cur} className={i === cur ? 'create active' : 'create'}
+              onMouseEnter={() => setActive(i)} onClick={() => create(it.create)}>
+              + New {newKind === 'pet' ? 'pet' : 'entry'} “{[it.create.first, it.create.last].filter(Boolean).join(' ')}”
             </button>
           ))}
           {props.allowCreate && (
             <>
-              {options.map((o, j) => (
-                <button key={`${o.first}|${o.last}`} className={matches.length + j === cur ? 'create active' : 'create'}
-                  onMouseEnter={() => setActive(matches.length + j)} onClick={() => create(o)}>
-                  + New {newKind === 'pet' ? 'pet' : 'entry'} “{[o.first, o.last].filter(Boolean).join(' ')}”
-                </button>
-              ))}
               <label className="picker-kind small">
                 <input type="checkbox" checked={newKind === 'pet'} onChange={(e) => setNewKind(e.target.checked ? 'pet' : 'person')} /> It’s a pet
               </label>
