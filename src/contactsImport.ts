@@ -1,7 +1,7 @@
 import { newPerson, TAG_COLORS } from './defaults';
 import { update } from './store';
 import { withBatch } from './actions';
-import type { Database, LabeledValue, Person, TimelineItem } from './types';
+import type { Database, LabeledValue, Person, Place, TimelineItem } from './types';
 import { detailKey, displayName, formatPhone, nowStamp, parseLooseDate, tidyDetails, uid } from './util';
 
 /**
@@ -303,7 +303,11 @@ export function buildReview(db: Database, raw: Person[]): ReviewContact[] {
 }
 
 /** Bring in what's ticked, in one undo step. Returns the number added and updated. */
-export function applyReview(contacts: ReviewContact[], source = ''): { added: string[]; updated: number } {
+/**
+ * Bring the reviewed contacts in. `newCircles`: names typed on the cards that aren't a tag or
+ * circle yet and were made circles (lower-case name → circle type); every other new name is a tag.
+ */
+export function applyReview(contacts: ReviewContact[], source = '', newCircles: Record<string, string> = {}): { added: string[]; updated: number } {
   const res = { added: [] as string[], updated: 0 };
   update((db) => {
     let people = db.people;
@@ -353,6 +357,7 @@ export function applyReview(contacts: ReviewContact[], source = ''): { added: st
     if (!add.length && !res.updated) return db;
     // Tags, circles and notes typed on the cards (v3.18).
     let tags = db.tags;
+    let places = db.places;
     const items: TimelineItem[] = [];
     let addedAt = 0;
     for (const c of contacts) {
@@ -368,10 +373,17 @@ export function applyReview(contacts: ReviewContact[], source = ''): { added: st
       for (const raw of c.file || []) {
         const n = raw.trim();
         if (!n) continue;
-        const place = db.places.find((p) => p.name.trim().toLowerCase() === n.toLowerCase());
+        let place = places.find((p) => p.name.trim().toLowerCase() === n.toLowerCase());
+        const asType = newCircles[n.toLowerCase()];
+        if (!place && asType && !tags.some((t) => t.name.trim().toLowerCase() === n.toLowerCase())) {
+          const made: Place = { id: uid(), name: n, type: asType, updatedAt: nowStamp() };
+          places = [...places, made];
+          place = made;
+        }
         if (place) {
-          if (!db.timeline.some((t) => t.personId === id && t.placeId === place.id) && !items.some((t) => t.personId === id && t.placeId === place.id))
-            items.push({ id: uid(), personId: id, laneId: 'lane-locations', placeId: place.id, start: '', end: '', note: '' });
+          const pid = place.id;
+          if (!db.timeline.some((t) => t.personId === id && t.placeId === pid) && !items.some((t) => t.personId === id && t.placeId === pid))
+            items.push({ id: uid(), personId: id, laneId: 'lane-locations', placeId: pid, start: '', end: '', note: '' });
           continue;
         }
         let tag = tags.find((t) => t.name.trim().toLowerCase() === n.toLowerCase());
@@ -383,7 +395,7 @@ export function applyReview(contacts: ReviewContact[], source = ''): { added: st
     }
     // Remember who came in together (new and updated), to find them again later.
     const ids = [...add.map((p) => p.id), ...contacts.filter((c) => c.include && c.matchId && (hasFiling(c) || c.fields.some((f) => f.checked && f.status !== 'same'))).map((c) => c.matchId)];
-    return withBatch({ ...db, tags, timeline: [...db.timeline, ...items], people: [...people, ...add] }, 'import',
+    return withBatch({ ...db, tags, places, timeline: [...db.timeline, ...items], people: [...people, ...add] }, 'import',
       `${add.length ? `${add.length} added` : ''}${add.length && res.updated ? ', ' : ''}${res.updated ? `${res.updated} updated` : ''}${source ? ` from ${source}` : ''}`, ids.length > 1 ? ids : []);
   });
   return res;

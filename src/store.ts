@@ -178,9 +178,37 @@ let localPending = false;
 let filePending = false;
 const settle = () => { if (sync.pending && !localPending && !filePending) setSync({ pending: false }); };
 
+// ---------------------------------------------------------------------------
+// Several tabs (v3.19): each keeps its own copy, so before writing, take in what another tab
+// saved since; after writing, tell the other tabs, which take it in right away.
+// ---------------------------------------------------------------------------
+
+/** savedAt of the copy this tab last read from or wrote to this browser's storage */
+let diskSavedAt = '';
+let tabs: BroadcastChannel | null = null; // opened in init(), in the browser
+
+/** Merge in anything another tab saved since we last looked. True when something came in. */
+async function mergeFromDisk(): Promise<boolean> {
+  const disk = await idbGet<Database>('db').catch(() => undefined);
+  if (!disk?.savedAt || disk.savedAt === diskSavedAt || disk.savedAt === state.savedAt) {
+    if (disk?.savedAt) diskSavedAt = disk.savedAt;
+    return false;
+  }
+  diskSavedAt = disk.savedAt;
+  state = mergeDatabases(state, normalize(disk));
+  // Undoing past this point would quietly drop the other tab's changes: start undo afresh.
+  undoStack.length = 0; redoStack.length = 0; lastUndoKey = '';
+  emit();
+  return true;
+}
+
 async function saveLocal() {
   try {
+    // Another tab may have saved since: keep its changes as well as ours.
+    if (await mergeFromDisk()) state = { ...state, savedAt: nowStamp() };
     await idbSet('db', state);
+    diskSavedAt = state.savedAt;
+    tabs?.postMessage({ savedAt: state.savedAt });
     localPending = false;
     setSync({ lastLocalSave: nowStamp() });
   } catch (e) {
@@ -309,7 +337,7 @@ export async function unlinkFile() {
 export async function init() {
   try {
     const saved = await idbGet<Database>('db');
-    if (saved) state = normalize(saved);
+    if (saved) { state = normalize(saved); diskSavedAt = saved.savedAt; }
   } catch (e) {
     setSync({ error: `Browser storage unavailable: ${(e as Error).message}` });
   }
@@ -336,9 +364,15 @@ export async function init() {
 
   // Check for edits from other devices whenever the app comes back into view.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') pullFromFile();
+    if (document.visibilityState === 'visible') { void mergeFromDisk(); pullFromFile(); }
   });
+  // Another tab saved: show its changes here now (new circles, tags, people…).
+  tabs = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('people-app-db') : null;
+  if (tabs) tabs.onmessage = (e: MessageEvent<{ savedAt?: string }>) => {
+    if (e.data?.savedAt && e.data.savedAt !== state.savedAt) void mergeFromDisk();
+  };
   window.addEventListener('beforeunload', () => {
-    idbSet('db', state);
+    // Only a change that hasn't been written yet: a stale copy mustn't overwrite another tab's save.
+    if (localPending) idbSet('db', state);
   });
 }

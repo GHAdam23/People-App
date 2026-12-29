@@ -1859,3 +1859,4 @@ input.place-name-input { font: inherit; font-size: 1.6rem; font-weight: 800; fle
 .ci-chip .icon { padding: 0 4px; font-size: 0.9rem; line-height: 1; }
 .ci-file textarea { flex: 1; min-height: 46px; }
 .ci-add-note { align-self: flex-start; }
+.ci-chip-as { font-size: 0.72rem; padding: 0 2px; margin-left: 4px; height: 20px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); max-width: 110px; }
